@@ -3,7 +3,7 @@ import { en, type Messages } from "./en";
 import { ko } from "./ko";
 import type { Language } from "./language";
 
-export const resources = {
+const resources = {
 	en: { translation: en },
 	ko: { translation: ko },
 } satisfies Record<Language, { translation: Messages }>;
@@ -16,7 +16,6 @@ export function createI18n(language: Language): i18n {
 	const instance = i18next.createInstance();
 	instance.init({
 		lng: language,
-		fallbackLng: "en",
 		resources,
 		initAsync: false,
 		// React already escapes what it renders.

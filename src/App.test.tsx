@@ -3,9 +3,10 @@ import { I18nextProvider } from "react-i18next";
 import { describe, expect, it } from "vitest";
 import { App } from "./App";
 import { createI18n } from "./i18n";
+import { languages } from "./i18n/language";
 
 describe("App", () => {
-	it.each(["en", "ko"] as const)("shows the app's title in %s", (language) => {
+	it.each(languages)("shows the app's title in %s", (language) => {
 		const html = renderToString(
 			<I18nextProvider i18n={createI18n(language)}>
 				<App />

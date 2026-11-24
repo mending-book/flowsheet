@@ -11,7 +11,7 @@ Use the Node version pinned in `.nvmrc`. CI uses the same file.
 | Lint and format check | `npm run lint` (to fix: `npm run format`) |
 | Build | `npm run build` |
 
-Before pushing, run the type check, lint, and tests: CI runs them on every pull request.
+Before pushing, run the type check, lint, tests, and build: CI runs all four on every pull request.
 
 ## Agent skills
 

@@ -4,15 +4,15 @@ import type { Messages } from "./en";
 // These run in the type check (`npm run typecheck`), not in Vitest:
 // each `@ts-expect-error` fails the type check if the line under it compiles.
 describe("Messages", () => {
-	const translations = (_messages: Messages) => {};
+	const acceptsMessages = (_messages: Messages) => {};
 
 	it("rejects a language that lacks a key", () => {
 		// @ts-expect-error: `app.title` is missing.
-		translations({ app: {} });
+		acceptsMessages({ app: {} });
 	});
 
 	it("rejects a key that English doesn't have", () => {
 		// @ts-expect-error: `app.notAnEnglishKey` isn't an English key.
-		translations({ app: { title: "Flowsheet", notAnEnglishKey: "" } });
+		acceptsMessages({ app: { title: "Flowsheet", notAnEnglishKey: "" } });
 	});
 });
