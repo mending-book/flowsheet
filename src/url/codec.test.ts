@@ -1,0 +1,187 @@
+import { describe, expect, it } from "vitest";
+import type { Bundle } from "../bundle";
+import { DecodeError, decodeBundle, encodeBundle } from "./codec";
+
+const brass: Bundle = {
+	items: [
+		{ id: "minecraft:copper_ingot", name: "Copper Ingot" },
+		{ id: "create:zinc_ingot", name: "" },
+		{ id: "create:brass_ingot", name: "Brass Ingot" },
+	],
+	recipes: [
+		{
+			machine: "Mixing (Heated)",
+			ingredients: [
+				{ item: "minecraft:copper_ingot", amount: 1 },
+				{ item: "create:zinc_ingot", amount: 1 },
+			],
+			outputs: [{ item: "create:brass_ingot", amount: 2 }],
+		},
+	],
+};
+
+async function roundTrip(bundle: Bundle): Promise<Bundle> {
+	return decodeBundle(await encodeBundle(bundle));
+}
+
+/** A Bundle of `count` smelting Recipes, `ore_0` → `ingot_0` and so on. */
+function smeltery(count: number): Bundle {
+	const bundle: Bundle = { items: [], recipes: [] };
+	for (let i = 0; i < count; i++) {
+		bundle.items.push(
+			{ id: `test:ore_${i}`, name: `Ore ${i}` },
+			{ id: `test:ingot_${i}`, name: "" },
+		);
+		bundle.recipes.push({
+			machine: "Furnace",
+			ingredients: [{ item: `test:ore_${i}`, amount: 1 }],
+			outputs: [{ item: `test:ingot_${i}`, amount: 1 + (i % 64) }],
+		});
+	}
+	return bundle;
+}
+
+describe("URL fragment", () => {
+	it("decodes to the Bundle it was encoded from", async () => {
+		expect(await roundTrip(brass)).toEqual(brass);
+	});
+
+	it("keeps an empty Bundle", async () => {
+		const empty: Bundle = { items: [], recipes: [] };
+		expect(await roundTrip(empty)).toEqual(empty);
+	});
+
+	it("keeps display names in Korean", async () => {
+		const korean: Bundle = {
+			...brass,
+			items: [
+				{ id: "minecraft:copper_ingot", name: "구리 주괴" },
+				{ id: "create:zinc_ingot", name: "아연 주괴" },
+				{ id: "create:brass_ingot", name: "황동 주괴 🔶" },
+			],
+		};
+		expect(await roundTrip(korean)).toEqual(korean);
+	});
+
+	it("keeps a Bundle with many Recipes", async () => {
+		const many = smeltery(500);
+		expect(await roundTrip(many)).toEqual(many);
+	});
+
+	it("starts with the format version, followed by URL-safe text", async () => {
+		expect(await encodeBundle(brass)).toMatch(/^1\.[A-Za-z0-9_-]+$/);
+	});
+
+	it("is empty for a URL without a Bundle, which opens an empty one", async () => {
+		expect(await decodeBundle("")).toEqual({ items: [], recipes: [] });
+	});
+
+	it("lists each Item ID once, however many Recipes use it", async () => {
+		const reused: Bundle = {
+			...brass,
+			recipes: [brass.recipes[0], brass.recipes[0], brass.recipes[0]].filter(
+				(recipe) => recipe !== undefined,
+			),
+		};
+		const json = await readVersion1(await encodeBundle(reused));
+		expect(json.split("minecraft:copper_ingot")).toHaveLength(2);
+	});
+});
+
+describe("decoding a URL fragment that isn't a Bundle", () => {
+	it.each([
+		["no format version", "q1YKzSvJLMlJVbJSUoJJGRgYGAEA"],
+		["a format version the app doesn't have", "2.q1YKzSvJLMlJVbJSUoJJGRgYGAEA"],
+		["text that isn't base64url", "1.q1YKzSvJ!LMlJVbJSUoJJGRgYGAEA"],
+		["data that isn't raw DEFLATE", "1.________"],
+	])("fails with %s", async (_, fragment) => {
+		await expect(decodeBundle(fragment)).rejects.toThrow(DecodeError);
+	});
+
+	it("fails when the URL was cut off", async () => {
+		const fragment = await encodeBundle(smeltery(20));
+		await expect(decodeBundle(fragment.slice(0, -10))).rejects.toThrow(
+			DecodeError,
+		);
+	});
+
+	const items = [
+		["minecraft:log", ""],
+		["minecraft:planks", ""],
+	];
+	const recipe = (ingredients: unknown, outputs: unknown) => ({
+		items,
+		recipes: [["Crafting Table", ingredients, outputs]],
+	});
+
+	it("opens a well-formed version-1 Bundle", async () => {
+		const fragment = await version1(recipe([[0, 1]], [[1, 4]]));
+		expect(await decodeBundle(fragment)).toEqual({
+			items: [
+				{ id: "minecraft:log", name: "" },
+				{ id: "minecraft:planks", name: "" },
+			],
+			recipes: [
+				{
+					machine: "Crafting Table",
+					ingredients: [{ item: "minecraft:log", amount: 1 }],
+					outputs: [{ item: "minecraft:planks", amount: 4 }],
+				},
+			],
+		});
+	});
+
+	it.each([
+		["JSON that isn't a Bundle", { hello: "world" }],
+		[
+			"an Item without a display name",
+			{ items: [["minecraft:log"]], recipes: [] },
+		],
+		["an empty Item ID", { items: [["", ""]], recipes: [] }],
+		[
+			"an Item ID listed twice",
+			{ items: [...items, ["minecraft:log", ""]], recipes: [] },
+		],
+		[
+			"a Machine that isn't text",
+			{ items, recipes: [[7, [[0, 1]], [[1, 4]]]] },
+		],
+		["an Ingredient of an Item not listed", recipe([[2, 1]], [[1, 4]])],
+		["an Output of an Item not listed", recipe([[0, 1]], [[-1, 4]])],
+		["an amount of 0", recipe([[0, 0]], [[1, 4]])],
+		["an amount that isn't whole", recipe([[0, 1]], [[1, 1.5]])],
+		["an amount that isn't a number", recipe([[0, "1"]], [[1, 4]])],
+		["a Recipe without Ingredients", recipe([], [[1, 4]])],
+		["a Recipe without Outputs", recipe([[0, 1]], [])],
+	])("fails with %s", async (_, json) => {
+		await expect(decodeBundle(await version1(json))).rejects.toThrow(
+			DecodeError,
+		);
+	});
+});
+
+/** Writes `json` as a format-version-1 fragment, as ADR-0005 describes it. */
+async function version1(json: unknown): Promise<string> {
+	const compressed = new Blob([JSON.stringify(json)])
+		.stream()
+		.pipeThrough(new CompressionStream("deflate-raw"));
+	const bytes = new Uint8Array(await new Response(compressed).arrayBuffer());
+	const base64 = btoa(String.fromCharCode(...bytes));
+	return `1.${base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
+}
+
+/**
+ * Reads the JSON inside a format-version-1 fragment the way ADR-0005 describes
+ * it: base64url, then raw DEFLATE.
+ */
+async function readVersion1(fragment: string): Promise<string> {
+	const base64 = fragment
+		.replace(/^1\./, "")
+		.replace(/-/g, "+")
+		.replace(/_/g, "/");
+	const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+	const json = new Blob([bytes])
+		.stream()
+		.pipeThrough(new DecompressionStream("deflate-raw"));
+	return new Response(json).text();
+}
