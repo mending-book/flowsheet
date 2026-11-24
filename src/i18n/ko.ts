@@ -1,6 +1,6 @@
-import type { Messages } from "./en";
+import type { PartialMessages } from "./en";
 
-export const ko: Messages = {
+export const ko: PartialMessages = {
 	app: {
 		title: "Flowsheet",
 	},

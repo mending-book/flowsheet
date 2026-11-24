@@ -1,18 +1,24 @@
 import { describe, it } from "vitest";
-import type { Messages } from "./en";
+import type { PartialMessages } from "./en";
+import { createI18n } from "./index";
 
 // These run in the type check (`npm run typecheck`), not in Vitest:
 // each `@ts-expect-error` fails the type check if the line under it compiles.
-describe("Messages", () => {
-	const acceptsMessages = (_messages: Messages) => {};
+describe("translations", () => {
+	const acceptsTranslation = (_messages: PartialMessages) => {};
 
-	it("rejects a language that lacks a key", () => {
-		// @ts-expect-error: `app.title` is missing.
-		acceptsMessages({ app: {} });
+	it("lets a language other than English lack a key", () => {
+		acceptsTranslation({ app: {} });
 	});
 
-	it("rejects a key that English doesn't have", () => {
+	it("rejects a translated key that English doesn't have", () => {
 		// @ts-expect-error: `app.notAnEnglishKey` isn't an English key.
-		acceptsMessages({ app: { title: "Flowsheet", notAnEnglishKey: "" } });
+		acceptsTranslation({ app: { notAnEnglishKey: "" } });
+	});
+
+	it("rejects using a key that English doesn't have", () => {
+		const { t } = createI18n("en");
+		// @ts-expect-error: `app.notAnEnglishKey` isn't an English key.
+		t("app.notAnEnglishKey");
 	});
 });
