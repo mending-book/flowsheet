@@ -1,3 +1,18 @@
+## Commands
+
+Use the Node version pinned in `.nvmrc`. CI uses the same file.
+
+| Task | Command |
+| --- | --- |
+| Install | `npm ci` |
+| Run the dev server | `npm run dev` |
+| Test | `npm test` (one file: `npx vitest run <path>`) |
+| Type check | `npm run typecheck` |
+| Lint and format check | `npm run lint` (to fix: `npm run format`) |
+| Build | `npm run build` |
+
+Before pushing, run the type check, lint, and tests: CI runs them on every pull request.
+
 ## Agent skills
 
 ### Issue tracker
