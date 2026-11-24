@@ -1,0 +1,81 @@
+# Flowsheet
+
+Plans Minecraft production, especially modded factories such as Create. It shows which Recipes turn which Items into the products you want, and how much of each Item is needed.
+
+## Language
+
+### Recipes
+
+**Item**:
+Anything a Recipe consumes or produces, identified by its Minecraft ID (such as `minecraft:iron_ingot`), not by its display name. Fluids are Items too, counted in millibuckets (mB; 1 bucket = 1000 mB) instead of pieces.
+_Avoid_: Material, Component, Resource
+
+**Recipe**:
+A rule that turns Ingredients into Outputs using a Machine. A Recipe can have more than one Output.
+_Avoid_: Craft, Crafting recipe (in Minecraft these mean the crafting-table kind only)
+
+**Ingredient**:
+An Item, and how much of it, that a Recipe consumes.
+_Avoid_: Input (that is a Flowsheet term)
+
+**Output**:
+An Item, and how much of it, that a Recipe produces.
+_Avoid_: Result, Product
+
+**Chance Output**:
+An Output that a Recipe produces only with some probability. It counts at its expected amount, so a 30% Output counts as 0.3.
+
+**Run**:
+One execution of a Recipe: its Ingredients are consumed once and its Outputs are produced once.
+_Avoid_: Craft, Batch, Cycle
+
+**Machine**:
+What carries out a Recipe, named by the user together with any condition it needs: a Crafting Table, a Furnace, Create's "Mixing (Heated)", and so on.
+_Avoid_: Station, Method, Recipe type
+
+**Default Recipe**:
+The Recipe pre-selected for an Item that has several Recipes: whichever one the user chose most recently.
+
+### Sharing
+
+**Bundle**:
+A set of Items, Recipes, and zero or more Flowsheets, kept and shared as one unit.
+_Avoid_: Package, Export, Save file
+
+**Preset**:
+A versioned Bundle that ships with the app, such as vanilla Minecraft or Create. Other Bundles can be built on top of Presets, and a released Preset version never changes.
+_Avoid_: Template, Datapack (a different Minecraft concept)
+
+### Planning
+
+**Flowsheet**:
+A production plan: the Processes that make its Targets, and the Streams that carry Items between them.
+_Avoid_: Plan, Blueprint, Schematic (Create's word for a saved build), Tree (a tree is just a Flowsheet in which every Stream feeds only one place)
+
+**Target**:
+An Item, and how much of it a Flowsheet is meant to produce, given either as a total or as a rate. A Flowsheet can have several Targets.
+_Avoid_: Goal, Product
+
+**Stream**:
+A flow of one Item inside a Flowsheet, such as "Iron Ingot 1". Processes put their Outputs into it, and Ingredients and Targets draw from it. Two Streams of the same Item never mix.
+_Avoid_: Line, Pool, Bus, Belt (Create's belts are physical)
+
+**Process**:
+One use of a Recipe inside a Flowsheet, added to fill one Stream. It runs as many times as that Stream needs beyond what its other supplies cover. Two Processes can use the same Recipe.
+_Avoid_: Node, Step, Line
+
+**Loop**:
+A path in a Flowsheet along which an Item flows back into a Process that helped make it.
+_Avoid_: Cycle, Recycle
+
+**Byproduct**:
+An Item a Process produces other than the one whose Stream it was added to fill.
+_Avoid_: Side product, Secondary output
+
+**Input**:
+An amount of an Item that enters a Flowsheet from outside because no Process fills what a Stream lacks: what the player has to gather or bring.
+_Avoid_: Raw material, Feed, Ingredient (that is a Recipe term)
+
+**Leftover**:
+An amount of an Item a Flowsheet makes beyond what it uses, for example because Recipes run in whole numbers or because a Byproduct goes unused.
+_Avoid_: Surplus, Excess, Waste
