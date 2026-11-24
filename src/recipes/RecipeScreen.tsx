@@ -1,30 +1,39 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+	addRecipe,
 	type Bundle,
 	deleteRecipe,
 	displayName,
+	type Ingredient,
 	type Item,
+	type ItemId,
+	type Output,
 	type Recipe,
 	renameItem,
-	saveRecipe,
+	replaceRecipe,
 } from "../bundle";
 import type { Edit } from "../url/useBundleInUrl";
 import { ItemList } from "./ItemList";
 import { RecipeEditor } from "./RecipeEditor";
-import { button, primaryButton } from "./styles";
+import { buttonClass, primaryButtonClass } from "./styles";
 
 /** Where the Recipe editor is open: on a Recipe, on a new one, or nowhere. */
 type Editing = number | "new" | null;
 
+/** The Recipe screen: the Bundle's Recipes, to add, edit, and delete, and its Items, to name. */
 export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 	const { t } = useTranslation();
 	const [editing, setEditing] = useState<Editing>(null);
 	const items = new Map(bundle.items.map((item) => [item.id, item]));
 
 	const save = (recipe: Recipe) => {
+		const at = editing;
+		if (at === null) return;
 		edit((bundle) =>
-			saveRecipe(bundle, editing === "new" ? null : editing, recipe),
+			at === "new"
+				? addRecipe(bundle, recipe)
+				: replaceRecipe(bundle, at, recipe),
 		);
 		setEditing(null);
 	};
@@ -82,7 +91,7 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 						type="button"
 						onClick={() => setEditing("new")}
 						disabled={editing !== null}
-						className={primaryButton}
+						className={primaryButtonClass}
 					>
 						{t("recipes.add")}
 					</button>
@@ -105,16 +114,16 @@ function RecipeCard({
 	onDelete,
 }: {
 	recipe: Recipe;
-	items: Map<string, Item>;
+	items: Map<ItemId, Item>;
 	disabled: boolean;
 	onEdit: () => void;
 	onDelete: () => void;
 }) {
 	const { t } = useTranslation();
 
-	const amounts = (label: string, amounts: Recipe["ingredients"]) => (
+	const list = (label: string, entries: (Ingredient | Output)[]) => (
 		<ul aria-label={label} className="space-y-0.5">
-			{amounts.map(({ item: id, amount }, i) => {
+			{entries.map(({ item: id, amount }, i) => {
 				const item = items.get(id);
 				return (
 					// biome-ignore lint/suspicious/noArrayIndexKey: a Recipe can list the same Item twice, and these rows keep no state.
@@ -138,7 +147,7 @@ function RecipeCard({
 						type="button"
 						onClick={onEdit}
 						disabled={disabled}
-						className={button}
+						className={buttonClass}
 					>
 						{t("recipes.edit")}
 					</button>
@@ -146,14 +155,14 @@ function RecipeCard({
 						type="button"
 						onClick={onDelete}
 						disabled={disabled}
-						className={button}
+						className={buttonClass}
 					>
 						{t("recipes.delete")}
 					</button>
 				</div>
 			</div>
 			<div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-start gap-3">
-				{amounts(t("recipe.ingredients"), recipe.ingredients)}
+				{list(t("recipe.ingredients"), recipe.ingredients)}
 				<svg
 					viewBox="0 0 16 16"
 					aria-hidden="true"
@@ -166,7 +175,7 @@ function RecipeCard({
 						strokeWidth="1.5"
 					/>
 				</svg>
-				{amounts(t("recipe.outputs"), recipe.outputs)}
+				{list(t("recipe.outputs"), recipe.outputs)}
 			</div>
 		</article>
 	);

@@ -1,15 +1,25 @@
 import { type FormEvent, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { displayName, type Item, type Recipe } from "../bundle";
-import { button, primaryButton } from "./styles";
+import {
+	displayName,
+	type Ingredient,
+	type Item,
+	isAmount,
+	isItemId,
+	type Output,
+	type Recipe,
+} from "../bundle";
+import {
+	buttonClass,
+	fieldClass,
+	primaryButtonClass,
+	problemClass,
+} from "./styles";
 
 /** One Ingredient or Output as the player is typing it. */
 type Row = { key: number; item: string; amount: string };
 
 type Draft = { machine: string; ingredients: Row[]; outputs: Row[] };
-
-/** A Minecraft ID: `namespace:path`, in lowercase. */
-const minecraftId = /^[a-z0-9_.-]+:[a-z0-9_./-]+$/;
 
 let nextRowKey = 0;
 function row(item = "", amount = "1"): Row {
@@ -18,42 +28,47 @@ function row(item = "", amount = "1"): Row {
 
 function draftOf(recipe: Recipe | null): Draft {
 	if (!recipe) return { machine: "", ingredients: [row()], outputs: [row()] };
-	const rows = (amounts: Recipe["ingredients"]) =>
-		amounts.map(({ item, amount }) => row(item, String(amount)));
+	const rowsOf = (list: (Ingredient | Output)[]) =>
+		list.map(({ item, amount }) => row(item, String(amount)));
 	return {
 		machine: recipe.machine,
-		ingredients: rows(recipe.ingredients),
-		outputs: rows(recipe.outputs),
+		ingredients: rowsOf(recipe.ingredients),
+		outputs: rowsOf(recipe.outputs),
 	};
 }
 
-function isItem(text: string): boolean {
-	return minecraftId.test(text.trim());
+function isItemText(text: string): boolean {
+	return isItemId(text.trim());
 }
 
-function isAmount(text: string): boolean {
-	return (
-		/^\d+$/.test(text.trim()) &&
-		Number.isSafeInteger(Number(text)) &&
-		Number(text) > 0
-	);
+/** The whole number in `text`, or NaN when it has anything else. */
+function parseAmount(text: string): number {
+	return /^\d+$/.test(text.trim()) ? Number(text) : Number.NaN;
+}
+
+function isAmountText(text: string): boolean {
+	return isAmount(parseAmount(text));
 }
 
 /** The Recipe in `draft`, or null while any part of it isn't valid. */
 function recipeOf(draft: Draft): Recipe | null {
 	const rows = [...draft.ingredients, ...draft.outputs];
 	if (!draft.machine.trim()) return null;
-	if (!rows.every((row) => isItem(row.item) && isAmount(row.amount)))
+	if (!rows.every((row) => isItemText(row.item) && isAmountText(row.amount)))
 		return null;
-	const amounts = (rows: Row[]) =>
-		rows.map((row) => ({ item: row.item.trim(), amount: Number(row.amount) }));
+	const parseRows = (rows: Row[]) =>
+		rows.map((row) => ({
+			item: row.item.trim(),
+			amount: parseAmount(row.amount),
+		}));
 	return {
 		machine: draft.machine.trim(),
-		ingredients: amounts(draft.ingredients),
-		outputs: amounts(draft.outputs),
+		ingredients: parseRows(draft.ingredients),
+		outputs: parseRows(draft.outputs),
 	};
 }
 
+/** A form that adds a Recipe or edits one. Nothing changes until the player saves a valid Recipe. */
 export function RecipeEditor({
 	recipe,
 	items,
@@ -102,10 +117,10 @@ export function RecipeEditor({
 					aria-describedby={
 						machineProblem ? `${id}-machine-problem` : undefined
 					}
-					className={field(machineProblem, "mt-1 w-full max-w-sm")}
+					className={`${fieldClass(machineProblem)} mt-1 w-full max-w-sm`}
 				/>
 				{machineProblem && (
-					<p id={`${id}-machine-problem`} className="mt-1 text-sm text-red-700">
+					<p id={`${id}-machine-problem`} className={problemClass}>
 						{t("recipe.needsMachine")}
 					</p>
 				)}
@@ -137,10 +152,10 @@ export function RecipeEditor({
 			</datalist>
 
 			<div className="flex gap-2">
-				<button type="submit" className={primaryButton}>
+				<button type="submit" className={primaryButtonClass}>
 					{t("recipe.save")}
 				</button>
-				<button type="button" onClick={onCancel} className={button}>
+				<button type="button" onClick={onCancel} className={buttonClass}>
 					{t("recipe.cancel")}
 				</button>
 			</div>
@@ -175,8 +190,8 @@ function Rows({
 			<legend className="text-sm font-medium">{heading}</legend>
 			<ul className="mt-1 space-y-2">
 				{rows.map((row) => {
-					const itemProblem = showProblems && !isItem(row.item);
-					const amountProblem = showProblems && !isAmount(row.amount);
+					const itemProblem = showProblems && !isItemText(row.item);
+					const amountProblem = showProblems && !isAmountText(row.amount);
 					return (
 						<li key={row.key}>
 							<div className="flex flex-wrap items-center gap-2">
@@ -186,13 +201,13 @@ function Rows({
 										update(row.key, { item: event.target.value })
 									}
 									list={suggestions}
-									placeholder="minecraft:iron_ingot"
+									placeholder={t("recipe.itemExample")}
 									aria-label={t("recipe.item")}
 									aria-invalid={itemProblem}
 									autoCapitalize="none"
 									autoCorrect="off"
 									spellCheck={false}
-									className={field(itemProblem, "w-64 font-mono")}
+									className={`${fieldClass(itemProblem)} w-64 font-mono`}
 								/>
 								<input
 									type="number"
@@ -205,7 +220,7 @@ function Rows({
 									}
 									aria-label={t("recipe.amount")}
 									aria-invalid={amountProblem}
-									className={field(amountProblem, "w-24")}
+									className={`${fieldClass(amountProblem)} w-24`}
 								/>
 								<button
 									type="button"
@@ -213,20 +228,16 @@ function Rows({
 										onChange(rows.filter((other) => other.key !== row.key))
 									}
 									disabled={rows.length === 1}
-									className={button}
+									className={buttonClass}
 								>
 									{t("recipe.remove")}
 								</button>
 							</div>
 							{itemProblem && (
-								<p className="mt-1 text-sm text-red-700">
-									{t("recipe.needsItem")}
-								</p>
+								<p className={problemClass}>{t("recipe.needsItem")}</p>
 							)}
 							{amountProblem && (
-								<p className="mt-1 text-sm text-red-700">
-									{t("recipe.needsAmount")}
-								</p>
+								<p className={problemClass}>{t("recipe.needsAmount")}</p>
 							)}
 						</li>
 					);
@@ -235,15 +246,10 @@ function Rows({
 			<button
 				type="button"
 				onClick={() => onChange([...rows, row()])}
-				className={`${button} mt-2`}
+				className={`${buttonClass} mt-2`}
 			>
 				{add}
 			</button>
 		</fieldset>
 	);
-}
-
-function field(problem: boolean, layout: string): string {
-	const border = problem ? "border-red-600" : "border-gray-300";
-	return `rounded border ${border} bg-white px-2 py-1 ${layout}`;
 }

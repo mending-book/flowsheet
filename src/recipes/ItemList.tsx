@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { Item, ItemId } from "../bundle";
+import { fieldClass } from "./styles";
 
 /** The Bundle's Items, each with a display name the player can change. */
 export function ItemList({
@@ -35,7 +36,7 @@ export function ItemList({
 									onChange={(event) => onRename(item.id, event.target.value)}
 									placeholder={item.id}
 									aria-label={t("items.nameOf", { id: item.id })}
-									className="w-full rounded border border-gray-300 bg-white px-2 py-1"
+									className={`${fieldClass()} w-full`}
 								/>
 							</td>
 						</tr>

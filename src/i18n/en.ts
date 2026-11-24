@@ -21,6 +21,7 @@ export const en = {
 		ingredients: "Ingredients",
 		outputs: "Outputs",
 		item: "Item ID",
+		itemExample: "minecraft:iron_ingot",
 		amount: "Amount",
 		amountOf: "{{amount}} × {{item}}",
 		addIngredient: "Add Ingredient",

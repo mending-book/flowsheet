@@ -24,6 +24,7 @@ export const ko: PartialMessages = {
 		ingredients: "재료",
 		outputs: "산출물",
 		item: "아이템 ID",
+		itemExample: "minecraft:iron_ingot",
 		amount: "수량",
 		amountOf: "{{amount}} × {{item}}",
 		addIngredient: "재료 추가",

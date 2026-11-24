@@ -139,6 +139,10 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		],
 		["an empty Item ID", { items: [["", ""]], recipes: [] }],
 		[
+			"an Item ID that isn't a Minecraft ID",
+			{ items: [["Iron Ingot", ""]], recipes: [] },
+		],
+		[
 			"an Item ID listed twice",
 			{ items: [...items, ["minecraft:log", ""]], recipes: [] },
 		],

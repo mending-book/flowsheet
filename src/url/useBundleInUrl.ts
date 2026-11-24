@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Bundle } from "../bundle";
 import { decodeBundle, encodeBundle } from "./codec";
 
@@ -11,11 +11,11 @@ export type BundleInUrl =
 export type Edit = (change: (bundle: Bundle) => Bundle) => void;
 
 /**
- * How long the URL waits after an edit before it is rewritten, so that typing
- * a name rewrites it once rather than on every key. Browsers limit how often a
- * page may rewrite its URL (Safari: 100 times in 30 seconds).
+ * The least time, in milliseconds, between two rewrites of the URL. Browsers
+ * limit how often a page may rewrite its URL (Safari: 100 times in 30 seconds),
+ * so edits that come faster, such as typing a name, share one rewrite.
  */
-const rewriteDelay = 250;
+const rewriteInterval = 400;
 
 /**
  * The Bundle in the URL's `#` fragment (ADR-0002). It opens the fragment's
@@ -25,6 +25,7 @@ const rewriteDelay = 250;
  */
 export function useBundleInUrl(): [BundleInUrl, Edit] {
 	const [state, setState] = useState<BundleInUrl>({ status: "opening" });
+	const lastRewrite = useRef(Number.NEGATIVE_INFINITY);
 
 	useEffect(() => {
 		let active = true;
@@ -53,14 +54,22 @@ export function useBundleInUrl(): [BundleInUrl, Edit] {
 	useEffect(() => {
 		if (state.status !== "open" || !state.edited) return;
 		let current = true;
-		const timer = setTimeout(async () => {
-			try {
-				const fragment = await encodeBundle(state.bundle);
-				if (current) history.replaceState(history.state, "", `#${fragment}`);
-			} catch (error) {
-				console.error(error);
-			}
-		}, rewriteDelay);
+		// The first edit after a pause is written at once, so a reload or a copied
+		// link right after it keeps it.
+		const wait = lastRewrite.current + rewriteInterval - performance.now();
+		const timer = setTimeout(
+			async () => {
+				try {
+					const fragment = await encodeBundle(state.bundle);
+					if (!current) return;
+					history.replaceState(history.state, "", `#${fragment}`);
+					lastRewrite.current = performance.now();
+				} catch (error) {
+					console.error(error);
+				}
+			},
+			Math.max(0, wait),
+		);
 		return () => {
 			current = false;
 			clearTimeout(timer);

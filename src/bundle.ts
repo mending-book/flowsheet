@@ -36,24 +36,38 @@ export interface Bundle {
 
 export const emptyBundle: Bundle = { items: [], recipes: [] };
 
+/** Whether `id` is a Minecraft ID: `namespace:path`, in lowercase. */
+export function isItemId(id: string): boolean {
+	return /^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(id);
+}
+
+/** Whether `amount` can be the amount of an Ingredient or an Output: a whole number above 0. */
+export function isAmount(amount: number): boolean {
+	return Number.isSafeInteger(amount) && amount > 0;
+}
+
 /** What the player sees for an Item: its display name, or its ID when the name is empty. */
 export function displayName(item: Item): string {
 	return item.name.trim() || item.id;
 }
 
-/** Adds `recipe` as a new Recipe, or replaces the Recipe at `index`. */
-export function saveRecipe(
-	bundle: Bundle,
-	index: number | null,
-	recipe: Recipe,
-): Bundle {
-	const recipes =
-		index === null
-			? [...bundle.recipes, recipe]
-			: bundle.recipes.map((old, i) => (i === index ? recipe : old));
-	return withRecipes(bundle, recipes);
+export function addRecipe(bundle: Bundle, recipe: Recipe): Bundle {
+	return withRecipes(bundle, [...bundle.recipes, recipe]);
 }
 
+/** Puts `recipe` in place of the Recipe at `index`. */
+export function replaceRecipe(
+	bundle: Bundle,
+	index: number,
+	recipe: Recipe,
+): Bundle {
+	return withRecipes(
+		bundle,
+		bundle.recipes.map((old, i) => (i === index ? recipe : old)),
+	);
+}
+
+/** Removes the Recipe at `index`. */
 export function deleteRecipe(bundle: Bundle, index: number): Bundle {
 	return withRecipes(
 		bundle,
@@ -61,6 +75,7 @@ export function deleteRecipe(bundle: Bundle, index: number): Bundle {
 	);
 }
 
+/** Changes an Item's display name. */
 export function renameItem(bundle: Bundle, id: ItemId, name: string): Bundle {
 	return {
 		...bundle,
@@ -77,7 +92,7 @@ export function renameItem(bundle: Bundle, id: ItemId, name: string): Bundle {
 function withRecipes(bundle: Bundle, recipes: Recipe[]): Bundle {
 	const used = new Set(
 		recipes.flatMap((recipe) =>
-			[...recipe.ingredients, ...recipe.outputs].map((amount) => amount.item),
+			[...recipe.ingredients, ...recipe.outputs].map(({ item }) => item),
 		),
 	);
 	const items = bundle.items.filter((item) => used.has(item.id));
