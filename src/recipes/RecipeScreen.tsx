@@ -6,20 +6,19 @@ import {
 	type Bundle,
 	deleteItem,
 	deleteRecipe,
-	displayName,
-	type Ingredient,
 	type Item,
 	type ItemId,
 	itemsInUse,
-	type Output,
 	type Recipe,
 	recipesInUse,
 	renameItem,
 	replaceRecipe,
+	setItemUnit,
 } from "../bundle";
 import { fieldAmount } from "../format";
 import { buttonClass, primaryButtonClass } from "../styles";
 import type { Edit } from "../url/useBundleInUrl";
+import { useItemText } from "../useItemText";
 import { ItemList } from "./ItemList";
 import { RecipeEditor } from "./RecipeEditor";
 
@@ -30,7 +29,6 @@ type Editing = number | "new" | null;
 export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 	const { t } = useTranslation();
 	const [editing, setEditing] = useState<Editing>(null);
-	const items = new Map(bundle.items.map((item) => [item.id, item]));
 	const inUse = recipesInUse(bundle);
 
 	const save = (recipe: Recipe) => {
@@ -81,7 +79,7 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 							) : (
 								<RecipeCard
 									recipe={recipe}
-									items={items}
+									items={bundle.items}
 									disabled={editing !== null}
 									inUse={inUse.has(index)}
 									onEdit={() => setEditing(index)}
@@ -110,6 +108,9 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 				used={itemsInUse(bundle)}
 				onAdd={(item) => edit((bundle) => addItem(bundle, item))}
 				onRename={(id, name) => edit((bundle) => renameItem(bundle, id, name))}
+				onSetUnit={(id, unit) =>
+					edit((bundle) => setItemUnit(bundle, id, unit))
+				}
 				onDelete={(id) => edit((bundle) => deleteItem(bundle, id))}
 			/>
 		</div>
@@ -125,7 +126,7 @@ function RecipeCard({
 	onDelete,
 }: {
 	recipe: Recipe;
-	items: Map<ItemId, Item>;
+	items: Item[];
 	disabled: boolean;
 	/** Whether a Flowsheet uses the Recipe, which keeps it from being deleted. */
 	inUse: boolean;
@@ -134,21 +135,16 @@ function RecipeCard({
 }) {
 	const { t } = useTranslation();
 	const inUseId = useId();
+	const { amountText, outputText } = useItemText(items);
 
-	const list = (label: string, entries: (Ingredient | Output)[]) => (
+	const list = (label: string, entries: { item: ItemId; text: string }[]) => (
 		<ul aria-label={label} className="space-y-0.5">
-			{entries.map(({ item: id, amount }, i) => {
-				const item = items.get(id);
-				return (
-					// biome-ignore lint/suspicious/noArrayIndexKey: a Recipe can list the same Item twice, and these rows keep no state.
-					<li key={i} title={id}>
-						{t("recipe.amountOf", {
-							amount,
-							item: item ? displayName(item) : id,
-						})}
-					</li>
-				);
-			})}
+			{entries.map(({ item, text }, i) => (
+				// biome-ignore lint/suspicious/noArrayIndexKey: a Recipe can list the same Item twice, and these rows keep no state.
+				<li key={i} title={item}>
+					{text}
+				</li>
+			))}
 		</ul>
 	);
 
@@ -186,7 +182,13 @@ function RecipeCard({
 				</div>
 			</div>
 			<div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-start gap-3">
-				{list(t("recipe.ingredients"), recipe.ingredients)}
+				{list(
+					t("recipe.ingredients"),
+					recipe.ingredients.map(({ item, amount }) => ({
+						item,
+						text: amountText(amount, item),
+					})),
+				)}
 				<svg
 					viewBox="0 0 16 16"
 					aria-hidden="true"
@@ -199,7 +201,13 @@ function RecipeCard({
 						strokeWidth="1.5"
 					/>
 				</svg>
-				{list(t("recipe.outputs"), recipe.outputs)}
+				{list(
+					t("recipe.outputs"),
+					recipe.outputs.map((output) => ({
+						item: output.item,
+						text: outputText(output),
+					})),
+				)}
 			</div>
 			{inUse && (
 				<p id={inUseId} className="mt-2 text-sm text-gray-600">

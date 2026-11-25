@@ -20,6 +20,17 @@ export class Fraction {
 	}
 
 	/**
+	 * The number `n` exactly as it is written in decimal: 0.1 is 1/10, not the
+	 * floating-point number nearest it. `n` must not be below 0, and must be
+	 * written without an exponent, as numbers from 0.000001 up are.
+	 */
+	static ofDecimal(n: number): Fraction {
+		const fraction = Fraction.parseDecimal(String(n));
+		if (!fraction) throw new RangeError(`${n} isn't a plain decimal number`);
+		return fraction;
+	}
+
+	/**
 	 * The number `toString` writes as `text`, such as `3` or `7/2`; or null when
 	 * `text` isn't written that way, for example `6/2` or `-1`.
 	 */

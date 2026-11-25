@@ -23,7 +23,7 @@ An Item, and how much of it, that a Recipe produces.
 _Avoid_: Result, Product
 
 **Chance Output**:
-An Output that a Recipe produces only with some probability. It counts at its expected amount, so a 30% Output counts as 0.3.
+An Output that a Recipe produces only with some probability, given as a percentage above 0 and below 100. It counts at its expected amount, so a 30% Output of 1 counts as 0.3 per Run. Amounts that follow from it, such as a Leftover of 1/3, stay exact in the solver and are shown rounded to two decimal places and marked with ≈ (≈0.33).
 
 **Run**:
 One execution of a Recipe: its Ingredients are consumed once and its Outputs are produced once.

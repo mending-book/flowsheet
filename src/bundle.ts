@@ -3,10 +3,14 @@ import { Fraction } from "./fraction";
 /** A Minecraft ID, such as `create:brass_ingot`. */
 export type ItemId = string;
 
+/** How an Item is counted: in pieces, or in millibuckets for a fluid. */
+export type Unit = "pieces" | "mB";
+
 export interface Item {
 	id: ItemId;
 	/** The name the player gave the Item. Empty shows the ID instead. */
 	name: string;
+	unit: Unit;
 }
 
 export interface Ingredient {
@@ -17,6 +21,11 @@ export interface Ingredient {
 export interface Output {
 	item: ItemId;
 	amount: number;
+	/**
+	 * Set for a Chance Output: the probability that a Run produces it, as a
+	 * percentage above 0 and below 100, such as 12.5.
+	 */
+	chance?: number;
 }
 
 export interface Recipe {
@@ -140,6 +149,15 @@ export function isAmount(amount: number): boolean {
 	return Number.isSafeInteger(amount) && amount > 0;
 }
 
+/**
+ * Whether `chance` can be a Chance Output's probability: a percentage above 0
+ * and below 100, written without an exponent so the solver can count it
+ * exactly.
+ */
+export function isChance(chance: number): boolean {
+	return chance > 0 && chance < 100 && /^\d+(\.\d+)?$/.test(String(chance));
+}
+
 /** The whole number in `text` the player typed, or NaN when it has anything else. */
 export function parseAmount(text: string): number {
 	return /^\d+$/.test(text.trim()) ? Number(text) : Number.NaN;
@@ -160,6 +178,11 @@ export function parseTargetAmount(text: string, mode: Mode): Fraction | null {
 export function parseTimePerRun(text: string): Fraction | null {
 	const time = Fraction.parseDecimal(text);
 	return time?.isPositive() ? time : null;
+}
+
+/** The percentage in `text` the player typed, such as 12.5, or NaN when it has anything else. */
+export function parseChance(text: string): number {
+	return /^(\d+\.?\d*|\.\d+)$/.test(text.trim()) ? Number(text) : Number.NaN;
 }
 
 /** What the player sees for an Item: its display name, or its ID when the name is empty. */
@@ -242,6 +265,19 @@ export function renameItem(bundle: Bundle, id: ItemId, name: string): Bundle {
 		...bundle,
 		items: bundle.items.map((item) =>
 			item.id === id ? { ...item, name } : item,
+		),
+	};
+}
+
+/**
+ * Changes how an Item is counted. Its amounts keep their numbers: 250 pieces
+ * become 250 mB.
+ */
+export function setItemUnit(bundle: Bundle, id: ItemId, unit: Unit): Bundle {
+	return {
+		...bundle,
+		items: bundle.items.map((item) =>
+			item.id === id ? { ...item, unit } : item,
 		),
 	};
 }
@@ -521,13 +557,14 @@ export function changeTimePerRun(
 
 /**
  * Puts `recipes` in the Bundle. An Item they use that isn't listed yet is
- * added with an empty display name. Items they no longer use stay listed.
+ * added with an empty display name, counted in pieces. Items they no longer
+ * use stay listed.
  */
 function withRecipes(bundle: Bundle, recipes: Recipe[]): Bundle {
 	const items = [...bundle.items];
 	const known = new Set(items.map((item) => item.id));
 	for (const id of usedItems(recipes)) {
-		if (!known.has(id)) items.push({ id, name: "" });
+		if (!known.has(id)) items.push({ id, name: "", unit: "pieces" });
 	}
 	return { ...bundle, items, recipes };
 }

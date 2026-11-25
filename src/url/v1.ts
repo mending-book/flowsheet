@@ -3,11 +3,14 @@ import {
 	forgetUnmadeByproducts,
 	type ItemId,
 	isAmount,
+	isChance,
 	isItemId,
 	type Mode,
 	modes,
+	type Output,
 	type RateUnit,
 	rateUnits,
+	type Unit,
 } from "../bundle";
 import { Fraction } from "../fraction";
 import { deflateRaw, fromBase64Url, inflateRaw, toBase64Url } from "./bytes";
@@ -22,16 +25,17 @@ import { deflateRaw, fromBase64Url, inflateRaw, toBase64Url } from "./bytes";
  * writes them, in lowest terms, such as `"3"` or `"7/2"`.
  */
 type Compact = {
-	/** [Item ID, display name] */
-	items: [ItemId, string][];
+	/** [Item ID, display name], with a third entry "mB" for an Item counted in mB */
+	items: ([ItemId, string] | [ItemId, string, "mB"])[];
 	/**
 	 * [Machine, Ingredients, Outputs, time per Run in seconds], each Ingredient
-	 * and Output [Item index, amount]. A Recipe without a time per Run leaves it
-	 * out.
+	 * [Item index, amount] and each Output [Item index, amount], with a third
+	 * entry for a Chance Output: its chance in percent. A Recipe without a time
+	 * per Run leaves it out.
 	 */
 	recipes: (
-		| [string, [number, number][], [number, number][]]
-		| [string, [number, number][], [number, number][], string]
+		| [string, [number, number][], CompactOutput[]]
+		| [string, [number, number][], CompactOutput[], string]
 	)[];
 	/**
 	 * [Targets, Processes, mode, rate unit], each Target [Item index, amount]
@@ -52,6 +56,9 @@ type Compact = {
 	][];
 };
 
+/** An Output: [Item index, amount], or [Item index, amount, chance in percent]. */
+type CompactOutput = [number, number] | [number, number, number];
+
 /** Writes `bundle` in format version 1, without the version. */
 export async function encodeV1(bundle: Bundle): Promise<string> {
 	const indexes = new Map(bundle.items.map((item, i) => [item.id, i]));
@@ -61,13 +68,18 @@ export async function encodeV1(bundle: Bundle): Promise<string> {
 		return index;
 	};
 	const compact: Compact = {
-		items: bundle.items.map((item) => [item.id, item.name]),
+		items: bundle.items.map((item) =>
+			item.unit === "mB" ? [item.id, item.name, "mB"] : [item.id, item.name],
+		),
 		recipes: bundle.recipes.map((recipe) => {
 			const ingredients = recipe.ingredients.map(
 				({ item, amount }): [number, number] => [indexOf(item), amount],
 			);
 			const outputs = recipe.outputs.map(
-				({ item, amount }): [number, number] => [indexOf(item), amount],
+				({ item, amount, chance }): CompactOutput =>
+					chance === undefined
+						? [indexOf(item), amount]
+						: [indexOf(item), amount, chance],
 			);
 			return recipe.timePerRun
 				? [recipe.machine, ingredients, outputs, `${recipe.timePerRun}`]
@@ -102,18 +114,28 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 	);
 
 	const items = asList(compact.items).map((entry) => {
-		const [id, name] = asList(entry);
-		return { id: asItemId(id), name: asText(name) };
+		const [id, name, unit] = asList(entry);
+		return { id: asItemId(id), name: asText(name), unit: asUnit(unit) };
 	});
 	const ids = items.map((item) => item.id);
 	if (new Set(ids).size !== ids.length) fail("An Item ID is listed twice");
 
-	/** The Ingredients or the Outputs of a Recipe: one or more [Item index, amount]. */
-	const asIngredientsOrOutputs = (value: unknown) => {
-		const list = asList(value).map((entry) => {
-			const [index, amount] = asList(entry);
-			return { item: asListedItem(ids, index), amount: asAmount(amount) };
-		});
+	/** An Ingredient, or an Output without its chance: [Item index, amount]. */
+	const asItemAmount = (entry: unknown) => {
+		const [index, amount] = asList(entry);
+		return { item: asListedItem(ids, index), amount: asAmount(amount) };
+	};
+	/** An Output: [Item index, amount], or [Item index, amount, chance]. */
+	const asOutput = (entry: unknown): Output => {
+		const [, , chance] = asList(entry);
+		const output = asItemAmount(entry);
+		return chance === undefined
+			? output
+			: { ...output, chance: asChance(chance) };
+	};
+	/** The Ingredients or the Outputs of a Recipe: one or more of `asEntry`. */
+	const asOneOrMore = <T>(value: unknown, asEntry: (entry: unknown) => T) => {
+		const list = asList(value).map(asEntry);
 		if (list.length === 0) fail("A Recipe has no Ingredients or no Outputs");
 		return list;
 	};
@@ -121,8 +143,8 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 		const [machine, ingredients, outputs, timePerRun] = asList(entry);
 		return {
 			machine: asText(machine),
-			ingredients: asIngredientsOrOutputs(ingredients),
-			outputs: asIngredientsOrOutputs(outputs),
+			ingredients: asOneOrMore(ingredients, asItemAmount),
+			outputs: asOneOrMore(outputs, asOutput),
 			...asOptionalTimePerRun(timePerRun),
 		};
 	});
@@ -216,6 +238,20 @@ function asAmount(value: unknown): number {
 	if (typeof value !== "number" || !isAmount(value)) {
 		fail("Expected a whole number above 0");
 	}
+	return value;
+}
+
+function asChance(value: unknown): number {
+	if (typeof value !== "number" || !isChance(value)) {
+		fail("Expected a chance above 0 and below 100");
+	}
+	return value;
+}
+
+/** An Item's unit: absent for pieces, or "mB". */
+function asUnit(value: unknown): Unit {
+	if (value === undefined) return "pieces";
+	if (value !== "mB") fail("Expected the unit mB");
 	return value;
 }
 
