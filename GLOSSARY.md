@@ -34,7 +34,7 @@ What carries out a Recipe, named by the user together with any condition it need
 _Avoid_: Station, Method, Recipe type
 
 **Default Recipe**:
-The Recipe pre-selected for an Item that has several Recipes: whichever one the user chose most recently.
+The Recipe pre-selected for an Item that has several Recipes: whichever one the player chose for it most recently, by setting it as default or by picking it in a Flowsheet. Until there is such a choice, or once that Recipe no longer makes the Item, it is the first Recipe that makes the Item.
 
 ### Sharing
 

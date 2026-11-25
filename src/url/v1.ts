@@ -1,10 +1,12 @@
 import {
 	type Bundle,
 	forgetUnmadeByproducts,
+	type Item,
 	type ItemId,
 	isAmount,
 	isChance,
 	isItemId,
+	makes,
 	type Output,
 	type Unit,
 } from "../bundle";
@@ -19,8 +21,17 @@ import { deflateRaw, fromBase64Url, inflateRaw, toBase64Url } from "./bytes";
  * `recipes`.
  */
 type Compact = {
-	/** [Item ID, display name], with a third entry "mB" for an Item counted in mB */
-	items: ([ItemId, string] | [ItemId, string, "mB"])[];
+	/**
+	 * [Item ID, display name, unit, chosen Recipe]: the unit "mB" for an Item
+	 * counted in mB, and the index of the Recipe the player chose most recently
+	 * to make the Item. Entries at the end that the Item lacks are left off, and
+	 * one it lacks before an entry it has is null: pieces, or no choice.
+	 */
+	items: (
+		| [ItemId, string]
+		| [ItemId, string, "mB"]
+		| [ItemId, string, "mB" | null, number]
+	)[];
 	/**
 	 * [Machine, Ingredients, Outputs], each Ingredient and Output [Item index,
 	 * amount], with a third entry for a Chance Output: its chance in percent
@@ -50,8 +61,12 @@ export async function encodeV1(bundle: Bundle): Promise<string> {
 		return index;
 	};
 	const compact: Compact = {
-		items: bundle.items.map((item) =>
-			item.unit === "mB" ? [item.id, item.name, "mB"] : [item.id, item.name],
+		items: bundle.items.map(
+			({ id, name, unit, chosenRecipe }): Compact["items"][number] => {
+				const mB = unit === "mB" ? "mB" : null;
+				if (chosenRecipe !== undefined) return [id, name, mB, chosenRecipe];
+				return mB ? [id, name, mB] : [id, name];
+			},
 		),
 		recipes: bundle.recipes.map((recipe) => [
 			recipe.machine,
@@ -82,11 +97,16 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 		JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
 	);
 
-	const items = asList(compact.items).map((entry) => {
-		const [id, name, unit] = asList(entry);
-		return { id: asItemId(id), name: asText(name), unit: asUnit(unit) };
+	const listed = asList(compact.items).map((entry) => {
+		const [id, name, unit, chosenRecipe] = asList(entry);
+		return {
+			id: asItemId(id),
+			name: asText(name),
+			unit: asUnit(unit),
+			chosenRecipe,
+		};
 	});
-	const ids = items.map((item) => item.id);
+	const ids = listed.map((item) => item.id);
 	if (new Set(ids).size !== ids.length) fail("An Item ID is listed twice");
 
 	/** An Ingredient, or an Output without its chance: [Item index, amount]. */
@@ -115,6 +135,20 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 			ingredients: asOneOrMore(ingredients, asItemAmount),
 			outputs: asOneOrMore(outputs, asOutput),
 		};
+	});
+
+	const items = listed.map(({ id, name, unit, chosenRecipe }): Item => {
+		if (chosenRecipe === undefined || chosenRecipe === null) {
+			return { id, name, unit };
+		}
+		const index = asListedRecipe(recipes, chosenRecipe);
+		const recipe = recipes[index];
+		// The app forgets a chosen Recipe that no longer makes its Item, so a URL
+		// can only have one if a later app version edits Recipes another way.
+		// Forgetting it here too keeps such a URL opening (ADR-0004).
+		return recipe && makes(recipe, id)
+			? { id, name, unit, chosenRecipe: index }
+			: { id, name, unit };
 	});
 
 	const flowsheets = asList(compact.flowsheets).map((entry) => {
@@ -199,9 +233,9 @@ function asChance(value: unknown): number {
 	return value;
 }
 
-/** An Item's unit: absent for pieces, or "mB". */
+/** An Item's unit: absent or null for pieces, or "mB". */
 function asUnit(value: unknown): Unit {
-	if (value === undefined) return "pieces";
+	if (value === undefined || value === null) return "pieces";
 	if (value !== "mB") fail("Expected the unit mB");
 	return value;
 }

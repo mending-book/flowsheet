@@ -5,6 +5,7 @@ import {
 	type Bundle,
 	byproductsOf,
 	changeFlowsheet,
+	defaultRecipe,
 	displayName,
 	emptyFlowsheet,
 	expandItem,
@@ -72,7 +73,7 @@ export function DesignScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 					bundle={bundle}
 					flowsheet={flowsheet}
 					onExpand={(item, recipe) =>
-						change((flowsheet) => expandItem(flowsheet, item, recipe))
+						edit((bundle) => expandItem(bundle, openFlowsheet, item, recipe))
 					}
 					onChooseByproduct={(process, item, destination) =>
 						change((flowsheet) =>
@@ -488,37 +489,25 @@ function Results({
 					{t("design.inputs")}
 				</h2>
 				<p className="text-sm text-gray-600">{t("design.inputsHint")}</p>
-				<ul className="space-y-2">
+				<ul className="space-y-3">
 					{solution.inputs.map(({ item, amount }) => {
 						// A Process left out of the results still fills its Stream, so
 						// the player fixes or removes it instead of adding another.
-						const recipes = isFilled(flowsheet, item)
-							? []
-							: recipesMaking(bundle, item);
+						const chosen = isFilled(flowsheet, item)
+							? undefined
+							: defaultRecipe(bundle, item);
 						return (
-							<li
-								key={item}
-								className="flex flex-wrap items-center justify-between gap-2"
-							>
-								<span title={item}>{amountText(amount, item)}</span>
-								{recipes.length > 0 && (
-									<select
-										value=""
-										onChange={(event) =>
-											onExpand(item, Number(event.target.value))
-										}
-										aria-label={t("design.makeWithOf", { item: nameOf(item) })}
-										className={`${fieldClass()} max-w-full text-sm`}
-									>
-										<option value="" disabled>
-											{t("design.makeWith")}
-										</option>
-										{recipes.map((index) => (
-											<option key={index} value={index}>
-												{recipeTextAt(index)}
-											</option>
-										))}
-									</select>
+							<li key={item} className="space-y-1">
+								<p title={item}>{amountText(amount, item)}</p>
+								{chosen !== undefined && (
+									<MakeWith
+										itemName={nameOf(item)}
+										recipe={{ index: chosen, text: recipeTextAt(chosen) }}
+										others={recipesMaking(bundle, item)
+											.filter((index) => index !== chosen)
+											.map((index) => ({ index, text: recipeTextAt(index) }))}
+										onMake={(recipe) => onExpand(item, recipe)}
+									/>
 								)}
 							</li>
 						);
@@ -533,6 +522,74 @@ function Results({
 				{amounts(solution.leftovers, t("design.noLeftovers"))}
 			</section>
 		</>
+	);
+}
+
+/** A Recipe in the Bundle, at `index`, written out as `text`. */
+interface RecipeChoice {
+	index: number;
+	text: string;
+}
+
+/**
+ * Expands an Input into a Process: with its Default Recipe, written out under
+ * the button, or with one of the `others` that make it, picked from a list.
+ * An Item that only one Recipe makes has no other Recipe to choose instead,
+ * so its button says just "its Recipe", and no list follows it.
+ */
+function MakeWith({
+	itemName,
+	recipe,
+	others,
+	onMake,
+}: {
+	itemName: string;
+	recipe: RecipeChoice;
+	others: RecipeChoice[];
+	onMake: (recipe: number) => void;
+}) {
+	const { t } = useTranslation();
+	const id = useId();
+	const several = others.length > 0;
+
+	return (
+		<div className="ml-4 space-y-1">
+			<div className="flex flex-wrap gap-2">
+				<button
+					type="button"
+					onClick={() => onMake(recipe.index)}
+					aria-label={
+						several
+							? t("design.makeWithDefaultOf", { item: itemName })
+							: t("design.makeOf", { item: itemName })
+					}
+					aria-describedby={`${id}-recipe`}
+					className={buttonClass}
+				>
+					{several ? t("design.makeWithDefault") : t("design.make")}
+				</button>
+				{several && (
+					<select
+						value=""
+						onChange={(event) => onMake(Number(event.target.value))}
+						aria-label={t("design.makeWithAnotherOf", { item: itemName })}
+						className={`${fieldClass()} max-w-full text-sm`}
+					>
+						<option value="" disabled>
+							{t("design.makeWithAnother")}
+						</option>
+						{others.map(({ index, text }) => (
+							<option key={index} value={index}>
+								{text}
+							</option>
+						))}
+					</select>
+				)}
+			</div>
+			<p id={`${id}-recipe`} className="text-sm text-gray-600">
+				{recipe.text}
+			</p>
+		</div>
 	);
 }
 
