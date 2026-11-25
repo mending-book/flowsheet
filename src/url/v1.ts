@@ -6,11 +6,16 @@ import {
 	isAmount,
 	isChance,
 	isItemId,
+	type Mode,
 	makes,
+	modes,
 	type Output,
+	type RateUnit,
+	rateUnits,
 	streamKey,
 	type Unit,
 } from "../bundle";
+import { Fraction } from "../fraction";
 import { deflateRaw, fromBase64Url, inflateRaw, toBase64Url } from "./bytes";
 
 /**
@@ -19,7 +24,8 @@ import { deflateRaw, fromBase64Url, inflateRaw, toBase64Url } from "./bytes";
  *
  * Each Item ID is listed once, and Recipes and Flowsheets refer to Items by
  * their index in that list. Processes refer to Recipes by their index in
- * `recipes`.
+ * `recipes`. Amounts that can be fractions are written as `Fraction.toString`
+ * writes them, in lowest terms, such as `"3"` or `"7/2"`.
  */
 /** A Stream for each of some Items: [Item index, Stream number]. */
 type ItemStreams = [number, number][];
@@ -37,31 +43,39 @@ type Compact = {
 		| [ItemId, string, "mB" | null, number]
 	)[];
 	/**
-	 * [Machine, Ingredients, Outputs], each Ingredient and Output [Item index,
-	 * amount], with a third entry for a Chance Output: its chance in percent
+	 * [Machine, Ingredients, Outputs, time per Run in seconds], each Ingredient
+	 * [Item index, amount] and each Output [Item index, amount], with a third
+	 * entry for a Chance Output: its chance in percent. A Recipe without a time
+	 * per Run leaves it out.
 	 */
-	recipes: [
-		string,
-		[number, number][],
-		([number, number] | [number, number, number])[],
-	][];
+	recipes: (
+		| [string, [number, number][], CompactOutput[]]
+		| [string, [number, number][], CompactOutput[], string]
+	)[];
 	/**
-	 * [name, Targets, Processes], each Target [Item index, amount, Stream
-	 * number], each Process [Recipe index, Item index, Stream number, draws] or,
-	 * when it sends Byproducts into Streams, [Recipe index, Item index, Stream
-	 * number, draws, sent]. Its draws are [Item index, Stream number], the
-	 * Stream chosen for each Ingredient's Item, and sent is [Item index, Stream
-	 * number], the Stream each Byproduct it sends goes into.
+	 * [name, Targets, Processes, mode, rate unit], each Target [Item index,
+	 * amount, Stream number] and each Process [Recipe index, Item index, Stream
+	 * number, draws, sent, its own time per Run in seconds]. Its draws are
+	 * [Item index, Stream number], the Stream chosen for each Ingredient's Item,
+	 * and sent is [Item index, Stream number], the Stream each Byproduct it
+	 * sends goes into. A Process leaves out its own time per Run when it has
+	 * none, and then sent too when it sends no Byproducts.
 	 */
 	flowsheets: [
 		string,
-		[number, number, number][],
+		[number, string, number][],
 		(
 			| [number, number, number, ItemStreams]
 			| [number, number, number, ItemStreams, ItemStreams]
+			| [number, number, number, ItemStreams, ItemStreams, string]
 		)[],
+		Mode,
+		RateUnit,
 	][];
 };
+
+/** An Output: [Item index, amount], or [Item index, amount, chance in percent]. */
+type CompactOutput = [number, number] | [number, number, number];
 
 /** Writes `bundle` in format version 1, without the version. */
 export async function encodeV1(bundle: Bundle): Promise<string> {
@@ -79,40 +93,53 @@ export async function encodeV1(bundle: Bundle): Promise<string> {
 				return mB ? [id, name, mB] : [id, name];
 			},
 		),
-		recipes: bundle.recipes.map((recipe) => [
-			recipe.machine,
-			recipe.ingredients.map(({ item, amount }) => [indexOf(item), amount]),
-			recipe.outputs.map(({ item, amount, chance }) =>
-				chance === undefined
-					? [indexOf(item), amount]
-					: [indexOf(item), amount, chance],
-			),
-		]),
+		recipes: bundle.recipes.map((recipe) => {
+			const ingredients = recipe.ingredients.map(
+				({ item, amount }): [number, number] => [indexOf(item), amount],
+			);
+			const outputs = recipe.outputs.map(
+				({ item, amount, chance }): CompactOutput =>
+					chance === undefined
+						? [indexOf(item), amount]
+						: [indexOf(item), amount, chance],
+			);
+			return recipe.timePerRun
+				? [recipe.machine, ingredients, outputs, `${recipe.timePerRun}`]
+				: [recipe.machine, ingredients, outputs];
+		}),
 		flowsheets: bundle.flowsheets.map((flowsheet) => [
 			flowsheet.name,
 			flowsheet.targets.map(({ item, amount, stream }) => [
 				indexOf(item),
-				amount,
+				`${amount}`,
 				stream,
 			]),
 			flowsheet.processes.map(
-				({ recipe, item, stream, draws, sentByproducts }) => {
+				({ recipe, item, stream, draws, sentByproducts, timePerRun }) => {
 					const indexed = (streams: Record<ItemId, number>): ItemStreams =>
 						Object.entries(streams).map(([item, stream]) => [
 							indexOf(item),
 							stream,
 						]);
+					const filled = indexOf(item);
+					const sent = indexed(sentByproducts ?? {});
+					if (timePerRun) {
+						return [
+							recipe,
+							filled,
+							stream,
+							indexed(draws),
+							sent,
+							`${timePerRun}`,
+						];
+					}
 					return sentByproducts
-						? [
-								recipe,
-								indexOf(item),
-								stream,
-								indexed(draws),
-								indexed(sentByproducts),
-							]
-						: [recipe, indexOf(item), stream, indexed(draws)];
+						? [recipe, filled, stream, indexed(draws), sent]
+						: [recipe, filled, stream, indexed(draws)];
 				},
 			),
+			flowsheet.mode,
+			flowsheet.rateUnit,
 		]),
 	};
 	const json = new TextEncoder().encode(JSON.stringify(compact));
@@ -158,11 +185,12 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 		return list;
 	};
 	const recipes = asList(compact.recipes).map((entry) => {
-		const [machine, ingredients, outputs] = asList(entry);
+		const [machine, ingredients, outputs, timePerRun] = asList(entry);
 		return {
 			machine: asText(machine),
 			ingredients: asOneOrMore(ingredients, asItemAmount),
 			outputs: asOneOrMore(outputs, asOutput),
+			...asOptionalTimePerRun(timePerRun),
 		};
 	});
 
@@ -181,19 +209,22 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 	});
 
 	const flowsheets = asList(compact.flowsheets).map((entry) => {
-		const [name, targets, processes] = asList(entry);
+		const [name, targets, processes, mode, rateUnit] = asList(entry);
 		const flowsheet = {
 			name: asText(name),
+			mode: asOneOf(mode, modes),
+			rateUnit: asOneOf(rateUnit, rateUnits),
 			targets: asList(targets).map((target) => {
 				const [item, amount, stream] = asList(target);
 				return {
 					item: asListedItem(ids, item),
-					amount: asAmount(amount),
+					amount: asPositive(amount),
 					stream: asStreamNumber(stream),
 				};
 			}),
 			processes: asList(processes).map((process) => {
-				const [recipeIndex, itemIndex, stream, draws, sent] = asList(process);
+				const [recipeIndex, itemIndex, stream, draws, sent, timePerRun] =
+					asList(process);
 				const recipe = asListedRecipe(recipes, recipeIndex);
 				const item = asListedItem(ids, itemIndex);
 				const sentByproducts =
@@ -204,18 +235,27 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 				// The app forgets a Byproduct its Recipe no longer makes, so a URL
 				// can only have one if a later app version edits Recipes another
 				// way. Forgetting it here too keeps such a URL opening (ADR-0004).
-				return forgetUnmadeByproducts(
-					{
-						recipe,
-						item,
-						stream: asStreamNumber(stream),
-						draws: asItemStreams(ids, draws),
-						sentByproducts,
-					},
-					recipes[recipe] ?? fail("Expected the index of a listed Recipe"),
-				);
+				return {
+					...forgetUnmadeByproducts(
+						{
+							recipe,
+							item,
+							stream: asStreamNumber(stream),
+							draws: asItemStreams(ids, draws),
+							sentByproducts,
+						},
+						recipes[recipe] ?? fail("Expected the index of a listed Recipe"),
+					),
+					...asOptionalTimePerRun(timePerRun),
+				};
 			}),
 		};
+		if (
+			flowsheet.mode === "total" &&
+			!flowsheet.targets.every(({ amount }) => amount.isWhole())
+		) {
+			fail("A Target in total mode isn't a whole number");
+		}
 		// One Process at most fills each Stream.
 		const filled = flowsheet.processes.map(streamKey);
 		if (new Set(filled).size !== filled.length) {
@@ -246,6 +286,12 @@ function asList(value: unknown): unknown[] {
 function asText(value: unknown): string {
 	if (typeof value !== "string") fail("Expected text");
 	return value;
+}
+
+function asOneOf<T extends string>(value: unknown, options: readonly T[]): T {
+	const found = options.find((option) => option === value);
+	if (found === undefined) fail(`Expected one of ${options.join(", ")}`);
+	return found;
 }
 
 function asItemId(value: unknown): ItemId {
@@ -296,6 +342,18 @@ function asItemStreams(ids: ItemId[], value: unknown): Record<ItemId, number> {
 		streams[item] = asStreamNumber(stream);
 	}
 	return streams;
+}
+
+/** A number above 0, written as `Fraction.toString` writes it. */
+function asPositive(value: unknown): Fraction {
+	const fraction = Fraction.parse(asText(value));
+	if (!fraction?.isPositive()) fail("Expected a fraction above 0");
+	return fraction;
+}
+
+/** The time per Run a Recipe or a Process lists last, when it lists one. */
+function asOptionalTimePerRun(value: unknown): { timePerRun?: Fraction } {
+	return value === undefined ? {} : { timePerRun: asPositive(value) };
 }
 
 /** The ID of the Item at `index` in `ids`. */

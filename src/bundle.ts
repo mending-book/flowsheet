@@ -1,3 +1,5 @@
+import { Fraction } from "./fraction";
+
 /** A Minecraft ID, such as `create:brass_ingot`. */
 export type ItemId = string;
 
@@ -36,6 +38,11 @@ export interface Recipe {
 	machine: string;
 	ingredients: Ingredient[];
 	outputs: Output[];
+	/**
+	 * How many seconds one Run takes, above 0. A Recipe without a fixed time,
+	 * such as a Crafting Table Recipe, has none.
+	 */
+	timePerRun?: Fraction;
 }
 
 /**
@@ -51,11 +58,14 @@ export interface Stream {
 }
 
 /**
- * An Item, and how much of it a Flowsheet is meant to produce in total, drawn
- * from the Stream of `item` numbered `stream`.
+ * An Item, and how much of it a Flowsheet is meant to produce, drawn from the
+ * Stream of `item` numbered `stream`: in total mode a whole number above 0, in
+ * rate mode a rate above 0 per the Flowsheet's rate unit. A rate is exact, so
+ * changing the rate unit and back never changes it, even when the new unit
+ * can't write it as a decimal (1 per minute is 1/60 per second).
  */
 export interface Target extends Stream {
-	amount: number;
+	amount: Fraction;
 }
 
 /**
@@ -80,22 +90,60 @@ export interface Process extends Stream {
 	 * Byproduct is a Leftover. Absent when every Byproduct is a Leftover.
 	 */
 	sentByproducts?: Record<ItemId, number>;
+	/**
+	 * How many seconds one Run takes in this Process, in place of its Recipe's
+	 * time per Run, for example for the RPM chosen for this Process.
+	 */
+	timePerRun?: Fraction;
+}
+
+/** How many seconds one Run of `process` takes, or undefined when neither it nor its Recipe says. */
+export function timePerRun(
+	process: Process,
+	recipe: Recipe,
+): Fraction | undefined {
+	return process.timePerRun ?? recipe.timePerRun;
 }
 
 /**
- * A production plan in total mode. Each Target and each Ingredient draws from
- * one Stream, and at most one Process fills each Stream. Two Streams of the
- * same Item never pass Items to each other.
+ * In total mode, Targets are totals and Runs are whole numbers. In rate mode,
+ * Targets, Runs, Inputs, and Leftovers are rates per the Flowsheet's rate
+ * unit, and Runs aren't rounded.
+ */
+export type Mode = "total" | "rate";
+
+export const modes: readonly Mode[] = ["total", "rate"];
+
+export type RateUnit = "second" | "minute" | "hour";
+
+export const rateUnits: readonly RateUnit[] = ["second", "minute", "hour"];
+
+/** How many seconds each rate unit is. */
+export const secondsPer: Record<RateUnit, number> = {
+	second: 1,
+	minute: 60,
+	hour: 3600,
+};
+
+/**
+ * A production plan. Each Target and each Ingredient draws from one Stream,
+ * and at most one Process fills each Stream. Two Streams of the same Item
+ * never pass Items to each other.
  */
 export interface Flowsheet {
 	/** The name the player gave the Flowsheet. Empty shows its place in the Bundle instead, such as "Flowsheet 2". */
 	name: string;
+	mode: Mode;
+	/** The unit of rates in rate mode. Kept in total mode too, for switching back. */
+	rateUnit: RateUnit;
 	targets: Target[];
 	processes: Process[];
 }
 
 export const emptyFlowsheet: Flowsheet = {
 	name: "",
+	mode: "total",
+	rateUnit: "minute",
 	targets: [],
 	processes: [],
 };
@@ -136,6 +184,23 @@ export function isChance(chance: number): boolean {
 /** The whole number in `text` the player typed, or NaN when it has anything else. */
 export function parseAmount(text: string): number {
 	return /^\d+$/.test(text.trim()) ? Number(text) : Number.NaN;
+}
+
+/**
+ * The Target amount the player typed as `text`, for a Flowsheet in `mode`:
+ * a whole number above 0 in total mode, a decimal above 0 in rate mode. Null
+ * when `text` is anything else.
+ */
+export function parseTargetAmount(text: string, mode: Mode): Fraction | null {
+	const amount = Fraction.parseDecimal(text);
+	if (!amount?.isPositive()) return null;
+	return mode === "rate" || amount.isWhole() ? amount : null;
+}
+
+/** The time per Run the player typed as `text`, in seconds: a decimal above 0, or null. */
+export function parseTimePerRun(text: string): Fraction | null {
+	const time = Fraction.parseDecimal(text);
+	return time?.isPositive() ? time : null;
 }
 
 /** The percentage in `text` the player typed, such as 12.5, or NaN when it has anything else. */
@@ -686,6 +751,63 @@ export function processesRemovedWith(
 	};
 	for (const target of targets) keepFillerOf(target);
 	return [...processes.keys()].filter((i) => !kept.has(i));
+}
+
+/**
+ * Switches the Flowsheet to `mode`. Each Target keeps its number, except that
+ * total mode rounds it up to a whole number, so it never falls short: 0.5 per
+ * second becomes 1 in total.
+ */
+export function changeMode(flowsheet: Flowsheet, mode: Mode): Flowsheet {
+	if (mode === flowsheet.mode) return flowsheet;
+	return {
+		...flowsheet,
+		mode,
+		targets:
+			mode === "total"
+				? flowsheet.targets.map((target) => ({
+						...target,
+						amount: target.amount.ceil(),
+					}))
+				: flowsheet.targets,
+	};
+}
+
+/**
+ * Changes the rate unit. In rate mode each Target keeps its rate, so its
+ * amount changes with the unit: 30 per minute becomes 0.5 per second.
+ */
+export function changeRateUnit(
+	flowsheet: Flowsheet,
+	unit: RateUnit,
+): Flowsheet {
+	if (flowsheet.mode === "total") return { ...flowsheet, rateUnit: unit };
+	const factor = Fraction.of(secondsPer[unit]).dividedBy(
+		Fraction.of(secondsPer[flowsheet.rateUnit]),
+	);
+	return {
+		...flowsheet,
+		rateUnit: unit,
+		targets: flowsheet.targets.map((target) => ({
+			...target,
+			amount: target.amount.times(factor),
+		})),
+	};
+}
+
+/**
+ * Gives the Process at `index` its own time per Run, in place of its Recipe's,
+ * or with null takes it away, so the Process follows its Recipe again.
+ */
+export function changeTimePerRun(
+	flowsheet: Flowsheet,
+	index: number,
+	time: Fraction | null,
+): Flowsheet {
+	return changeProcess(flowsheet, index, (process) => {
+		const { timePerRun: _, ...rest } = process;
+		return time ? { ...rest, timePerRun: time } : rest;
+	});
 }
 
 /**

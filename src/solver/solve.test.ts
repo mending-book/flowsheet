@@ -3,8 +3,12 @@ import {
 	addRecipe,
 	type Bundle,
 	changeFlowsheet,
+	changeMode,
+	changeRateUnit,
+	changeTimePerRun,
 	deleteRecipe,
 	emptyBundle,
+	emptyFlowsheet,
 	type Flowsheet,
 	type ItemId,
 	leaveByproduct,
@@ -17,6 +21,7 @@ import {
 	setItemUnit,
 	type Target,
 } from "../bundle";
+import { Fraction } from "../fraction";
 import { type Solution, solve } from "./solve";
 
 const log = "minecraft:oak_log";
@@ -61,8 +66,15 @@ const [makePlanks, makeSticks, makePickaxe, makeSword] = [0, 1, 2, 3];
 type StreamTuple = [ItemId, number];
 
 /** A Target of `amount` that draws from `stream`. */
-function target([item, stream]: StreamTuple, amount: number): Target {
-	return { item, amount, stream };
+function target(
+	[item, stream]: StreamTuple,
+	amount: number | Fraction,
+): Target {
+	return {
+		item,
+		stream,
+		amount: typeof amount === "number" ? Fraction.of(amount) : amount,
+	};
 }
 
 /**
@@ -77,13 +89,13 @@ function fills(
 	return { recipe, item, stream, draws: Object.fromEntries(draws) };
 }
 
-/** A Bundle of `recipes` whose one Flowsheet has `targets` and `processes`. */
-function bundleOf(
-	recipes: Recipe[],
-	{ targets, processes }: Pick<Flowsheet, "targets" | "processes">,
-): Bundle {
+/**
+ * A Bundle of `recipes` whose one Flowsheet is `flowsheet`, in total mode
+ * unless it says otherwise.
+ */
+function bundleOf(recipes: Recipe[], flowsheet: Partial<Flowsheet>): Bundle {
 	const bundle = recipes.reduce(addRecipe, emptyBundle);
-	return { ...bundle, flowsheets: [{ name: "", targets, processes }] };
+	return { ...bundle, flowsheets: [{ ...emptyFlowsheet, ...flowsheet }] };
 }
 
 /**
@@ -109,6 +121,23 @@ function show(solution: Solution) {
 	};
 }
 
+/**
+ * The Machine count of each Process in `solution`, or null where it has none.
+ * A Process left out of the results shows its problem.
+ */
+function machines(solution: Solution) {
+	return solution.processes.map((result) =>
+		result.kind === "runs" ? (result.machines?.toString() ?? null) : result,
+	);
+}
+
+/** The exact amount written as `text`, such as `2.5`. */
+function decimal(text: string): Fraction {
+	const amount = Fraction.parseDecimal(text);
+	if (!amount) throw new Error(`${text} isn't a decimal`);
+	return amount;
+}
+
 function solveFirst(bundle: Bundle): Solution {
 	const [flowsheet] = bundle.flowsheets;
 	if (!flowsheet) throw new Error("The Bundle has no Flowsheet");
@@ -117,7 +146,7 @@ function solveFirst(bundle: Bundle): Solution {
 
 /** The wooden pickaxe, each Item's uses sharing one Stream. */
 const pickaxeFlowsheet: Flowsheet = {
-	name: "",
+	...emptyFlowsheet,
 	targets: [target([pickaxe, 1], 1)],
 	processes: [
 		fills(
@@ -135,7 +164,7 @@ const pickaxeFlowsheet: Flowsheet = {
 
 /** The wooden pickaxe and sword, drawing their Sticks from Stick 1 and Stick 2. */
 const separateSticks: Flowsheet = {
-	name: "",
+	...emptyFlowsheet,
 	targets: [target([pickaxe, 1], 1), target([sword, 1], 1)],
 	processes: [
 		fills(
@@ -266,6 +295,198 @@ describe("separate Streams of the same Item", () => {
 	});
 });
 
+describe("solving a Flowsheet in rate mode", () => {
+	const ingot = "minecraft:iron_ingot";
+	const sheet = "create:iron_sheet";
+	/** Makes 1 Iron Sheet per Run, in 2.5 seconds. */
+	const pressing: Recipe = {
+		machine: "Pressing",
+		ingredients: [{ item: ingot, amount: 1 }],
+		outputs: [{ item: sheet, amount: 1 }],
+		timePerRun: decimal("2.5"),
+	};
+
+	it("needs 0.5 Runs per second and 2 Machines for 30 per minute from a Recipe that makes 1 per Run in 2.5 seconds", () => {
+		const bundle = bundleOf([pressing], {
+			mode: "rate",
+			rateUnit: "minute",
+			targets: [target([sheet, 1], 30)],
+			processes: [fills(0, [sheet, 1], [[ingot, 1]])],
+		});
+
+		const solution = solveFirst(bundle);
+		expect(show(solution)).toEqual({
+			// per minute: 0.5 Runs per second
+			runs: ["30"],
+			inputs: [[ingot, 1, "30"]],
+			leftovers: [],
+		});
+		// 0.5 Runs per second × 2.5 seconds = 1.25, rounded up
+		expect(machines(solution)).toEqual(["2"]);
+	});
+
+	it("keeps each Target's rate when the rate unit changes, and gives Runs per the new unit", () => {
+		const bundle = bundleOf([pressing], {
+			mode: "rate",
+			rateUnit: "minute",
+			targets: [target([sheet, 1], 30)],
+			processes: [fills(0, [sheet, 1], [[ingot, 1]])],
+		});
+		const perSecond = changeFlowsheet(bundle, 0, (flowsheet) =>
+			changeRateUnit(flowsheet, "second"),
+		);
+
+		const solution = solveFirst(perSecond);
+		expect(perSecond.flowsheets[0]?.targets).toEqual([
+			target([sheet, 1], decimal("0.5")),
+		]);
+		expect(show(solution)).toEqual({
+			runs: ["1/2"],
+			inputs: [[ingot, 1, "1/2"]],
+			leftovers: [],
+		});
+		expect(machines(solution)).toEqual(["2"]);
+	});
+
+	it("keeps a Target's rate exactly, even where the new unit can't write it as a decimal", () => {
+		const bundle = bundleOf([pressing], {
+			mode: "rate",
+			rateUnit: "minute",
+			targets: [target([sheet, 1], 1)],
+			processes: [fills(0, [sheet, 1], [[ingot, 1]])],
+		});
+		const perSecond = changeFlowsheet(bundle, 0, (flowsheet) =>
+			changeRateUnit(flowsheet, "second"),
+		);
+		const perHour = changeFlowsheet(perSecond, 0, (flowsheet) =>
+			changeRateUnit(flowsheet, "hour"),
+		);
+		const perMinute = changeFlowsheet(perHour, 0, (flowsheet) =>
+			changeRateUnit(flowsheet, "minute"),
+		);
+
+		expect(show(solveFirst(perSecond))).toMatchObject({ runs: ["1/60"] });
+		expect(show(solveFirst(perHour))).toMatchObject({ runs: ["60"] });
+		expect(perMinute.flowsheets[0]?.targets).toEqual([target([sheet, 1], 1)]);
+	});
+
+	/** Makes 1 Iron Ingot per Run, in 10 seconds. */
+	const smelting: Recipe = {
+		machine: "Furnace",
+		ingredients: [{ item: "minecraft:raw_iron", amount: 1 }],
+		outputs: [{ item: ingot, amount: 1 }],
+		timePerRun: decimal("10"),
+	};
+	const sheets: Partial<Flowsheet> = {
+		mode: "rate",
+		rateUnit: "minute",
+		targets: [target([sheet, 1], 30)],
+		processes: [
+			fills(0, [sheet, 1], [[ingot, 1]]),
+			fills(1, [ingot, 1], [["minecraft:raw_iron", 1]]),
+		],
+	};
+
+	it("counts a Process's Machines with its own time per Run, in place of its Recipe's", () => {
+		const bundle = bundleOf([pressing, smelting], sheets);
+		const faster = changeFlowsheet(bundle, 0, (flowsheet) =>
+			changeTimePerRun(flowsheet, 0, decimal("1")),
+		);
+
+		expect(machines(solveFirst(bundle))).toEqual(["2", "5"]);
+		// 0.5 Runs per second × 1 second
+		expect(machines(solveFirst(faster))).toEqual(["1", "5"]);
+	});
+
+	const sticks: Partial<Flowsheet> = {
+		mode: "rate",
+		rateUnit: "minute",
+		targets: [target([stick, 1], 60)],
+		processes: [fills(makeSticks, [stick, 1], [[planks, 1]])],
+	};
+
+	it("counts no Machines for a Process whose Recipe has no time per Run", () => {
+		expect(machines(solveFirst(bundleOf(woodworking, sticks)))).toEqual([null]);
+	});
+
+	it("counts Machines for a Process with its own time per Run, even when its Recipe has none", () => {
+		const bundle = changeFlowsheet(
+			bundleOf(woodworking, sticks),
+			0,
+			(flowsheet) => changeTimePerRun(flowsheet, 0, decimal("0.5")),
+		);
+
+		// 15 Runs per minute is 0.25 per second, × 0.5 seconds = 0.125, rounded up
+		expect(machines(solveFirst(bundle))).toEqual(["1"]);
+	});
+
+	it("doesn't round Runs, and gives Inputs and Leftovers per the rate unit", () => {
+		const water = "minecraft:water";
+		const hydrogen = "mekanism:hydrogen";
+		const oxygen = "mekanism:oxygen";
+		const electrolysis: Recipe = {
+			machine: "Electrolytic Separator",
+			ingredients: [{ item: water, amount: 2 }],
+			outputs: [
+				{ item: hydrogen, amount: 2 },
+				{ item: oxygen, amount: 1 },
+			],
+		};
+		const bundle = bundleOf([electrolysis], {
+			mode: "rate",
+			rateUnit: "second",
+			targets: [target([hydrogen, 1], 3)],
+			processes: [fills(0, [hydrogen, 1], [[water, 1]])],
+		});
+
+		expect(show(solveFirst(bundle))).toEqual({
+			runs: ["3/2"],
+			inputs: [[water, 1, "3"]],
+			leftovers: [[oxygen, "3/2"]],
+		});
+	});
+
+	describe("switching modes", () => {
+		it("rounds each Target up to a whole number when switching to total mode, and counts no Machines", () => {
+			const bundle = bundleOf([pressing], {
+				mode: "rate",
+				rateUnit: "second",
+				targets: [target([sheet, 1], decimal("0.5"))],
+				processes: [fills(0, [sheet, 1], [[ingot, 1]])],
+			});
+			const total = changeFlowsheet(bundle, 0, (flowsheet) =>
+				changeMode(flowsheet, "total"),
+			);
+
+			const solution = solveFirst(total);
+			expect(total.flowsheets[0]?.targets).toEqual([target([sheet, 1], 1)]);
+			expect(show(solution)).toEqual({
+				runs: ["1"],
+				inputs: [[ingot, 1, "1"]],
+				leftovers: [],
+			});
+			expect(machines(solution)).toEqual([null]);
+		});
+
+		it("keeps each Target's number when switching to rate mode, as a rate per the rate unit", () => {
+			const bundle = bundleOf([pressing], {
+				mode: "total",
+				rateUnit: "minute",
+				targets: [target([sheet, 1], 64)],
+				processes: [fills(0, [sheet, 1], [[ingot, 1]])],
+			});
+			const rate = changeFlowsheet(bundle, 0, (flowsheet) =>
+				changeMode(flowsheet, "rate"),
+			);
+
+			const solution = solveFirst(rate);
+			expect(show(solution)).toMatchObject({ runs: ["64"] });
+			// 64 per minute is 16/15 Runs per second, × 2.5 seconds = 8/3, rounded up
+			expect(machines(solution)).toEqual(["3"]);
+		});
+	});
+});
+
 describe("a Recipe with Chance Outputs", () => {
 	const gravel = "minecraft:gravel";
 	const flint = "minecraft:flint";
@@ -322,7 +543,7 @@ describe("a Recipe with Chance Outputs", () => {
 			[crushing],
 			sendByproduct(
 				{
-					name: "",
+					...emptyFlowsheet,
 					targets: [target([gravel, 1], 30), target([flint, 1], 5)],
 					processes: [fills(0, [gravel, 1], [[cobblestone, 1]])],
 				},
@@ -457,13 +678,29 @@ describe("a Flowsheet that sends Byproducts into Streams", () => {
 
 	/** Sawing 12 Planks and crushing Logs for 6 Sawdust. */
 	const sawingAndCrushing: Flowsheet = {
-		name: "",
+		...emptyFlowsheet,
 		targets: [target([planks, 1], 12), target([sawdust, 1], 6)],
 		processes: [
 			fills(sawPlanks, [planks, 1], [[log, 1]]),
 			fills(crushLogs, [sawdust, 1], [[log, 1]]),
 		],
 	};
+
+	it("in rate mode, runs the Process that fills a Stream for exactly what its Byproducts don't cover", () => {
+		const bundle = sawdustSent({
+			...sawingAndCrushing,
+			mode: "rate",
+			rateUnit: "minute",
+			targets: [target([planks, 1], 9), target([sawdust, 1], 6)],
+		});
+
+		expect(show(solveFirst(bundle))).toEqual({
+			// 3/2 sawing Runs give 3/2 Sawdust, so 9/2 are left for the Crusher
+			runs: ["3/2", "9/8"],
+			inputs: [[log, 1, "21/8"]],
+			leftovers: [],
+		});
+	});
 
 	it("runs the Process that fills a Stream only for what its Byproducts don't cover", () => {
 		expect(show(solveFirst(sawdustSent(sawingAndCrushing)))).toEqual({
@@ -505,7 +742,7 @@ describe("a Flowsheet that sends Byproducts into Streams", () => {
 
 	it("leaves Byproducts over when no Stream draws them", () => {
 		const bundle = sawdustSent({
-			name: "",
+			...emptyFlowsheet,
 			targets: [target([planks, 1], 12)],
 			processes: [fills(sawPlanks, [planks, 1], [[log, 1]])],
 		});
@@ -549,7 +786,7 @@ describe("a Flowsheet that sends Byproducts into Streams", () => {
 			sawmilling,
 			sendByproduct(
 				{
-					name: "",
+					...emptyFlowsheet,
 					targets: [target([sawdust, 1], 10)],
 					processes: [
 						fills(crushPlanks, [sawdust, 1], [[planks, 1]]),
@@ -833,7 +1070,7 @@ describe("removing a Process", () => {
 
 	it("names the Processes it removes, for the player to confirm", () => {
 		const flowsheet: Flowsheet = {
-			name: "",
+			...emptyFlowsheet,
 			targets: [target([pickaxe, 1], 1)],
 			processes: [
 				fills(
@@ -944,7 +1181,7 @@ describe("a Flowsheet with a Loop", () => {
 			],
 			sendByproduct(
 				{
-					name: "",
+					...emptyFlowsheet,
 					targets: [target([log, 1], 9)],
 					processes: [fills(0, [log, 1], [[sapling, 1]])],
 				},
@@ -990,7 +1227,7 @@ describe("a Flowsheet with a Loop", () => {
 			],
 			sendByproduct(
 				{
-					name: "",
+					...emptyFlowsheet,
 					targets: [target([ingot, 1], 1)],
 					processes: [
 						fills(2, [ingot, 1], [[rawIron, 1]]),

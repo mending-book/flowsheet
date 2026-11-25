@@ -15,11 +15,18 @@ export function describeRecent(
 	t: TFunction,
 ): RecentDescription {
 	const { amountText } = itemText(bundle.items, t);
-	const targets = bundle.flowsheets.flatMap((flowsheet) => flowsheet.targets);
-	const named = targets
-		.slice(0, namedTargets)
-		.map(({ item, amount }) => amountText(amount, item))
-		.join(", ");
+	/** Each Target, written out: in rate mode, as a rate per the rate unit. */
+	const targets = bundle.flowsheets.flatMap(({ mode, rateUnit, targets }) =>
+		targets.map(({ item, amount }) =>
+			mode === "rate"
+				? t("design.amountPer", {
+						amount: amountText(amount, item),
+						per: t(`design.per.${rateUnit}`),
+					})
+				: amountText(amount, item),
+		),
+	);
+	const named = targets.slice(0, namedTargets).join(", ");
 	let title = named;
 	if (targets.length === 0) title = t("recent.noTargets");
 	else if (targets.length > namedTargets) {

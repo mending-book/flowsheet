@@ -10,13 +10,8 @@ import {
 	type Stream,
 	type Unit,
 } from "./bundle";
-import type { Fraction } from "./solver/fraction";
-
-/**
- * The decimal places an amount the solver works out is shown to. The solver
- * keeps it exact, and only what the player sees is rounded.
- */
-const shownPlaces = 2;
+import { formatAmount } from "./format";
+import type { Fraction } from "./fraction";
 
 /** Writes the Bundle's Items, and amounts of them, as the player reads them. */
 export function useItemText(items: Item[]) {
@@ -67,9 +62,7 @@ export function itemText(items: Item[], t: TFunction) {
 	function amountNamed(amount: number | Fraction, id: ItemId, name: string) {
 		const values = {
 			amount:
-				typeof amount === "number"
-					? String(amount)
-					: amount.toDecimal(shownPlaces),
+				typeof amount === "number" ? String(amount) : formatAmount(amount),
 			item: name,
 		};
 		return unitOf(id) === "mB"
