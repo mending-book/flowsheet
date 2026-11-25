@@ -70,6 +70,10 @@ export const en = {
 		processes: "Processes",
 		noProcesses: "No Processes yet. Make an Input with a Recipe to add one.",
 		runs: "Runs: {{runs}}",
+		removeProcessOf: "Remove the {{item}} Process",
+		confirmRemoveProcess: "Remove the {{item}} Process?",
+		alsoRemoved:
+			"These Processes are no longer needed, so they are removed too: {{processes}}.",
 		byproductOf: "Byproduct {{item}}:",
 		leaveAsLeftover: "Leave as a Leftover",
 		sendIntoStream: "Send into the {{item}} Stream",
@@ -80,11 +84,11 @@ export const en = {
 		makeWithOf: "Make {{item}} with a Recipe",
 		leftovers: "Leftovers",
 		noLeftovers: "Nothing is left over.",
-		loop: "This Flowsheet has a Loop: {{loop}}. Loops aren't supported yet.",
+		loop: "This Process is in a Loop: {{loop}}. Loops aren't supported yet, so it is left out of the results.",
 		interdependent:
-			"Byproducts make the Runs of these Processes depend on each other: {{processes}}. Flowsheets like this can't be solved yet.",
+			"Byproducts make the Runs of these Processes depend on each other: {{processes}}. This can't be solved yet, so it is left out of the results.",
 		noLongerMakes:
-			"The '{{recipe}}' Process no longer makes {{item}}. Fix its Recipe on the Recipe screen.",
+			"Its Recipe no longer makes {{item}}, so it is left out of the results. Fix the Recipe on the Recipe screen, or remove this Process.",
 	},
 };
 

@@ -8,7 +8,9 @@ import {
 	type Flowsheet,
 	type ItemId,
 	leaveByproduct,
+	processesRemovedWith,
 	type Recipe,
+	removeProcess,
 	replaceRecipe,
 	sendByproduct,
 } from "../bundle";
@@ -58,13 +60,17 @@ function bundleOf(recipes: Recipe[], flowsheet: Flowsheet): Bundle {
 	return { ...bundle, flowsheets: [flowsheet] };
 }
 
-/** `solution` with every amount written out, as the player reads it. */
+/**
+ * `solution` with every amount written out, as the player reads it. A Process
+ * left out of the results shows its problem in place of its Runs.
+ */
 function show(solution: Solution) {
-	if (!solution.ok) return solution;
 	const amounts = (list: { item: ItemId; amount: { toString(): string } }[]) =>
 		list.map(({ item, amount }) => [item, amount.toString()]);
 	return {
-		runs: solution.runs.map(String),
+		runs: solution.processes.map((result) =>
+			result.kind === "runs" ? result.runs.toString() : result,
+		),
 		inputs: amounts(solution.inputs),
 		leftovers: amounts(solution.leftovers),
 	};
@@ -263,7 +269,7 @@ describe("a Flowsheet that sends Byproducts into Streams", () => {
 		});
 	});
 
-	it("gets an error when Byproducts make the Runs of Processes depend on each other", () => {
+	it("leaves out the Processes whose Runs Byproducts make depend on each other", () => {
 		// Crushing Planks needs sawing, and sawing gives Sawdust to the Stream
 		// that crushing fills, so each Process's Runs wait for the other's.
 		// Nothing flows back into a Process, so this isn't a Loop.
@@ -282,9 +288,12 @@ describe("a Flowsheet that sends Byproducts into Streams", () => {
 			),
 		);
 
-		expect(solveFirst(bundle)).toEqual({
-			ok: false,
-			error: { kind: "interdependent", processes: [0, 1] },
+		const interdependent = { kind: "interdependent", processes: [0, 1] };
+
+		expect(show(solveFirst(bundle))).toEqual({
+			runs: [interdependent, interdependent],
+			inputs: [[sawdust, "10"]],
+			leftovers: [],
 		});
 	});
 
@@ -364,7 +373,7 @@ describe("a Flowsheet whose Recipes the player edits", () => {
 		});
 	});
 
-	it("gets an error when a Process's Recipe no longer makes the Item it was added for", () => {
+	it("leaves a Process out when its Recipe no longer makes the Item it was added for, so that Item is an Input", () => {
 		const ladder = "minecraft:ladder";
 		const edited = replaceRecipe(
 			pickaxeBundle,
@@ -372,9 +381,13 @@ describe("a Flowsheet whose Recipes the player edits", () => {
 			crafting([[planks, 2]], [[ladder, 1]]),
 		);
 
-		expect(solveFirst(edited)).toEqual({
-			ok: false,
-			error: { kind: "noLongerMakes", process: 1 },
+		expect(show(solveFirst(edited))).toEqual({
+			runs: ["1", { kind: "noLongerMakes" }, "1"],
+			inputs: [
+				[stick, "2"],
+				[log, "1"],
+			],
+			leftovers: [[planks, "1"]],
 		});
 	});
 
@@ -409,6 +422,116 @@ describe("a Flowsheet whose Recipes the player edits", () => {
 	});
 });
 
+describe("removing a Process", () => {
+	/** `bundle` with the Process at `index` of its first Flowsheet removed. */
+	const removeFirst = (bundle: Bundle, index: number) =>
+		changeFlowsheet(bundle, 0, (flowsheet) =>
+			removeProcess(flowsheet, index, bundle.recipes),
+		);
+
+	it("removes the Processes that only fed it, and its Item is an Input again", () => {
+		const bundle = bundleOf(woodworking, {
+			targets: [{ item: pickaxe, amount: 1 }],
+			processes: [
+				{ recipe: makePickaxe, item: pickaxe },
+				{ recipe: makeSticks, item: stick },
+				{ recipe: makePlanks, item: planks },
+			],
+		});
+
+		const removed = removeFirst(bundle, 0);
+
+		expect(removed.flowsheets[0]?.processes).toEqual([]);
+		// Nothing draws from the Stick, Planks, and Log Streams any more.
+		expect(show(solveFirst(removed))).toEqual({
+			runs: [],
+			inputs: [[pickaxe, "1"]],
+			leftovers: [],
+		});
+	});
+
+	it("keeps a Process that still leads to a Target, such as Sticks shared by a pickaxe and a sword", () => {
+		const bundle = bundleOf(woodworking, {
+			targets: [
+				{ item: pickaxe, amount: 1 },
+				{ item: sword, amount: 1 },
+			],
+			processes: [
+				{ recipe: makePickaxe, item: pickaxe },
+				{ recipe: makeSword, item: sword },
+				{ recipe: makeSticks, item: stick },
+				{ recipe: makePlanks, item: planks },
+			],
+		});
+
+		const removed = removeFirst(bundle, 0);
+
+		expect(removed.flowsheets[0]?.processes).toEqual([
+			{ recipe: makeSword, item: sword },
+			{ recipe: makeSticks, item: stick },
+			{ recipe: makePlanks, item: planks },
+		]);
+		expect(show(solveFirst(removed))).toEqual({
+			runs: ["1", "1", "1"],
+			inputs: [
+				[pickaxe, "1"],
+				[log, "1"],
+			],
+			leftovers: [[stick, "3"]],
+		});
+	});
+
+	it("lists what its Stream lacks as an Input, while the Processes it drew from stay for others", () => {
+		const bundle = bundleOf(woodworking, {
+			targets: [{ item: pickaxe, amount: 1 }],
+			processes: [
+				{ recipe: makePickaxe, item: pickaxe },
+				{ recipe: makeSticks, item: stick },
+				{ recipe: makePlanks, item: planks },
+			],
+		});
+
+		expect(show(solveFirst(removeFirst(bundle, 1)))).toEqual({
+			runs: ["1", "1"],
+			inputs: [
+				[stick, "2"],
+				[log, "1"],
+			],
+			leftovers: [[planks, "1"]],
+		});
+	});
+
+	it("removes every Process no Target needs, also one kept when its Target was removed", () => {
+		const bundle = bundleOf(woodworking, {
+			// The sword was a Target too, and the player removed it.
+			targets: [{ item: pickaxe, amount: 1 }],
+			processes: [
+				{ recipe: makePickaxe, item: pickaxe },
+				{ recipe: makeSword, item: sword },
+				{ recipe: makeSticks, item: stick },
+				{ recipe: makePlanks, item: planks },
+			],
+		});
+
+		expect(removeFirst(bundle, 0).flowsheets[0]?.processes).toEqual([]);
+	});
+
+	it("names the Processes it removes, for the player to confirm", () => {
+		const flowsheet: Flowsheet = {
+			targets: [{ item: pickaxe, amount: 1 }],
+			processes: [
+				{ recipe: makePickaxe, item: pickaxe },
+				{ recipe: makePlanks, item: planks },
+				{ recipe: makeSticks, item: stick },
+			],
+		};
+		const recipes = bundleOf(woodworking, flowsheet).recipes;
+
+		expect(processesRemovedWith(flowsheet, 2, recipes)).toEqual([2]);
+		expect(processesRemovedWith(flowsheet, 0, recipes)).toEqual([0, 1, 2]);
+	});
+});
+
 describe("a Flowsheet with a Loop", () => {
 	const ingot = "minecraft:iron_ingot";
 	const block = "minecraft:iron_block";
@@ -418,7 +541,7 @@ describe("a Flowsheet with a Loop", () => {
 		crafting([[block, 1]], [[ingot, 9]]),
 	];
 
-	it("gets an error naming the Loop's Items, in the direction they flow", () => {
+	it("leaves the Loop's Processes out, naming its Items in the direction they flow", () => {
 		const bundle = bundleOf(storage, {
 			targets: [{ item: block, amount: 1 }],
 			processes: [
@@ -426,14 +549,16 @@ describe("a Flowsheet with a Loop", () => {
 				{ recipe: 1, item: ingot },
 			],
 		});
+		const loop = { kind: "loop", items: [block, ingot] };
 
-		expect(solveFirst(bundle)).toEqual({
-			ok: false,
-			error: { kind: "loop", items: [block, ingot] },
+		expect(show(solveFirst(bundle))).toEqual({
+			runs: [loop, loop],
+			inputs: [[block, "1"]],
+			leftovers: [],
 		});
 	});
 
-	it("names the Loop from its first Process in the Flowsheet, wherever the Loop is reached from", () => {
+	it("solves the Processes outside the Loop, naming the Loop from its first Process in the Flowsheet", () => {
 		const nugget = "minecraft:iron_nugget";
 		const bundle = bundleOf(
 			[...storage, crafting([[ingot, 1]], [[nugget, 9]])],
@@ -446,14 +571,16 @@ describe("a Flowsheet with a Loop", () => {
 				],
 			},
 		);
+		const loop = { kind: "loop", items: [block, ingot] };
 
-		expect(solveFirst(bundle)).toEqual({
-			ok: false,
-			error: { kind: "loop", items: [block, ingot] },
+		expect(show(solveFirst(bundle))).toEqual({
+			runs: ["1", loop, loop],
+			inputs: [[ingot, "1"]],
+			leftovers: [],
 		});
 	});
 
-	it("gets an error when a Process sends a Byproduct into a Stream it draws from", () => {
+	it("leaves out a Process that sends a Byproduct into a Stream it draws from", () => {
 		const sapling = "minecraft:oak_sapling";
 		const farm = crafting(
 			[[sapling, 1]],
@@ -474,9 +601,10 @@ describe("a Flowsheet with a Loop", () => {
 			),
 		);
 
-		expect(solveFirst(bundle)).toEqual({
-			ok: false,
-			error: { kind: "loop", items: [sapling] },
+		expect(show(solveFirst(bundle))).toEqual({
+			runs: [{ kind: "loop", items: [sapling] }],
+			inputs: [[log, "9"]],
+			leftovers: [],
 		});
 	});
 
@@ -508,13 +636,16 @@ describe("a Flowsheet with a Loop", () => {
 			),
 		);
 
-		expect(solveFirst(bundle)).toEqual({
-			ok: false,
-			error: { kind: "loop", items: [nugget, rawIron] },
+		const loop = { kind: "loop", items: [nugget, rawIron] };
+
+		expect(show(solveFirst(bundle))).toEqual({
+			runs: [loop, loop],
+			inputs: [[ingot, "1"]],
+			leftovers: [],
 		});
 	});
 
-	it("gets an error when a Process draws from the Stream it fills", () => {
+	it("leaves out a Process that draws from the Stream it fills", () => {
 		const sapling = "minecraft:oak_sapling";
 		const farm: Recipe = {
 			machine: "Tree Farm",
@@ -529,9 +660,32 @@ describe("a Flowsheet with a Loop", () => {
 			processes: [{ recipe: 0, item: sapling }],
 		});
 
-		expect(solveFirst(bundle)).toEqual({
-			ok: false,
-			error: { kind: "loop", items: [sapling] },
+		expect(show(solveFirst(bundle))).toEqual({
+			runs: [{ kind: "loop", items: [sapling] }],
+			inputs: [[sapling, "1"]],
+			leftovers: [],
 		});
+	});
+
+	it("is cut by removing one of its Processes, keeping the rest that leads to a Target", () => {
+		const bundle = bundleOf(storage, {
+			targets: [{ item: ingot, amount: 1 }],
+			processes: [
+				{ recipe: 1, item: ingot },
+				{ recipe: 0, item: block },
+			],
+		});
+		const removeAt = (index: number) =>
+			changeFlowsheet(bundle, 0, (flowsheet) =>
+				removeProcess(flowsheet, index, bundle.recipes),
+			);
+
+		expect(show(solveFirst(removeAt(1)))).toEqual({
+			runs: ["1"],
+			inputs: [[block, "1"]],
+			leftovers: [[ingot, "8"]],
+		});
+		// The Iron Block Process only fed the Iron Ingot Process.
+		expect(removeAt(0).flowsheets[0]?.processes).toEqual([]);
 	});
 });
