@@ -116,6 +116,8 @@ export const secondsPer: Record<RateUnit, number> = {
  * Stream.
  */
 export interface Flowsheet {
+	/** The name the player gave the Flowsheet. Empty shows its place in the Bundle instead, such as "Flowsheet 2". */
+	name: string;
 	mode: Mode;
 	/** The unit of rates in rate mode. Kept in total mode too, for switching back. */
 	rateUnit: RateUnit;
@@ -124,6 +126,7 @@ export interface Flowsheet {
 }
 
 export const emptyFlowsheet: Flowsheet = {
+	name: "",
 	mode: "total",
 	rateUnit: "minute",
 	targets: [],
@@ -239,7 +242,7 @@ export function replaceRecipe(
  * using the same Recipes, now at their new indexes.
  */
 export function deleteRecipe(bundle: Bundle, index: number): Bundle {
-	if (recipesInUse(bundle).has(index)) return bundle;
+	if (flowsheetsUsing(bundle, index).length > 0) return bundle;
 	/** The new index of the Recipe at `old`, any but the deleted one. */
 	const moved = (old: number) => (old > index ? old - 1 : old);
 	const deleted = withRecipes(
@@ -270,12 +273,12 @@ export function deleteRecipe(bundle: Bundle, index: number): Bundle {
 	};
 }
 
-/** The indexes of the Recipes a Flowsheet uses. */
-export function recipesInUse(bundle: Bundle): Set<number> {
-	return new Set(
-		bundle.flowsheets.flatMap((flowsheet) =>
-			flowsheet.processes.map((process) => process.recipe),
-		),
+/** The indexes of the Flowsheets that use the Recipe at index `recipe`, in order. */
+export function flowsheetsUsing(bundle: Bundle, recipe: number): number[] {
+	return bundle.flowsheets.flatMap((flowsheet, index) =>
+		flowsheet.processes.some((process) => process.recipe === recipe)
+			? [index]
+			: [],
 	);
 }
 
@@ -406,15 +409,54 @@ function withChosenRecipe(item: Item, recipe: number | undefined): Item {
 		: { ...unchosen, chosenRecipe: recipe };
 }
 
-/** Changes the Flowsheet at `index`, starting from an empty one when there is none yet. */
+/**
+ * The Flowsheets the player designs: the Bundle's, or one empty Flowsheet
+ * when it has none, so there is always one to start on.
+ */
+export function flowsheetsOf(bundle: Bundle): Flowsheet[] {
+	return bundle.flowsheets.length > 0 ? bundle.flowsheets : [emptyFlowsheet];
+}
+
+/** Adds an empty Flowsheet after the ones the player designs. */
+export function addFlowsheet(bundle: Bundle): Bundle {
+	return { ...bundle, flowsheets: [...flowsheetsOf(bundle), emptyFlowsheet] };
+}
+
+/** Changes the name of the Flowsheet at `index`. */
+export function renameFlowsheet(
+	bundle: Bundle,
+	index: number,
+	name: string,
+): Bundle {
+	return changeFlowsheet(bundle, index, (flowsheet) => ({
+		...flowsheet,
+		name,
+	}));
+}
+
+/** Removes the Flowsheet at `index`. */
+export function deleteFlowsheet(bundle: Bundle, index: number): Bundle {
+	return {
+		...bundle,
+		flowsheets: bundle.flowsheets.filter((_, i) => i !== index),
+	};
+}
+
+/**
+ * Changes the Flowsheet at `index` among the ones the player designs, so a
+ * Bundle that has none keeps the empty one it starts on.
+ */
 export function changeFlowsheet(
 	bundle: Bundle,
 	index: number,
 	change: (flowsheet: Flowsheet) => Flowsheet,
 ): Bundle {
-	const flowsheets = [...bundle.flowsheets];
-	flowsheets[index] = change(flowsheets[index] ?? emptyFlowsheet);
-	return { ...bundle, flowsheets };
+	return {
+		...bundle,
+		flowsheets: flowsheetsOf(bundle).map((flowsheet, i) =>
+			i === index ? change(flowsheet) : flowsheet,
+		),
+	};
 }
 
 export function addTarget(flowsheet: Flowsheet, target: Target): Flowsheet {

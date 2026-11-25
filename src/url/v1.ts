@@ -49,13 +49,14 @@ type Compact = {
 		| [string, [number, number][], CompactOutput[], string]
 	)[];
 	/**
-	 * [Targets, Processes, mode, rate unit], each Target [Item index, amount]
-	 * and each Process [Recipe index, Item index, the Item indexes of the
-	 * Byproducts it sends into Streams, its own time per Run in seconds]. A
-	 * Process leaves out its own time per Run when it has none, and then the
+	 * [name, Targets, Processes, mode, rate unit], each Target [Item index,
+	 * amount] and each Process [Recipe index, Item index, the Item indexes of
+	 * the Byproducts it sends into Streams, its own time per Run in seconds].
+	 * A Process leaves out its own time per Run when it has none, and then the
 	 * Byproducts too when it sends none.
 	 */
 	flowsheets: [
+		string,
 		[number, string][],
 		(
 			| [number, number]
@@ -101,6 +102,7 @@ export async function encodeV1(bundle: Bundle): Promise<string> {
 				: [recipe.machine, ingredients, outputs];
 		}),
 		flowsheets: bundle.flowsheets.map((flowsheet) => [
+			flowsheet.name,
 			flowsheet.targets.map(({ item, amount }) => [indexOf(item), `${amount}`]),
 			flowsheet.processes.map(
 				({ recipe, item, sentByproducts, timePerRun }) => {
@@ -184,8 +186,9 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 	});
 
 	const flowsheets = asList(compact.flowsheets).map((entry) => {
-		const [targets, processes, mode, rateUnit] = asList(entry);
+		const [name, targets, processes, mode, rateUnit] = asList(entry);
 		const flowsheet = {
+			name: asText(name),
 			mode: asOneOf(mode, modes),
 			rateUnit: asOneOf(rateUnit, rateUnits),
 			targets: asList(targets).map((target) => {

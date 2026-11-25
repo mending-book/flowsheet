@@ -41,6 +41,7 @@ describe("an entry's description in the Recent Bundles", () => {
 			...brass,
 			flowsheets: [
 				{
+					...emptyFlowsheet,
 					mode: "rate",
 					rateUnit: "minute",
 					targets: [{ item: "create:brass_ingot", amount: Fraction.of(30) }],

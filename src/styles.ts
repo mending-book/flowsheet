@@ -4,6 +4,14 @@ export const buttonClass =
 export const primaryButtonClass =
 	"rounded bg-blue-600 px-3 py-1 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50";
 
+/** A tab, underlined while it is the current one. */
+export function tabClass(current: boolean): string {
+	const look = current
+		? "border-blue-600 text-blue-700"
+		: "border-transparent text-gray-600 hover:text-gray-900";
+	return `-mb-px border-b-2 px-3 py-2 font-medium ${look}`;
+}
+
 /** A text field, with a red border while it has a problem. */
 export function fieldClass(problem = false): string {
 	const border = problem ? "border-red-600" : "border-gray-300";

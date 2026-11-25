@@ -102,17 +102,24 @@ describe("URL fragment", () => {
 		expect(await roundTrip(unused)).toEqual(unused);
 	});
 
-	it("keeps a Flowsheet's Targets and Processes", async () => {
+	it("keeps every Flowsheet, each with its own name, Targets, and Processes", async () => {
 		const planned: Bundle = {
 			...brass,
 			flowsheets: [
 				{
 					...emptyFlowsheet,
+					name: "황동 공장",
 					targets: [
 						{ item: "create:brass_ingot", amount: Fraction.of(64) },
 						{ item: "create:zinc_ingot", amount: Fraction.of(3) },
 					],
 					processes: [{ recipe: 0, item: "create:brass_ingot" }],
+				},
+				emptyFlowsheet,
+				{
+					...emptyFlowsheet,
+					name: "Zinc stock",
+					targets: [{ item: "create:zinc_ingot", amount: Fraction.of(16) }],
 				},
 			],
 		};
@@ -133,10 +140,10 @@ describe("URL fragment", () => {
 
 	it("keeps a Flowsheet's mode, its rate unit, and the rates of its Targets", async () => {
 		const flowsheet = (mode: Mode, rateUnit: RateUnit, rate: Fraction) => ({
+			...emptyFlowsheet,
 			mode,
 			rateUnit,
 			targets: [{ item: "create:brass_ingot", amount: rate }],
-			processes: [],
 		});
 		const planned: Bundle = {
 			...brass,
@@ -166,6 +173,7 @@ describe("URL fragment", () => {
 			],
 			flowsheets: [
 				{
+					...emptyFlowsheet,
 					mode: "rate",
 					rateUnit: "minute",
 					targets: [{ item: "create:brass_sheet", amount: Fraction.of(30) }],
@@ -416,15 +424,17 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		processes: unknown,
 		mode: unknown = "total",
 		rateUnit: unknown = "minute",
+		name: unknown = "Planks",
 	) => ({
 		...recipe([[0, 1]], [[1, 4]]),
-		flowsheets: [[targets, processes, mode, rateUnit]],
+		flowsheets: [[name, targets, processes, mode, rateUnit]],
 	});
 
 	it("opens a well-formed version-1 Flowsheet", async () => {
 		const fragment = await version1(flowsheet([[1, "8"]], [[0, 1]]));
 		expect((await decodeBundle(fragment)).flowsheets).toEqual([
 			{
+				name: "Planks",
 				mode: "total",
 				rateUnit: "minute",
 				targets: [{ item: "minecraft:planks", amount: Fraction.of(8) }],
@@ -436,12 +446,15 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 	it("opens a well-formed version-1 Flowsheet in rate mode, with times per Run", async () => {
 		const fragment = await version1({
 			...recipe([[0, 1]], [[1, 4]], "5/2"),
-			flowsheets: [[[[1, "1/60"]], [[0, 1, [], "5/4"]], "rate", "second"]],
+			flowsheets: [
+				["Planks", [[1, "1/60"]], [[0, 1, [], "5/4"]], "rate", "second"],
+			],
 		});
 		const bundle = await decodeBundle(fragment);
 		expect(bundle.recipes[0]?.timePerRun).toEqual(decimal("2.5"));
 		expect(bundle.flowsheets).toEqual([
 			{
+				name: "Planks",
 				mode: "rate",
 				rateUnit: "second",
 				targets: [
@@ -512,11 +525,12 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 	};
 	const sawingProcess = (process: unknown) => ({
 		...sawing,
-		flowsheets: [[[[1, "12"]], [process], "total", "minute"]],
+		flowsheets: [["Sawmill", [[1, "12"]], [process], "total", "minute"]],
 	});
 	/** The Flowsheet of `sawingProcess`, with `process` as it opens. */
 	const sawingFlowsheet = (process: Process) => [
 		{
+			name: "Sawmill",
 			mode: "total",
 			rateUnit: "minute",
 			targets: [{ item: "minecraft:planks", amount: Fraction.of(12) }],
@@ -576,6 +590,7 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		const fragment = await version1(flowsheet([[0, "8"]], [[0, 0]]));
 		expect((await decodeBundle(fragment)).flowsheets).toEqual([
 			{
+				name: "Planks",
 				mode: "total",
 				rateUnit: "minute",
 				targets: [{ item: "minecraft:log", amount: Fraction.of(8) }],
@@ -626,6 +641,17 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		["a Default Recipe not listed", chosen(1, 1)],
 		["a Default Recipe that isn't an index", chosen(1, "0")],
 		["a Bundle without Flowsheets", { items, recipes: [] }],
+		[
+			"a Flowsheet name that isn't text",
+			flowsheet([], [], "total", "minute", 7),
+		],
+		[
+			"a Flowsheet without a name",
+			{
+				...recipe([[0, 1]], [[1, 4]]),
+				flowsheets: [[[[1, "8"]], [], "total", "minute"]],
+			},
+		],
 		["a Target of an Item not listed", flowsheet([[2, "8"]], [])],
 		["a Target amount of 0", flowsheet([[1, "0"]], [])],
 		["a Target amount below 0", flowsheet([[1, "-1"]], [], "rate")],
@@ -644,7 +670,7 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		],
 		[
 			"a Flowsheet without a mode",
-			{ ...recipe([[0, 1]], [[1, 4]]), flowsheets: [[[], []]] },
+			{ ...recipe([[0, 1]], [[1, 4]]), flowsheets: [["Planks", [], []]] },
 		],
 		["a mode the app doesn't have", flowsheet([], [], "fast")],
 		["a rate unit the app doesn't have", flowsheet([], [], "rate", "day")],

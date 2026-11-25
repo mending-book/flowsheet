@@ -1,6 +1,7 @@
 import { type FormEvent, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+	addFlowsheet,
 	addTarget,
 	type Bundle,
 	byproductsOf,
@@ -9,10 +10,12 @@ import {
 	changeRateUnit,
 	changeTimePerRun,
 	defaultRecipe,
+	deleteFlowsheet,
 	displayName,
 	emptyFlowsheet,
 	expandItem,
 	type Flowsheet,
+	flowsheetsOf,
 	type Item,
 	type ItemId,
 	isFilled,
@@ -29,6 +32,7 @@ import {
 	recipesMaking,
 	removeProcess,
 	removeTarget,
+	renameFlowsheet,
 	replaceTarget,
 	sendByproduct,
 	type Target,
@@ -41,29 +45,183 @@ import {
 	fieldClass,
 	primaryButtonClass,
 	problemClass,
+	tabClass,
 } from "../styles";
 import { UnitSuffix } from "../UnitSuffix";
 import type { Edit } from "../url/useBundleInUrl";
+import { useFlowsheetNames } from "../useFlowsheetNames";
 import { useItemText } from "../useItemText";
 
-/** The index of the Flowsheet the screen shows: the Bundle's only one, for now (#10 adds more). */
-const openFlowsheet = 0;
+/**
+ * The Design screen: the Bundle's Flowsheets as tabs, and the open
+ * Flowsheet's Targets and results.
+ */
+export function DesignScreen({
+	bundle,
+	edit,
+	openFlowsheet,
+	onOpenFlowsheet,
+}: {
+	bundle: Bundle;
+	edit: Edit;
+	/** The index of the Flowsheet the screen shows. */
+	openFlowsheet: number;
+	onOpenFlowsheet: (index: number) => void;
+}) {
+	const { t } = useTranslation();
+	const flowsheets = flowsheetsOf(bundle);
+	// Kept within the Flowsheets, so a stale index shows the last one.
+	const index = Math.min(openFlowsheet, flowsheets.length - 1);
+	const flowsheet = flowsheets[index] ?? emptyFlowsheet;
+	// Counts the times the player opened a Flowsheet here, including by adding
+	// or deleting one, so each time the open Flowsheet starts with fresh forms.
+	const [opened, setOpened] = useState(0);
+	const open = (index: number) => {
+		onOpenFlowsheet(index);
+		setOpened((opened) => opened + 1);
+	};
+
+	return (
+		<div className="space-y-8">
+			<FlowsheetTabs
+				bundle={bundle}
+				edit={edit}
+				current={index}
+				onOpen={open}
+			/>
+			{bundle.items.length === 0 ? (
+				<p className="text-gray-600">{t("design.noItems")}</p>
+			) : (
+				<FlowsheetDesign
+					key={opened}
+					bundle={bundle}
+					flowsheet={flowsheet}
+					at={index}
+					edit={edit}
+				/>
+			)}
+		</div>
+	);
+}
 
 /**
- * The Design screen: the Flowsheet's Targets, and its results as lists of
- * Processes, Inputs, and Leftovers. The player expands an Input into a Process
- * by picking a Recipe that makes it, and removes a Process to fold its branch
- * back up.
+ * A tab for each Flowsheet the player designs, to switch between them or add
+ * one, and the name and Delete button of the one at `current`.
  */
-export function DesignScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
+function FlowsheetTabs({
+	bundle,
+	edit,
+	current,
+	onOpen,
+}: {
+	bundle: Bundle;
+	edit: Edit;
+	current: number;
+	onOpen: (index: number) => void;
+}) {
 	const { t } = useTranslation();
-	const flowsheet = bundle.flowsheets[openFlowsheet] ?? emptyFlowsheet;
-	const change = (change: (flowsheet: Flowsheet) => Flowsheet) =>
-		edit((bundle) => changeFlowsheet(bundle, openFlowsheet, change));
+	const id = useId();
+	const { flowsheetName, numberedName } = useFlowsheetNames();
+	const count = flowsheetsOf(bundle).length;
 
-	if (bundle.items.length === 0) {
-		return <p className="text-gray-600">{t("design.noItems")}</p>;
-	}
+	const add = () => {
+		edit(addFlowsheet);
+		onOpen(count);
+	};
+
+	const remove = () => {
+		const name = flowsheetName(bundle, current);
+		if (window.confirm(t("flowsheets.confirmDelete", { name }))) {
+			edit((bundle) => deleteFlowsheet(bundle, current));
+			onOpen(Math.max(0, current - 1));
+		}
+	};
+
+	return (
+		<div className="space-y-4">
+			<nav
+				aria-label={t("flowsheets.list")}
+				className="flex flex-wrap border-b border-gray-300 text-sm"
+			>
+				{Array.from({ length: count }, (_, i) => (
+					<button
+						// Flowsheets have no ID, and a tab keeps no state of its own.
+						// biome-ignore lint/suspicious/noArrayIndexKey: see above
+						key={i}
+						type="button"
+						onClick={() => i !== current && onOpen(i)}
+						aria-current={i === current ? "true" : undefined}
+						className={tabClass(i === current)}
+					>
+						{flowsheetName(bundle, i)}
+					</button>
+				))}
+				<button
+					type="button"
+					onClick={add}
+					className="flex items-center gap-1 px-3 py-2 font-medium text-blue-700 hover:text-blue-900"
+				>
+					<svg viewBox="0 0 16 16" aria-hidden="true" className="size-3.5">
+						<path
+							d="M8 2v12M2 8h12"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="1.5"
+						/>
+					</svg>
+					{t("flowsheets.add")}
+				</button>
+			</nav>
+			<div className="flex flex-wrap items-end gap-2">
+				<div>
+					<label htmlFor={`${id}-name`} className="block text-sm font-medium">
+						{t("flowsheets.name")}
+					</label>
+					<input
+						id={`${id}-name`}
+						value={bundle.flowsheets[current]?.name ?? ""}
+						onChange={(event) =>
+							edit((bundle) =>
+								renameFlowsheet(bundle, current, event.target.value),
+							)
+						}
+						placeholder={numberedName(current)}
+						className={`${fieldClass()} mt-1 w-64`}
+					/>
+				</div>
+				<button
+					type="button"
+					onClick={remove}
+					// A Bundle without Flowsheets shows an empty one, with nothing to delete.
+					disabled={bundle.flowsheets.length === 0}
+					className={buttonClass}
+				>
+					{t("flowsheets.delete")}
+				</button>
+			</div>
+		</div>
+	);
+}
+
+/**
+ * One Flowsheet's Targets, and its results as lists of Processes, Inputs, and
+ * Leftovers. The player expands an Input into a Process by picking a Recipe
+ * that makes it, and removes a Process to fold its branch back up.
+ */
+function FlowsheetDesign({
+	bundle,
+	flowsheet,
+	at,
+	edit,
+}: {
+	bundle: Bundle;
+	flowsheet: Flowsheet;
+	/** The index of `flowsheet` among the Flowsheets the player designs. */
+	at: number;
+	edit: Edit;
+}) {
+	const change = (change: (flowsheet: Flowsheet) => Flowsheet) =>
+		edit((bundle) => changeFlowsheet(bundle, at, change));
 
 	return (
 		<div className="space-y-8">
@@ -87,7 +245,7 @@ export function DesignScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 					bundle={bundle}
 					flowsheet={flowsheet}
 					onExpand={(item, recipe) =>
-						edit((bundle) => expandItem(bundle, openFlowsheet, item, recipe))
+						edit((bundle) => expandItem(bundle, at, item, recipe))
 					}
 					onChooseByproduct={(process, item, destination) =>
 						change((flowsheet) =>
@@ -98,7 +256,7 @@ export function DesignScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 					}
 					onRemove={(index) =>
 						edit((bundle) =>
-							changeFlowsheet(bundle, openFlowsheet, (flowsheet) =>
+							changeFlowsheet(bundle, at, (flowsheet) =>
 								removeProcess(flowsheet, index, bundle.recipes),
 							),
 						)
