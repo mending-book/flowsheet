@@ -9,17 +9,14 @@ import {
 	emptyFlowsheet,
 	expandItem,
 	type Flowsheet,
-	type Ingredient,
 	type Item,
 	type ItemId,
 	isAmount,
 	isFilled,
 	leaveByproduct,
-	type Output,
 	type Process,
 	parseAmount,
 	processesRemovedWith,
-	type Recipe,
 	recipesMaking,
 	removeProcess,
 	removeTarget,
@@ -34,7 +31,9 @@ import {
 	primaryButtonClass,
 	problemClass,
 } from "../styles";
+import { UnitSuffix } from "../UnitSuffix";
 import type { Edit } from "../url/useBundleInUrl";
+import { useItemText } from "../useItemText";
 
 /** The index of the Flowsheet the screen shows: the Bundle's only one, for now (#10 adds more). */
 const openFlowsheet = 0;
@@ -95,28 +94,6 @@ export function DesignScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 	);
 }
 
-/** Names the Bundle's Items as the player sees them. */
-function useNames(items: Item[]) {
-	const { t } = useTranslation();
-	const byId = new Map(items.map((item) => [item.id, item]));
-	const nameOf = (id: ItemId) => {
-		const item = byId.get(id);
-		return item ? displayName(item) : id;
-	};
-	const amountText = (amount: { toString(): string }, id: ItemId) =>
-		t("recipe.amountOf", { amount: amount.toString(), item: nameOf(id) });
-	const recipeText = (recipe: Recipe) => {
-		const list = (entries: (Ingredient | Output)[]) =>
-			entries.map(({ item, amount }) => amountText(amount, item)).join(" + ");
-		return t("design.recipe", {
-			machine: recipe.machine,
-			ingredients: list(recipe.ingredients),
-			outputs: list(recipe.outputs),
-		});
-	};
-	return { nameOf, amountText, recipeText };
-}
-
 function Targets({
 	targets,
 	items,
@@ -131,7 +108,7 @@ function Targets({
 	onRemove: (index: number) => void;
 }) {
 	const { t } = useTranslation();
-	const { nameOf } = useNames(items);
+	const { nameOf } = useItemText(items);
 
 	return (
 		<section aria-labelledby="targets-heading" className="space-y-3">
@@ -213,6 +190,7 @@ function TargetRow({
 }) {
 	const { t } = useTranslation();
 	const id = useId();
+	const { unitOf } = useItemText(items);
 	const [typed, setTyped] = useState<string | null>(null);
 	const problem = typed !== null && !isAmount(parseAmount(typed));
 
@@ -246,6 +224,7 @@ function TargetRow({
 					aria-describedby={problem ? `${id}-problem` : undefined}
 					className={`${fieldClass(problem)} w-24`}
 				/>
+				<UnitSuffix unit={unitOf(target.item)} />
 				<button
 					type="button"
 					onClick={onRemove}
@@ -274,6 +253,7 @@ function NewTarget({
 }) {
 	const { t } = useTranslation();
 	const id = useId();
+	const { unitOf } = useItemText(items);
 	const [item, setItem] = useState("");
 	const [amount, setAmount] = useState("1");
 	const [showProblems, setShowProblems] = useState(false);
@@ -315,17 +295,20 @@ function NewTarget({
 					<label htmlFor={`${id}-amount`} className="block text-sm font-medium">
 						{t("design.amount")}
 					</label>
-					<input
-						id={`${id}-amount`}
-						type="number"
-						min={1}
-						step={1}
-						inputMode="numeric"
-						value={amount}
-						onChange={(event) => setAmount(event.target.value)}
-						aria-invalid={amountProblem}
-						className={`${fieldClass(amountProblem)} mt-1 w-24`}
-					/>
+					<span className="mt-1 flex items-center gap-1">
+						<input
+							id={`${id}-amount`}
+							type="number"
+							min={1}
+							step={1}
+							inputMode="numeric"
+							value={amount}
+							onChange={(event) => setAmount(event.target.value)}
+							aria-invalid={amountProblem}
+							className={`${fieldClass(amountProblem)} w-24`}
+						/>
+						<UnitSuffix unit={unitOf(item)} />
+					</span>
 				</div>
 				<button type="submit" className={primaryButtonClass}>
 					{t("design.addTarget")}
@@ -363,7 +346,7 @@ function Results({
 	onRemove: (index: number) => void;
 }) {
 	const { t } = useTranslation();
-	const { nameOf, amountText, recipeText } = useNames(bundle.items);
+	const { nameOf, amountText, recipeText } = useItemText(bundle.items);
 	const solution = solve(bundle, flowsheet);
 	/** The Recipe at `index` in the Bundle. */
 	const recipeAt = (index: number) => {
