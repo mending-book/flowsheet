@@ -4,8 +4,11 @@ import {
 	type Item,
 	type ItemId,
 	isAmount,
+	isChance,
 	isItemId,
 	makes,
+	type Output,
+	type Unit,
 } from "../bundle";
 import { deflateRaw, fromBase64Url, inflateRaw, toBase64Url } from "./bytes";
 
@@ -19,12 +22,25 @@ import { deflateRaw, fromBase64Url, inflateRaw, toBase64Url } from "./bytes";
  */
 type Compact = {
 	/**
-	 * [Item ID, display name], followed by the index of the Recipe the player
-	 * chose most recently to make the Item, when there is one.
+	 * [Item ID, display name, unit, chosen Recipe]: the unit "mB" for an Item
+	 * counted in mB, and the index of the Recipe the player chose most recently
+	 * to make the Item. Entries at the end that the Item lacks are left off, and
+	 * one it lacks before an entry it has is null: pieces, or no choice.
 	 */
-	items: ([ItemId, string] | [ItemId, string, number])[];
-	/** [Machine, Ingredients, Outputs], each Ingredient and Output [Item index, amount] */
-	recipes: [string, [number, number][], [number, number][]][];
+	items: (
+		| [ItemId, string]
+		| [ItemId, string, "mB"]
+		| [ItemId, string, "mB" | null, number]
+	)[];
+	/**
+	 * [Machine, Ingredients, Outputs], each Ingredient and Output [Item index,
+	 * amount], with a third entry for a Chance Output: its chance in percent
+	 */
+	recipes: [
+		string,
+		[number, number][],
+		([number, number] | [number, number, number])[],
+	][];
 	/**
 	 * [Targets, Processes], each Target [Item index, amount], each Process
 	 * [Recipe index, Item index] or, when it sends Byproducts into Streams,
@@ -45,13 +61,21 @@ export async function encodeV1(bundle: Bundle): Promise<string> {
 		return index;
 	};
 	const compact: Compact = {
-		items: bundle.items.map(({ id, name, chosenRecipe }) =>
-			chosenRecipe === undefined ? [id, name] : [id, name, chosenRecipe],
+		items: bundle.items.map(
+			({ id, name, unit, chosenRecipe }): Compact["items"][number] => {
+				const mB = unit === "mB" ? "mB" : null;
+				if (chosenRecipe !== undefined) return [id, name, mB, chosenRecipe];
+				return mB ? [id, name, mB] : [id, name];
+			},
 		),
 		recipes: bundle.recipes.map((recipe) => [
 			recipe.machine,
 			recipe.ingredients.map(({ item, amount }) => [indexOf(item), amount]),
-			recipe.outputs.map(({ item, amount }) => [indexOf(item), amount]),
+			recipe.outputs.map(({ item, amount, chance }) =>
+				chance === undefined
+					? [indexOf(item), amount]
+					: [indexOf(item), amount, chance],
+			),
 		]),
 		flowsheets: bundle.flowsheets.map((flowsheet) => [
 			flowsheet.targets.map(({ item, amount }) => [indexOf(item), amount]),
@@ -74,18 +98,33 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 	);
 
 	const listed = asList(compact.items).map((entry) => {
-		const [id, name, chosenRecipe] = asList(entry);
-		return { id: asItemId(id), name: asText(name), chosenRecipe };
+		const [id, name, unit, chosenRecipe] = asList(entry);
+		return {
+			id: asItemId(id),
+			name: asText(name),
+			unit: asUnit(unit),
+			chosenRecipe,
+		};
 	});
 	const ids = listed.map((item) => item.id);
 	if (new Set(ids).size !== ids.length) fail("An Item ID is listed twice");
 
-	/** The Ingredients or the Outputs of a Recipe: one or more [Item index, amount]. */
-	const asIngredientsOrOutputs = (value: unknown) => {
-		const list = asList(value).map((entry) => {
-			const [index, amount] = asList(entry);
-			return { item: asListedItem(ids, index), amount: asAmount(amount) };
-		});
+	/** An Ingredient, or an Output without its chance: [Item index, amount]. */
+	const asItemAmount = (entry: unknown) => {
+		const [index, amount] = asList(entry);
+		return { item: asListedItem(ids, index), amount: asAmount(amount) };
+	};
+	/** An Output: [Item index, amount], or [Item index, amount, chance]. */
+	const asOutput = (entry: unknown): Output => {
+		const [, , chance] = asList(entry);
+		const output = asItemAmount(entry);
+		return chance === undefined
+			? output
+			: { ...output, chance: asChance(chance) };
+	};
+	/** The Ingredients or the Outputs of a Recipe: one or more of `asEntry`. */
+	const asOneOrMore = <T>(value: unknown, asEntry: (entry: unknown) => T) => {
+		const list = asList(value).map(asEntry);
 		if (list.length === 0) fail("A Recipe has no Ingredients or no Outputs");
 		return list;
 	};
@@ -93,21 +132,23 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 		const [machine, ingredients, outputs] = asList(entry);
 		return {
 			machine: asText(machine),
-			ingredients: asIngredientsOrOutputs(ingredients),
-			outputs: asIngredientsOrOutputs(outputs),
+			ingredients: asOneOrMore(ingredients, asItemAmount),
+			outputs: asOneOrMore(outputs, asOutput),
 		};
 	});
 
-	const items = listed.map(({ id, name, chosenRecipe }): Item => {
-		if (chosenRecipe === undefined) return { id, name };
+	const items = listed.map(({ id, name, unit, chosenRecipe }): Item => {
+		if (chosenRecipe === undefined || chosenRecipe === null) {
+			return { id, name, unit };
+		}
 		const index = asListedRecipe(recipes, chosenRecipe);
 		const recipe = recipes[index];
 		// The app forgets a chosen Recipe that no longer makes its Item, so a URL
 		// can only have one if a later app version edits Recipes another way.
 		// Forgetting it here too keeps such a URL opening (ADR-0004).
 		return recipe && makes(recipe, id)
-			? { id, name, chosenRecipe: index }
-			: { id, name };
+			? { id, name, unit, chosenRecipe: index }
+			: { id, name, unit };
 	});
 
 	const flowsheets = asList(compact.flowsheets).map((entry) => {
@@ -182,6 +223,20 @@ function asAmount(value: unknown): number {
 	if (typeof value !== "number" || !isAmount(value)) {
 		fail("Expected a whole number above 0");
 	}
+	return value;
+}
+
+function asChance(value: unknown): number {
+	if (typeof value !== "number" || !isChance(value)) {
+		fail("Expected a chance above 0 and below 100");
+	}
+	return value;
+}
+
+/** An Item's unit: absent or null for pieces, or "mB". */
+function asUnit(value: unknown): Unit {
+	if (value === undefined || value === null) return "pieces";
+	if (value !== "mB") fail("Expected the unit mB");
 	return value;
 }
 

@@ -7,20 +7,19 @@ import {
 	choosableOutputs,
 	deleteItem,
 	deleteRecipe,
-	displayName,
-	type Ingredient,
 	type Item,
 	type ItemId,
 	itemsInUse,
-	type Output,
 	type Recipe,
 	recipesInUse,
 	renameItem,
 	replaceRecipe,
 	setDefaultRecipe,
+	setItemUnit,
 } from "../bundle";
 import { buttonClass, primaryButtonClass } from "../styles";
 import type { Edit } from "../url/useBundleInUrl";
+import { useItemText } from "../useItemText";
 import { ItemList } from "./ItemList";
 import { RecipeEditor } from "./RecipeEditor";
 
@@ -33,7 +32,6 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 	const [editing, setEditing] = useState<Editing>(null);
 	/** The Recipe whose card asks which Item to make it the Default Recipe for. */
 	const [choosingDefault, setChoosingDefault] = useState<number | null>(null);
-	const items = new Map(bundle.items.map((item) => [item.id, item]));
 	const inUse = recipesInUse(bundle);
 
 	const setDefault = (index: number, item: ItemId) => {
@@ -91,7 +89,7 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 							) : (
 								<RecipeCard
 									recipe={recipe}
-									items={items}
+									items={bundle.items}
 									disabled={editing !== null}
 									inUse={inUse.has(index)}
 									{...choosableOutputs(bundle, index)}
@@ -129,6 +127,9 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 				used={itemsInUse(bundle)}
 				onAdd={(item) => edit((bundle) => addItem(bundle, item))}
 				onRename={(id, name) => edit((bundle) => renameItem(bundle, id, name))}
+				onSetUnit={(id, unit) =>
+					edit((bundle) => setItemUnit(bundle, id, unit))
+				}
 				onDelete={(id) => edit((bundle) => deleteItem(bundle, id))}
 			/>
 		</div>
@@ -149,7 +150,7 @@ function RecipeCard({
 	onSetDefault,
 }: {
 	recipe: Recipe;
-	items: Map<ItemId, Item>;
+	items: Item[];
 	disabled: boolean;
 	/** Whether a Flowsheet uses the Recipe, which keeps it from being deleted. */
 	inUse: boolean;
@@ -166,10 +167,7 @@ function RecipeCard({
 }) {
 	const { t } = useTranslation();
 	const inUseId = useId();
-	const nameOf = (id: ItemId) => {
-		const item = items.get(id);
-		return item ? displayName(item) : id;
-	};
+	const { nameOf, amountText, outputText } = useItemText(items);
 
 	/** Whether the player picks which Item to make the Recipe the Default Recipe for. */
 	const picksItem = notDefaultFor.length > 1;
@@ -180,12 +178,12 @@ function RecipeCard({
 		else if (only !== undefined) onSetDefault(only);
 	};
 
-	const list = (label: string, entries: (Ingredient | Output)[]) => (
+	const list = (label: string, entries: { item: ItemId; text: string }[]) => (
 		<ul aria-label={label} className="space-y-0.5">
-			{entries.map(({ item, amount }, i) => (
+			{entries.map(({ item, text }, i) => (
 				// biome-ignore lint/suspicious/noArrayIndexKey: a Recipe can list the same Item twice, and these rows keep no state.
 				<li key={i} title={item}>
-					{t("recipe.amountOf", { amount, item: nameOf(item) })}
+					{text}
 				</li>
 			))}
 		</ul>
@@ -227,7 +225,13 @@ function RecipeCard({
 				</div>
 			</div>
 			<div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-start gap-3">
-				{list(t("recipe.ingredients"), recipe.ingredients)}
+				{list(
+					t("recipe.ingredients"),
+					recipe.ingredients.map(({ item, amount }) => ({
+						item,
+						text: amountText(amount, item),
+					})),
+				)}
 				<svg
 					viewBox="0 0 16 16"
 					aria-hidden="true"
@@ -240,7 +244,13 @@ function RecipeCard({
 						strokeWidth="1.5"
 					/>
 				</svg>
-				{list(t("recipe.outputs"), recipe.outputs)}
+				{list(
+					t("recipe.outputs"),
+					recipe.outputs.map((output) => ({
+						item: output.item,
+						text: outputText(output),
+					})),
+				)}
 			</div>
 			{choosingDefault && notDefaultFor.length > 0 && (
 				<fieldset className="mt-2 space-y-1">
