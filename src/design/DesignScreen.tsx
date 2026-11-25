@@ -4,6 +4,9 @@ import {
 	addTarget,
 	type Bundle,
 	changeFlowsheet,
+	changeMode,
+	changeRateUnit,
+	changeTimePerRun,
 	displayName,
 	emptyFlowsheet,
 	expandItem,
@@ -11,15 +14,22 @@ import {
 	type Ingredient,
 	type Item,
 	type ItemId,
-	isAmount,
+	type Mode,
+	modes,
 	type Output,
-	parseAmount,
+	type Process,
+	parseTargetAmount,
+	parseTimePerRun,
+	type RateUnit,
 	type Recipe,
+	rateUnits,
 	recipesMaking,
 	removeTarget,
 	replaceTarget,
 	type Target,
 } from "../bundle";
+import { approximately, fieldAmount, formatAmount } from "../format";
+import { Fraction } from "../fraction";
 import { type Amount, type SolveError, solve } from "../solver/solve";
 import {
 	buttonClass,
@@ -50,8 +60,12 @@ export function DesignScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 	return (
 		<div className="space-y-8">
 			<Targets
-				targets={flowsheet.targets}
+				flowsheet={flowsheet}
 				items={bundle.items}
+				onMode={(mode) => change((flowsheet) => changeMode(flowsheet, mode))}
+				onRateUnit={(unit) =>
+					change((flowsheet) => changeRateUnit(flowsheet, unit))
+				}
 				onAdd={(target) => change((flowsheet) => addTarget(flowsheet, target))}
 				onChange={(index, target) =>
 					change((flowsheet) => replaceTarget(flowsheet, index, target))
@@ -67,6 +81,9 @@ export function DesignScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 					onExpand={(item, recipe) =>
 						change((flowsheet) => expandItem(flowsheet, item, recipe))
 					}
+					onTimePerRun={(index, time) =>
+						change((flowsheet) => changeTimePerRun(flowsheet, index, time))
+					}
 				/>
 			)}
 		</div>
@@ -81,8 +98,8 @@ function useNames(items: Item[]) {
 		const item = byId.get(id);
 		return item ? displayName(item) : id;
 	};
-	const amountText = (amount: { toString(): string }, id: ItemId) =>
-		t("recipe.amountOf", { amount: amount.toString(), item: nameOf(id) });
+	const amountText = (amount: string | number, id: ItemId) =>
+		t("recipe.amountOf", { amount, item: nameOf(id) });
 	const recipeText = (recipe: Recipe) => {
 		const list = (entries: (Ingredient | Output)[]) =>
 			entries.map(({ item, amount }) => amountText(amount, item)).join(" + ");
@@ -96,29 +113,45 @@ function useNames(items: Item[]) {
 }
 
 function Targets({
-	targets,
+	flowsheet: { mode, rateUnit, targets },
 	items,
+	onMode,
+	onRateUnit,
 	onAdd,
 	onChange,
 	onRemove,
 }: {
-	targets: Target[];
+	flowsheet: Flowsheet;
 	items: Item[];
+	onMode: (mode: Mode) => void;
+	onRateUnit: (unit: RateUnit) => void;
 	onAdd: (target: Target) => void;
 	onChange: (index: number, target: Target) => void;
 	onRemove: (index: number) => void;
 }) {
 	const { t } = useTranslation();
 	const { nameOf } = useNames(items);
+	const per = t(`design.per.${rateUnit}`);
+
+	const hint =
+		targets.length === 0
+			? t("design.noTargets")
+			: mode === "rate"
+				? t("design.targetsRateHint", { per })
+				: t("design.targetsHint");
 
 	return (
 		<section aria-labelledby="targets-heading" className="space-y-3">
 			<h2 id="targets-heading" className="text-xl font-semibold">
 				{t("design.targets")}
 			</h2>
-			<p className="text-sm text-gray-600">
-				{targets.length === 0 ? t("design.noTargets") : t("design.targetsHint")}
-			</p>
+			<ModePicker
+				mode={mode}
+				rateUnit={rateUnit}
+				onMode={onMode}
+				onRateUnit={onRateUnit}
+			/>
+			<p className="text-sm text-gray-600">{hint}</p>
 			{targets.length > 0 && (
 				<ul className="space-y-2">
 					{targets.map((target, index) => (
@@ -129,6 +162,8 @@ function Targets({
 							<TargetRow
 								number={index + 1}
 								target={target}
+								mode={mode}
+								per={per}
 								items={items}
 								onChange={(target) => onChange(index, target)}
 								onRemove={() => onRemove(index)}
@@ -140,8 +175,68 @@ function Targets({
 					))}
 				</ul>
 			)}
-			<NewTarget items={items} onAdd={onAdd} />
+			<NewTarget items={items} mode={mode} per={per} onAdd={onAdd} />
 		</section>
+	);
+}
+
+/** Total mode or rate mode, and in rate mode the rate unit. */
+function ModePicker({
+	mode,
+	rateUnit,
+	onMode,
+	onRateUnit,
+}: {
+	mode: Mode;
+	rateUnit: RateUnit;
+	onMode: (mode: Mode) => void;
+	onRateUnit: (unit: RateUnit) => void;
+}) {
+	const { t } = useTranslation();
+	const id = useId();
+
+	return (
+		<div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+			<fieldset className="flex flex-wrap items-center gap-x-3">
+				{/* Floated, so the legend sits in line with the choices. */}
+				<legend className="float-left text-sm font-medium">
+					{t("design.mode")}
+				</legend>
+				{modes.map((option) => (
+					<label key={option} className="flex items-center gap-1">
+						<input
+							type="radio"
+							name={`${id}-mode`}
+							checked={mode === option}
+							onChange={() => onMode(option)}
+						/>
+						{t(`design.${option}`)}
+					</label>
+				))}
+			</fieldset>
+			{mode === "rate" && (
+				<div className="flex items-center gap-2">
+					<label htmlFor={`${id}-unit`} className="text-sm font-medium">
+						{t("design.rateUnit")}
+					</label>
+					<select
+						id={`${id}-unit`}
+						value={rateUnit}
+						onChange={(event) => {
+							const unit = rateUnits.find((u) => u === event.target.value);
+							if (unit) onRateUnit(unit);
+						}}
+						className={fieldClass()}
+					>
+						{rateUnits.map((unit) => (
+							<option key={unit} value={unit}>
+								{t(`design.per.${unit}`)}
+							</option>
+						))}
+					</select>
+				</div>
+			)}
+		</div>
 	);
 }
 
@@ -169,14 +264,30 @@ function ItemOptions({
 	);
 }
 
+/** What the player has to fix in a Target amount in `mode`. */
+function useAmountProblem(mode: Mode): string {
+	const { t } = useTranslation();
+	return mode === "total" ? t("recipe.needsAmount") : t("design.needsRate");
+}
+
+/** The attributes of a Target amount field in `mode`. */
+function amountFieldProps(mode: Mode) {
+	return mode === "total"
+		? ({ min: 1, step: 1, inputMode: "numeric" } as const)
+		: ({ min: 0, step: "any", inputMode: "decimal" } as const);
+}
+
 /**
  * A Target the player can change. A change applies as soon as it is valid; an
  * amount that isn't is shown with its problem until the field loses focus, and
- * then goes back to the Target's amount.
+ * then goes back to the Target's amount. A rate that no decimal can write, such
+ * as 1/60 per second after a change of rate unit, shows rounded, marked with ≈.
  */
 function TargetRow({
 	number,
 	target,
+	mode,
+	per,
 	items,
 	onChange,
 	onRemove,
@@ -184,6 +295,9 @@ function TargetRow({
 }: {
 	number: number;
 	target: Target;
+	mode: Mode;
+	/** The rate unit, such as "per minute". */
+	per: string;
 	items: Item[];
 	onChange: (target: Target) => void;
 	onRemove: () => void;
@@ -192,7 +306,9 @@ function TargetRow({
 	const { t } = useTranslation();
 	const id = useId();
 	const [typed, setTyped] = useState<string | null>(null);
-	const problem = typed !== null && !isAmount(parseAmount(typed));
+	const problem = typed !== null && !parseTargetAmount(typed, mode);
+	const problemText = useAmountProblem(mode);
+	const fieldValue = fieldAmount(target.amount);
 
 	return (
 		<div>
@@ -207,23 +323,34 @@ function TargetRow({
 				>
 					<ItemOptions items={items} />
 				</select>
-				<input
-					type="number"
-					min={1}
-					step={1}
-					inputMode="numeric"
-					value={typed ?? String(target.amount)}
-					onChange={(event) => {
-						setTyped(event.target.value);
-						const amount = parseAmount(event.target.value);
-						if (isAmount(amount)) onChange({ ...target, amount });
-					}}
-					onBlur={() => setTyped(null)}
-					aria-label={t("design.amountOf", { number })}
-					aria-invalid={problem}
-					aria-describedby={problem ? `${id}-problem` : undefined}
-					className={`${fieldClass(problem)} w-24`}
-				/>
+				<span className="flex items-center gap-1">
+					{/* Kept in place while hidden, so the fields of all rows line up. */}
+					{mode === "rate" && (
+						<span
+							className={
+								typed === null && fieldValue.approximate ? "" : "invisible"
+							}
+						>
+							{approximately}
+						</span>
+					)}
+					<input
+						type="number"
+						{...amountFieldProps(mode)}
+						value={typed ?? fieldValue.text}
+						onChange={(event) => {
+							setTyped(event.target.value);
+							const amount = parseTargetAmount(event.target.value, mode);
+							if (amount) onChange({ ...target, amount });
+						}}
+						onBlur={() => setTyped(null)}
+						aria-label={t("design.amountOf", { number })}
+						aria-invalid={problem}
+						aria-describedby={problem ? `${id}-problem` : undefined}
+						className={`${fieldClass(problem)} w-24`}
+					/>
+				</span>
+				{mode === "rate" && <span className="text-sm">{per}</span>}
 				<button
 					type="button"
 					onClick={onRemove}
@@ -235,7 +362,7 @@ function TargetRow({
 			</div>
 			{problem && (
 				<p id={`${id}-problem`} className={problemClass}>
-					{t("recipe.needsAmount")}
+					{problemText}
 				</p>
 			)}
 		</div>
@@ -245,9 +372,14 @@ function TargetRow({
 /** A form that adds a Target. */
 function NewTarget({
 	items,
+	mode,
+	per,
 	onAdd,
 }: {
 	items: Item[];
+	mode: Mode;
+	/** The rate unit, such as "per minute". */
+	per: string;
 	onAdd: (target: Target) => void;
 }) {
 	const { t } = useTranslation();
@@ -255,14 +387,15 @@ function NewTarget({
 	const [item, setItem] = useState("");
 	const [amount, setAmount] = useState("1");
 	const [showProblems, setShowProblems] = useState(false);
+	const problemText = useAmountProblem(mode);
 
 	const itemProblem = showProblems && item === "";
-	const amountProblem = showProblems && !isAmount(parseAmount(amount));
+	const amountProblem = showProblems && !parseTargetAmount(amount, mode);
 
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
-		const parsed = parseAmount(amount);
-		if (item === "" || !isAmount(parsed)) {
+		const parsed = parseTargetAmount(amount, mode);
+		if (item === "" || !parsed) {
 			setShowProblems(true);
 			return;
 		}
@@ -293,49 +426,65 @@ function NewTarget({
 					<label htmlFor={`${id}-amount`} className="block text-sm font-medium">
 						{t("design.amount")}
 					</label>
-					<input
-						id={`${id}-amount`}
-						type="number"
-						min={1}
-						step={1}
-						inputMode="numeric"
-						value={amount}
-						onChange={(event) => setAmount(event.target.value)}
-						aria-invalid={amountProblem}
-						className={`${fieldClass(amountProblem)} mt-1 w-24`}
-					/>
+					<div className="mt-1 flex items-center gap-2">
+						<input
+							id={`${id}-amount`}
+							type="number"
+							{...amountFieldProps(mode)}
+							value={amount}
+							onChange={(event) => setAmount(event.target.value)}
+							aria-invalid={amountProblem}
+							className={`${fieldClass(amountProblem)} w-24`}
+						/>
+						{mode === "rate" && <span className="text-sm">{per}</span>}
+					</div>
 				</div>
 				<button type="submit" className={primaryButtonClass}>
 					{t("design.addTarget")}
 				</button>
 			</div>
 			{itemProblem && <p className={problemClass}>{t("design.needsItem")}</p>}
-			{amountProblem && (
-				<p className={problemClass}>{t("recipe.needsAmount")}</p>
-			)}
+			{amountProblem && <p className={problemClass}>{problemText}</p>}
 		</form>
 	);
 }
 
-/** The solved Flowsheet: each Process with its Runs, the Inputs, and the Leftovers, or why it can't be solved. */
+/**
+ * The solved Flowsheet: each Process with its Runs, and in rate mode its
+ * Machines and its time per Run; the Inputs; and the Leftovers. Or why it
+ * can't be solved.
+ */
 function Results({
 	bundle,
 	flowsheet,
 	onExpand,
+	onTimePerRun,
 }: {
 	bundle: Bundle;
 	flowsheet: Flowsheet;
 	onExpand: (item: ItemId, recipe: number) => void;
+	onTimePerRun: (process: number, time: Fraction | null) => void;
 }) {
 	const { t } = useTranslation();
 	const { nameOf, amountText, recipeText } = useNames(bundle.items);
 	const solution = solve(bundle, flowsheet);
-	/** The Recipe at `index` in the Bundle, written out. */
-	const recipeTextAt = (index: number) => {
+	const rateMode = flowsheet.mode === "rate";
+	const per = t(`design.per.${flowsheet.rateUnit}`);
+	/** The Recipe at `index` in the Bundle. */
+	const recipeAt = (index: number) => {
 		const recipe = bundle.recipes[index];
 		if (!recipe) throw new Error(`The Bundle has no Recipe ${index}`);
-		return recipeText(recipe);
+		return recipe;
 	};
+	/** An amount of an Item the Flowsheet uses or makes: in rate mode, per the rate unit. */
+	const resultText = (amount: Fraction, item: ItemId) =>
+		rateMode
+			? t("design.amountPer", {
+					amount: formatAmount(amount),
+					item: nameOf(item),
+					per,
+				})
+			: amountText(formatAmount(amount), item);
 
 	const describe = (error: SolveError): string => {
 		switch (error.kind) {
@@ -348,7 +497,7 @@ function Results({
 				const process = flowsheet.processes[error.process];
 				if (!process) throw new Error(`No Process ${error.process}`);
 				return t("design.noLongerMakes", {
-					recipe: recipeTextAt(process.recipe),
+					recipe: recipeText(recipeAt(process.recipe)),
 					item: nameOf(process.item),
 				});
 			}
@@ -373,7 +522,7 @@ function Results({
 			<ul className="space-y-1">
 				{list.map(({ item, amount }) => (
 					<li key={item} title={item}>
-						{amountText(amount, item)}
+						{resultText(amount, item)}
 					</li>
 				))}
 			</ul>
@@ -389,27 +538,51 @@ function Results({
 					<p className="text-gray-600">{t("design.noProcesses")}</p>
 				) : (
 					<ul className="space-y-2">
-						{flowsheet.processes.map((process, index) => (
-							<li
-								key={process.item}
-								className="flex flex-wrap items-start justify-between gap-x-4 rounded-lg border border-gray-300 px-4 py-2"
-							>
-								{/* Two Processes can use the same Recipe, so each is named by the Item it was added for. */}
-								<div>
-									<h3 className="font-semibold" title={process.item}>
-										{nameOf(process.item)}
-									</h3>
-									<p className="text-sm text-gray-600">
-										{recipeTextAt(process.recipe)}
-									</p>
-								</div>
-								<span className="font-semibold">
-									{t("design.runs", {
-										runs: solution.runs[index]?.toString(),
-									})}
-								</span>
-							</li>
-						))}
+						{flowsheet.processes.map((process, index) => {
+							const recipe = recipeAt(process.recipe);
+							const runs = formatAmount(solution.runs[index] ?? Fraction.zero);
+							const machines = solution.machines[index];
+							return (
+								<li
+									key={process.item}
+									className="space-y-2 rounded-lg border border-gray-300 px-4 py-2"
+								>
+									<div className="flex flex-wrap items-start justify-between gap-x-4">
+										{/* Two Processes can use the same Recipe, so each is named by the Item it was added for. */}
+										<div>
+											<h3 className="font-semibold" title={process.item}>
+												{nameOf(process.item)}
+											</h3>
+											<p className="text-sm text-gray-600">
+												{recipeText(recipe)}
+											</p>
+										</div>
+										<div className="flex gap-3 font-semibold">
+											<span>
+												{rateMode
+													? t("design.runsPer", { runs, per })
+													: t("design.runs", { runs })}
+											</span>
+											{machines && (
+												<span>
+													{t("design.machines", {
+														machines: machines.toString(),
+													})}
+												</span>
+											)}
+										</div>
+									</div>
+									{rateMode && (
+										<TimePerRunField
+											process={process}
+											recipe={recipe}
+											item={nameOf(process.item)}
+											onChange={(time) => onTimePerRun(index, time)}
+										/>
+									)}
+								</li>
+							);
+						})}
 					</ul>
 				)}
 			</section>
@@ -427,7 +600,7 @@ function Results({
 								key={item}
 								className="flex flex-wrap items-center justify-between gap-2"
 							>
-								<span title={item}>{amountText(amount, item)}</span>
+								<span title={item}>{resultText(amount, item)}</span>
 								{recipes.length > 0 && (
 									<select
 										value=""
@@ -442,7 +615,7 @@ function Results({
 										</option>
 										{recipes.map((index) => (
 											<option key={index} value={index}>
-												{recipeTextAt(index)}
+												{recipeText(recipeAt(index))}
 											</option>
 										))}
 									</select>
@@ -460,5 +633,81 @@ function Results({
 				{amounts(solution.leftovers, t("design.noLeftovers"))}
 			</section>
 		</>
+	);
+}
+
+/**
+ * A Process's own time per Run, which counts its Machines in place of its
+ * Recipe's. Left empty, the Process follows its Recipe, whose time shows as
+ * the placeholder. A time that isn't valid is shown with its problem until
+ * the field loses focus, and then goes back to the Process's time.
+ */
+function TimePerRunField({
+	process,
+	recipe,
+	item,
+	onChange,
+}: {
+	process: Process;
+	recipe: Recipe;
+	/** The name of the Item the Process was added for. */
+	item: string;
+	/** Called with the Process's own time per Run, or null to follow its Recipe. */
+	onChange: (time: Fraction | null) => void;
+}) {
+	const { t } = useTranslation();
+	const id = useId();
+	const [typed, setTyped] = useState<string | null>(null);
+	const problem =
+		typed !== null && typed.trim() !== "" && !parseTimePerRun(typed);
+	const ownTime = process.timePerRun
+		? fieldAmount(process.timePerRun).text
+		: "";
+	const recipeTime = recipe.timePerRun
+		? fieldAmount(recipe.timePerRun).text
+		: null;
+
+	return (
+		<div className="text-sm">
+			<div className="flex flex-wrap items-center gap-2">
+				<label htmlFor={id} className="font-medium">
+					{t("design.timePerRun")}
+				</label>
+				<input
+					id={id}
+					type="number"
+					min={0}
+					step="any"
+					inputMode="decimal"
+					value={typed ?? ownTime}
+					placeholder={recipeTime ?? ""}
+					onChange={(event) => {
+						const text = event.target.value;
+						setTyped(text);
+						if (text.trim() === "") onChange(null);
+						else {
+							const time = parseTimePerRun(text);
+							if (time) onChange(time);
+						}
+					}}
+					onBlur={() => setTyped(null)}
+					aria-label={t("design.timePerRunOf", { item })}
+					aria-invalid={problem}
+					aria-describedby={problem ? `${id}-problem` : undefined}
+					className={`${fieldClass(problem)} w-20`}
+				/>
+				<span>{t("design.seconds")}</span>
+				<span className="text-gray-600">
+					{recipeTime
+						? t("design.recipeTime", { time: recipeTime })
+						: t("design.recipeNoTime")}
+				</span>
+			</div>
+			{problem && (
+				<p id={`${id}-problem`} className={problemClass}>
+					{t("recipe.needsTimePerRun")}
+				</p>
+			)}
+		</div>
 	);
 }

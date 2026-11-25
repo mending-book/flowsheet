@@ -8,8 +8,10 @@ import {
 	isItemId,
 	type Output,
 	parseAmount,
+	parseTimePerRun,
 	type Recipe,
 } from "../bundle";
+import { fieldAmount } from "../format";
 import {
 	buttonClass,
 	fieldClass,
@@ -20,7 +22,13 @@ import {
 /** One Ingredient or Output as the player is typing it. */
 type Row = { key: number; item: string; amount: string };
 
-type Draft = { machine: string; ingredients: Row[]; outputs: Row[] };
+type Draft = {
+	machine: string;
+	ingredients: Row[];
+	outputs: Row[];
+	/** Empty for a Recipe without a time per Run. */
+	timePerRun: string;
+};
 
 let nextRowKey = 0;
 function row(item = "", amount = "1"): Row {
@@ -28,13 +36,21 @@ function row(item = "", amount = "1"): Row {
 }
 
 function draftOf(recipe: Recipe | null): Draft {
-	if (!recipe) return { machine: "", ingredients: [row()], outputs: [row()] };
+	if (!recipe) {
+		return {
+			machine: "",
+			ingredients: [row()],
+			outputs: [row()],
+			timePerRun: "",
+		};
+	}
 	const rowsOf = (list: (Ingredient | Output)[]) =>
 		list.map(({ item, amount }) => row(item, String(amount)));
 	return {
 		machine: recipe.machine,
 		ingredients: rowsOf(recipe.ingredients),
 		outputs: rowsOf(recipe.outputs),
+		timePerRun: recipe.timePerRun ? fieldAmount(recipe.timePerRun).text : "",
 	};
 }
 
@@ -46,12 +62,19 @@ function isAmountText(text: string): boolean {
 	return isAmount(parseAmount(text));
 }
 
+/** Whether `text` is a time per Run, or empty for none. */
+function isTimePerRunText(text: string): boolean {
+	return text.trim() === "" || parseTimePerRun(text) !== null;
+}
+
 /** The Recipe in `draft`, or null while any part of it isn't valid. */
 function recipeOf(draft: Draft): Recipe | null {
 	const rows = [...draft.ingredients, ...draft.outputs];
 	if (!draft.machine.trim()) return null;
 	if (!rows.every((row) => isItemText(row.item) && isAmountText(row.amount)))
 		return null;
+	if (!isTimePerRunText(draft.timePerRun)) return null;
+	const timePerRun = parseTimePerRun(draft.timePerRun);
 	const parseRows = (rows: Row[]) =>
 		rows.map((row) => ({
 			item: row.item.trim(),
@@ -61,6 +84,7 @@ function recipeOf(draft: Draft): Recipe | null {
 		machine: draft.machine.trim(),
 		ingredients: parseRows(draft.ingredients),
 		outputs: parseRows(draft.outputs),
+		...(timePerRun ? { timePerRun } : {}),
 	};
 }
 
@@ -91,6 +115,7 @@ export function RecipeEditor({
 	};
 
 	const machineProblem = showProblems && !draft.machine.trim();
+	const timeProblem = showProblems && !isTimePerRunText(draft.timePerRun);
 
 	return (
 		<form
@@ -118,6 +143,38 @@ export function RecipeEditor({
 				{machineProblem && (
 					<p id={`${id}-machine-problem`} className={problemClass}>
 						{t("recipe.needsMachine")}
+					</p>
+				)}
+			</div>
+
+			<div>
+				<label htmlFor={`${id}-time`} className="block text-sm font-medium">
+					{t("recipe.timePerRun")}
+				</label>
+				<input
+					id={`${id}-time`}
+					type="number"
+					min={0}
+					step="any"
+					inputMode="decimal"
+					value={draft.timePerRun}
+					onChange={(event) =>
+						setDraft({ ...draft, timePerRun: event.target.value })
+					}
+					aria-invalid={timeProblem}
+					aria-describedby={
+						timeProblem
+							? `${id}-time-hint ${id}-time-problem`
+							: `${id}-time-hint`
+					}
+					className={`${fieldClass(timeProblem)} mt-1 w-24`}
+				/>
+				<p id={`${id}-time-hint`} className="mt-1 text-sm text-gray-600">
+					{t("recipe.timePerRunHint")}
+				</p>
+				{timeProblem && (
+					<p id={`${id}-time-problem`} className={problemClass}>
+						{t("recipe.needsTimePerRun")}
 					</p>
 				)}
 			</div>

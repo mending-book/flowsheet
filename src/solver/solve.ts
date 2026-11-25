@@ -1,5 +1,11 @@
-import type { Bundle, Flowsheet, ItemId } from "../bundle";
-import { Fraction } from "./fraction";
+import {
+	type Bundle,
+	type Flowsheet,
+	type ItemId,
+	secondsPer,
+	timePerRun,
+} from "../bundle";
+import { Fraction } from "../fraction";
 
 /** An amount of an Item. */
 export interface Amount {
@@ -10,8 +16,16 @@ export interface Amount {
 export type Solution =
 	| {
 			ok: true;
-			/** The Runs of each of the Flowsheet's Processes, in the same order. */
+			/**
+			 * The Runs of each of the Flowsheet's Processes, in the same order: in
+			 * total, or in rate mode per the Flowsheet's rate unit.
+			 */
 			runs: Fraction[];
+			/**
+			 * How many Machines each Process needs, in the same order. Null in total
+			 * mode, and for a Process with no time per Run.
+			 */
+			machines: (Fraction | null)[];
 			/**
 			 * What the player has to gather, by Item: every Stream no Process
 			 * fills, even when none of it is drawn.
@@ -36,12 +50,15 @@ export type SolveError =
 	| { kind: "loop"; items: ItemId[] };
 
 /**
- * Solves a Flowsheet of `bundle` in total mode: how many Runs each Process
- * needs, the Inputs, and the Leftovers. Each Stream balances: what goes in
- * equals what is drawn out plus Leftover.
+ * Solves a Flowsheet of `bundle`: how many Runs each Process needs, the
+ * Inputs, and the Leftovers, and in rate mode how many Machines each Process
+ * needs. Each Stream balances: what goes in equals what is drawn out plus
+ * Leftover.
  *
- * Runs are whole numbers, rounded up as it goes: a Process's rounded-up Runs
- * decide how much it draws from the Streams that feed it (ADR-0003).
+ * In total mode, Runs are whole numbers, rounded up as it goes: a Process's
+ * rounded-up Runs decide how much it draws from the Streams that feed it
+ * (ADR-0003). In rate mode, every amount is a rate per the Flowsheet's rate
+ * unit, and Runs aren't rounded.
  *
  * Loops aren't supported yet and give an error, so for now the solver walks
  * from the Targets towards the Inputs, reaching each Process only after every
@@ -122,17 +139,23 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 	const add = (map: Map<ItemId, Fraction>, item: ItemId, amount: Fraction) =>
 		map.set(item, (map.get(item) ?? Fraction.zero).plus(amount));
 
-	for (const { item, amount } of flowsheet.targets) {
-		add(drawn, item, Fraction.of(amount));
-	}
+	for (const { item, amount } of flowsheet.targets) add(drawn, item, amount);
 
+	const rateMode = flowsheet.mode === "rate";
+	const unitSeconds = Fraction.of(secondsPer[flowsheet.rateUnit]);
 	const runs: Fraction[] = processes.map(() => Fraction.zero);
+	const machines: (Fraction | null)[] = processes.map(() => null);
 	for (const index of order) {
 		const { process, recipe } = processAt(index);
 		const perRun = made[index] ?? Fraction.zero;
 		const needed = drawn.get(process.item) ?? Fraction.zero;
-		const processRuns = needed.dividedBy(perRun).ceil();
+		const exactRuns = needed.dividedBy(perRun);
+		const processRuns = rateMode ? exactRuns : exactRuns.ceil();
 		runs[index] = processRuns;
+		const time = timePerRun(process, recipe);
+		if (rateMode && time) {
+			machines[index] = processRuns.dividedBy(unitSeconds).times(time).ceil();
+		}
 		add(leftovers, process.item, processRuns.times(perRun).minus(needed));
 		for (const { item, amount } of recipe.outputs) {
 			if (item !== process.item) {
@@ -149,6 +172,7 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 	return {
 		ok: true,
 		runs,
+		machines,
 		inputs: list([...drawn].filter(([item]) => !fillers.has(item))),
 		leftovers: list([...leftovers].filter(([, amount]) => !amount.isZero())),
 	};

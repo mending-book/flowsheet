@@ -19,6 +19,34 @@ export class Fraction {
 		return new Fraction(BigInt(n), 1n);
 	}
 
+	/**
+	 * The number `toString` writes as `text`, such as `3` or `7/2`; or null when
+	 * `text` isn't written that way, for example `6/2` or `-1`.
+	 */
+	static parse(text: string): Fraction | null {
+		const match = /^(\d+)(?:\/(\d+))?$/.exec(text);
+		if (!match || match[2] === "0") return null;
+		const parsed = Fraction.reduced(
+			BigInt(match[1] ?? ""),
+			BigInt(match[2] ?? 1),
+		);
+		return parsed.toString() === text ? parsed : null;
+	}
+
+	/**
+	 * The number written in decimal as `text`, such as `2.5` or `.5`, exactly;
+	 * or null when `text` is anything else.
+	 */
+	static parseDecimal(text: string): Fraction | null {
+		const match = /^(\d*)(?:\.(\d*))?$/.exec(text.trim());
+		const [, whole = "", decimals = ""] = match ?? [];
+		if (!match || whole + decimals === "") return null;
+		return Fraction.reduced(
+			BigInt(whole + decimals),
+			10n ** BigInt(decimals.length),
+		);
+	}
+
 	private static reduced(numerator: bigint, denominator: bigint): Fraction {
 		if (denominator === 0n) throw new RangeError("Division by zero");
 		const sign = denominator < 0n ? -1n : 1n;
@@ -64,6 +92,14 @@ export class Fraction {
 
 	isZero(): boolean {
 		return this.numerator === 0n;
+	}
+
+	isPositive(): boolean {
+		return this.numerator > 0n;
+	}
+
+	isWhole(): boolean {
+		return this.denominator === 1n;
 	}
 
 	/** Written as a whole number, such as `3`, or as `7/2`. */

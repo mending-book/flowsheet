@@ -33,6 +33,10 @@ _Avoid_: Craft, Batch, Cycle
 What carries out a Recipe, named by the user together with any condition it needs: a Crafting Table, a Furnace, Create's "Mixing (Heated)", and so on.
 _Avoid_: Station, Method, Recipe type
 
+**Time per Run**:
+How many seconds one Run of a Recipe takes, when it takes a fixed time: a Crafting Table Recipe has none. A Process can have its own in place of its Recipe's, for example for the RPM chosen for that Process.
+_Avoid_: Duration, Processing time, Cycle time
+
 **Default Recipe**:
 The Recipe pre-selected for an Item that has several Recipes: whichever one the user chose most recently.
 
@@ -55,6 +59,20 @@ _Avoid_: Plan, Blueprint, Schematic (Create's word for a saved build), Tree (a t
 **Target**:
 An Item, and how much of it a Flowsheet is meant to produce, given either as a total or as a rate. A Flowsheet can have several Targets.
 _Avoid_: Goal, Product
+
+**Total mode**:
+The mode of a Flowsheet whose Targets are totals: whole numbers of Items, made by whole numbers of Runs.
+
+**Rate mode**:
+The mode of a Flowsheet whose Targets are rates, so that its Runs, Inputs, and Leftovers are rates too, given per its rate unit.
+_Avoid_: Throughput mode, Speed mode
+
+**Rate unit**:
+The unit of time a Flowsheet in rate mode gives its rates in: per second, per minute, or per hour. Changing it doesn't change a rate, only how it is written: 30 per minute is 0.5 per second.
+_Avoid_: Time unit
+
+**Machine count**:
+How many Machines a Process needs in rate mode: its Runs per second times its time per Run in seconds, rounded up. A Process without a time per Run has none.
 
 **Stream**:
 A flow of one Item inside a Flowsheet, such as "Iron Ingot 1". Processes put their Outputs into it, and Ingredients and Targets draw from it. Two Streams of the same Item never mix.

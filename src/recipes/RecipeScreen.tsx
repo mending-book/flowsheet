@@ -17,6 +17,7 @@ import {
 	renameItem,
 	replaceRecipe,
 } from "../bundle";
+import { fieldAmount } from "../format";
 import { buttonClass, primaryButtonClass } from "../styles";
 import type { Edit } from "../url/useBundleInUrl";
 import { ItemList } from "./ItemList";
@@ -154,7 +155,16 @@ function RecipeCard({
 	return (
 		<article className="rounded-lg border border-gray-300 p-4">
 			<div className="flex flex-wrap items-start justify-between gap-2">
-				<h3 className="font-semibold">{recipe.machine}</h3>
+				<div className="flex flex-wrap items-baseline gap-x-2">
+					<h3 className="font-semibold">{recipe.machine}</h3>
+					{recipe.timePerRun && (
+						<span className="text-sm text-gray-600">
+							{t("recipe.secondsPerRun", {
+								time: fieldAmount(recipe.timePerRun).text,
+							})}
+						</span>
+					)}
+				</div>
 				<div className="flex gap-2">
 					<button
 						type="button"
