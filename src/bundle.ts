@@ -316,13 +316,70 @@ export function expandItem(
 	item: ItemId,
 	recipe: number,
 ): Bundle {
-	const processes = (bundle.flowsheets[index] ?? emptyFlowsheet).processes;
-	if (processes.some((process) => process.item === item)) return bundle;
+	if (isFilled(bundle.flowsheets[index] ?? emptyFlowsheet, item)) return bundle;
 	const expanded = changeFlowsheet(bundle, index, (flowsheet) => ({
 		...flowsheet,
 		processes: [...flowsheet.processes, { recipe, item }],
 	}));
 	return setDefaultRecipe(expanded, item, recipe);
+}
+
+/**
+ * Whether a Process fills the Stream of `item`, even one left out of the
+ * results because of a problem.
+ */
+export function isFilled(flowsheet: Flowsheet, item: ItemId): boolean {
+	return flowsheet.processes.some((process) => process.item === item);
+}
+
+/**
+ * Removes the Process at `index`, and every Process that then no longer leads
+ * to any Target, like folding a branch back up. What the removed Process's
+ * Stream lacks becomes an Input again. `recipes` are the Bundle's.
+ */
+export function removeProcess(
+	flowsheet: Flowsheet,
+	index: number,
+	recipes: Recipe[],
+): Flowsheet {
+	const removed = new Set(processesRemovedWith(flowsheet, index, recipes));
+	return {
+		...flowsheet,
+		processes: flowsheet.processes.filter((_, i) => !removed.has(i)),
+	};
+}
+
+/**
+ * The indexes of the Processes that removing the Process at `index` removes,
+ * in the Flowsheet's order: it, and every Process that then no longer leads to
+ * any Target. A Process leads to a Target when a Target draws from the Stream
+ * it fills, or when a Process that leads to a Target does.
+ */
+export function processesRemovedWith(
+	flowsheet: Flowsheet,
+	index: number,
+	recipes: Recipe[],
+): number[] {
+	const { targets, processes } = flowsheet;
+	/** The Process that fills each Stream, once the one at `index` is gone. */
+	const fillers = new Map<ItemId, number>();
+	processes.forEach((process, i) => {
+		if (i !== index) fillers.set(process.item, i);
+	});
+	/** The Processes that lead to a Target. */
+	const kept = new Set<number>();
+	const keepFillerOf = (item: ItemId) => {
+		const filler = fillers.get(item);
+		if (filler === undefined || kept.has(filler)) return;
+		kept.add(filler);
+		const process = processes[filler];
+		const recipe = process && recipes[process.recipe];
+		for (const ingredient of recipe?.ingredients ?? []) {
+			keepFillerOf(ingredient.item);
+		}
+	};
+	for (const target of targets) keepFillerOf(target.item);
+	return [...processes.keys()].filter((i) => !kept.has(i));
 }
 
 /**

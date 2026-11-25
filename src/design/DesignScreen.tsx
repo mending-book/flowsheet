@@ -13,15 +13,19 @@ import {
 	type Item,
 	type ItemId,
 	isAmount,
+	isFilled,
 	type Output,
+	type Process,
 	parseAmount,
+	processesRemovedWith,
 	type Recipe,
 	recipesMaking,
+	removeProcess,
 	removeTarget,
 	replaceTarget,
 	type Target,
 } from "../bundle";
-import { type Amount, type SolveError, solve } from "../solver/solve";
+import { type Amount, type ProcessProblem, solve } from "../solver/solve";
 import {
 	buttonClass,
 	fieldClass,
@@ -36,7 +40,8 @@ const openFlowsheet = 0;
 /**
  * The Design screen: the Flowsheet's Targets, and its results as lists of
  * Processes, Inputs, and Leftovers. The player expands an Input into a Process
- * by picking a Recipe that makes it.
+ * by picking a Recipe that makes it, and removes a Process to fold its branch
+ * back up.
  */
 export function DesignScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 	const { t } = useTranslation();
@@ -67,6 +72,13 @@ export function DesignScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 					flowsheet={flowsheet}
 					onExpand={(item, recipe) =>
 						edit((bundle) => expandItem(bundle, openFlowsheet, item, recipe))
+					}
+					onRemove={(index) =>
+						edit((bundle) =>
+							changeFlowsheet(bundle, openFlowsheet, (flowsheet) =>
+								removeProcess(flowsheet, index, bundle.recipes),
+							),
+						)
 					}
 				/>
 			)}
@@ -318,15 +330,21 @@ function NewTarget({
 	);
 }
 
-/** The solved Flowsheet: each Process with its Runs, the Inputs, and the Leftovers, or why it can't be solved. */
+/**
+ * The solved Flowsheet: each Process with its Runs, or with the problem that
+ * leaves it out of the results, then the Inputs and the Leftovers.
+ */
 function Results({
 	bundle,
 	flowsheet,
 	onExpand,
+	onRemove,
 }: {
 	bundle: Bundle;
 	flowsheet: Flowsheet;
 	onExpand: (item: ItemId, recipe: number) => void;
+	/** Removes the Process at `index`, and every Process that then no longer leads to a Target. */
+	onRemove: (index: number) => void;
 }) {
 	const { t } = useTranslation();
 	const { nameOf, amountText, recipeText } = useNames(bundle.items);
@@ -337,35 +355,39 @@ function Results({
 		if (!recipe) throw new Error(`The Bundle has no Recipe ${index}`);
 		return recipeText(recipe);
 	};
+	/** The Process at `index`, named by the Item it was added for. */
+	const processName = (index: number) => {
+		const process = flowsheet.processes[index];
+		if (!process) throw new Error(`No Process ${index}`);
+		return nameOf(process.item);
+	};
 
-	const describe = (error: SolveError): string => {
-		switch (error.kind) {
+	/** Why a Process is left out of the results. */
+	const problemText = (problem: ProcessProblem, process: Process): string => {
+		switch (problem.kind) {
 			case "loop": {
 				// The last Item flows back into the first, so the first is named again.
-				const names = error.items.map(nameOf);
+				const names = problem.items.map(nameOf);
 				return t("design.loop", { loop: [...names, names[0]].join(" → ") });
 			}
-			case "noLongerMakes": {
-				const process = flowsheet.processes[error.process];
-				if (!process) throw new Error(`No Process ${error.process}`);
-				return t("design.noLongerMakes", {
-					recipe: recipeTextAt(process.recipe),
-					item: nameOf(process.item),
-				});
-			}
+			case "noLongerMakes":
+				return t("design.noLongerMakes", { item: nameOf(process.item) });
 		}
 	};
 
-	if (!solution.ok) {
-		return (
-			<p
-				role="alert"
-				className="rounded-lg border border-red-300 bg-red-50 p-4"
-			>
-				{describe(solution.error)}
-			</p>
-		);
-	}
+	/** Asks the player first, naming the Processes the removal takes with it. */
+	const remove = (index: number) => {
+		const others = processesRemovedWith(flowsheet, index, bundle.recipes)
+			.filter((removed) => removed !== index)
+			.map(processName);
+		const question = [
+			t("design.confirmRemoveProcess", { item: processName(index) }),
+			...(others.length > 0
+				? [t("design.alsoRemoved", { processes: others.join(", ") })]
+				: []),
+		].join("\n\n");
+		if (window.confirm(question)) onRemove(index);
+	};
 
 	const amounts = (list: Amount[], empty: string) =>
 		list.length === 0 ? (
@@ -390,27 +412,51 @@ function Results({
 					<p className="text-gray-600">{t("design.noProcesses")}</p>
 				) : (
 					<ul className="space-y-2">
-						{flowsheet.processes.map((process, index) => (
-							<li
-								key={process.item}
-								className="flex flex-wrap items-start justify-between gap-x-4 rounded-lg border border-gray-300 px-4 py-2"
-							>
-								{/* Two Processes can use the same Recipe, so each is named by the Item it was added for. */}
-								<div>
-									<h3 className="font-semibold" title={process.item}>
-										{nameOf(process.item)}
-									</h3>
-									<p className="text-sm text-gray-600">
-										{recipeTextAt(process.recipe)}
-									</p>
-								</div>
-								<span className="font-semibold">
-									{t("design.runs", {
-										runs: solution.runs[index]?.toString(),
-									})}
-								</span>
-							</li>
-						))}
+						{flowsheet.processes.map((process, index) => {
+							const result = solution.processes[index];
+							if (!result) throw new Error(`No result for Process ${index}`);
+							const problem = result.kind === "runs" ? null : result;
+							return (
+								<li
+									key={process.item}
+									className={`rounded-lg border px-4 py-2 ${problem ? "border-red-300 bg-red-50" : "border-gray-300"}`}
+								>
+									<div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+										{/* Two Processes can use the same Recipe, so each is named by the Item it was added for. */}
+										<div>
+											<h3 className="font-semibold" title={process.item}>
+												{nameOf(process.item)}
+											</h3>
+											<p className="text-sm text-gray-600">
+												{recipeTextAt(process.recipe)}
+											</p>
+										</div>
+										<div className="flex items-center gap-3">
+											{result.kind === "runs" && (
+												<span className="font-semibold">
+													{t("design.runs", { runs: result.runs.toString() })}
+												</span>
+											)}
+											<button
+												type="button"
+												onClick={() => remove(index)}
+												aria-label={t("design.removeProcessOf", {
+													item: nameOf(process.item),
+												})}
+												className={buttonClass}
+											>
+												{t("design.remove")}
+											</button>
+										</div>
+									</div>
+									{problem && (
+										<p className={problemClass}>
+											{problemText(problem, process)}
+										</p>
+									)}
+								</li>
+							);
+						})}
 					</ul>
 				)}
 			</section>
@@ -422,7 +468,11 @@ function Results({
 				<p className="text-sm text-gray-600">{t("design.inputsHint")}</p>
 				<ul className="space-y-3">
 					{solution.inputs.map(({ item, amount }) => {
-						const chosen = defaultRecipe(bundle, item);
+						// A Process left out of the results still fills its Stream, so
+						// the player fixes or removes it instead of adding another.
+						const chosen = isFilled(flowsheet, item)
+							? undefined
+							: defaultRecipe(bundle, item);
 						return (
 							<li key={item} className="space-y-1">
 								<p title={item}>{amountText(amount, item)}</p>
