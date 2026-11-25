@@ -62,7 +62,8 @@ Each Stream of an Item has a number, from 1, that never changes. A Stream is nam
 _Avoid_: Line, Pool, Bus, Belt (Create's belts are physical)
 
 **Process**:
-One use of a Recipe inside a Flowsheet, added to fill one Stream. It runs as many times as that Stream needs beyond what its other supplies cover. Two Processes can use the same Recipe. If the player edits the Recipe so it no longer makes the Stream's Item, the Process stays, and the Flowsheet shows an error until the Recipe makes that Item again.
+One use of a Recipe inside a Flowsheet, added to fill one Stream. It runs as many times as that Stream needs beyond what its other supplies cover. Two Processes can use the same Recipe. If the player edits the Recipe so it no longer makes the Stream's Item, the Process stays, but it is left out of the results and shows the problem until the Recipe makes that Item again. A Process in a Loop that can't be solved is left out the same way. A Process left out makes and draws nothing, so its Stream's Item is an Input.
+Removing a Process folds its branch back up: every Process that then no longer leads to any Target is removed with it, and what its Stream lacks becomes an Input again. The player confirms first, seeing which other Processes go too.
 _Avoid_: Node, Step, Line
 
 **Loop**:

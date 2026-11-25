@@ -13,11 +13,15 @@ import {
 	type Item,
 	type ItemId,
 	isAmount,
+	isFilled,
 	newStream,
 	type Output,
+	type Process,
 	parseAmount,
+	processesRemovedWith,
 	type Recipe,
 	recipesMaking,
+	removeProcess,
 	removeTarget,
 	replaceTarget,
 	type Stream,
@@ -28,7 +32,7 @@ import {
 } from "../bundle";
 import {
 	type Amount,
-	type SolveError,
+	type ProcessProblem,
 	type StreamAmount,
 	solve,
 } from "../solver/solve";
@@ -46,12 +50,13 @@ const openFlowsheet = 0;
 /**
  * The Design screen: the Flowsheet's Targets, and its results as lists of
  * Processes, Inputs, and Leftovers. The player expands an Input into a Process
- * by picking a Recipe that makes it.
+ * by picking a Recipe that makes it, and removes a Process to fold its branch
+ * back up.
  */
 export function DesignScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 	const { t } = useTranslation();
 	const flowsheet = bundle.flowsheets[openFlowsheet] ?? emptyFlowsheet;
-	const streams = streamsOf(bundle, flowsheet);
+	const streams = streamsOf(flowsheet, bundle.recipes);
 	const change = (change: (flowsheet: Flowsheet) => Flowsheet) =>
 		edit((bundle) => changeFlowsheet(bundle, openFlowsheet, change));
 
@@ -80,6 +85,13 @@ export function DesignScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 					streams={streams}
 					onExpand={(stream, recipe, draws) =>
 						change((flowsheet) => expandItem(flowsheet, stream, recipe, draws))
+					}
+					onRemove={(index) =>
+						edit((bundle) =>
+							changeFlowsheet(bundle, openFlowsheet, (flowsheet) =>
+								removeProcess(flowsheet, index, bundle.recipes),
+							),
+						)
 					}
 				/>
 			)}
@@ -452,12 +464,16 @@ function NewTarget({
 	);
 }
 
-/** The solved Flowsheet: each Process with its Runs, the Inputs, and the Leftovers, or why it can't be solved. */
+/**
+ * The solved Flowsheet: each Process with its Runs, or with the problem that
+ * leaves it out of the results, then the Inputs and the Leftovers.
+ */
 function Results({
 	bundle,
 	flowsheet,
 	streams,
 	onExpand,
+	onRemove,
 }: {
 	bundle: Bundle;
 	flowsheet: Flowsheet;
@@ -467,6 +483,8 @@ function Results({
 		recipe: number,
 		draws: Record<ItemId, number>,
 	) => void;
+	/** Removes the Process at `index`, and every Process that then no longer leads to a Target. */
+	onRemove: (index: number) => void;
 }) {
 	const { t } = useTranslation();
 	const { nameOf, recipeText, streamName, streamAmountText } = useNames(
@@ -479,35 +497,39 @@ function Results({
 		if (!recipe) throw new Error(`The Bundle has no Recipe ${index}`);
 		return recipeText(recipe);
 	};
+	/** The Process at `index`, named by the Stream it fills. */
+	const processName = (index: number) => {
+		const process = flowsheet.processes[index];
+		if (!process) throw new Error(`No Process ${index}`);
+		return streamName(process);
+	};
 
-	const describe = (error: SolveError): string => {
-		switch (error.kind) {
+	/** Why a Process is left out of the results. */
+	const problemText = (problem: ProcessProblem, process: Process): string => {
+		switch (problem.kind) {
 			case "loop": {
 				// The last Stream flows back into the first, so the first is named again.
-				const names = error.streams.map(streamName);
+				const names = problem.streams.map(streamName);
 				return t("design.loop", { loop: [...names, names[0]].join(" → ") });
 			}
-			case "noLongerMakes": {
-				const process = flowsheet.processes[error.process];
-				if (!process) throw new Error(`No Process ${error.process}`);
-				return t("design.noLongerMakes", {
-					recipe: recipeTextAt(process.recipe),
-					item: nameOf(process.item),
-				});
-			}
+			case "noLongerMakes":
+				return t("design.noLongerMakes", { item: nameOf(process.item) });
 		}
 	};
 
-	if (!solution.ok) {
-		return (
-			<p
-				role="alert"
-				className="rounded-lg border border-red-300 bg-red-50 p-4"
-			>
-				{describe(solution.error)}
-			</p>
-		);
-	}
+	/** Asks the player first, naming the Processes the removal takes with it. */
+	const remove = (index: number) => {
+		const others = processesRemovedWith(flowsheet, index, bundle.recipes)
+			.filter((removed) => removed !== index)
+			.map(processName);
+		const question = [
+			t("design.confirmRemoveProcess", { item: processName(index) }),
+			...(others.length > 0
+				? [t("design.alsoRemoved", { processes: others.join(", ") })]
+				: []),
+		].join("\n\n");
+		if (window.confirm(question)) onRemove(index);
+	};
 
 	return (
 		<>
@@ -519,27 +541,51 @@ function Results({
 					<p className="text-gray-600">{t("design.noProcesses")}</p>
 				) : (
 					<ul className="space-y-2">
-						{flowsheet.processes.map((process, index) => (
-							<li
-								key={streamKey(process)}
-								className="flex flex-wrap items-start justify-between gap-x-4 rounded-lg border border-gray-300 px-4 py-2"
-							>
-								{/* Two Processes can use the same Recipe, so each is named by the Stream it fills. */}
-								<div>
-									<h3 className="font-semibold" title={process.item}>
-										{streamName(process)}
-									</h3>
-									<p className="text-sm text-gray-600">
-										{recipeTextAt(process.recipe)}
-									</p>
-								</div>
-								<span className="font-semibold">
-									{t("design.runs", {
-										runs: solution.runs[index]?.toString(),
-									})}
-								</span>
-							</li>
-						))}
+						{flowsheet.processes.map((process, index) => {
+							const result = solution.processes[index];
+							if (!result) throw new Error(`No result for Process ${index}`);
+							const problem = result.kind === "runs" ? null : result;
+							return (
+								<li
+									key={streamKey(process)}
+									className={`rounded-lg border px-4 py-2 ${problem ? "border-red-300 bg-red-50" : "border-gray-300"}`}
+								>
+									<div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+										{/* Two Processes can use the same Recipe, so each is named by the Stream it fills. */}
+										<div>
+											<h3 className="font-semibold" title={process.item}>
+												{streamName(process)}
+											</h3>
+											<p className="text-sm text-gray-600">
+												{recipeTextAt(process.recipe)}
+											</p>
+										</div>
+										<div className="flex items-center gap-3">
+											{result.kind === "runs" && (
+												<span className="font-semibold">
+													{t("design.runs", { runs: result.runs.toString() })}
+												</span>
+											)}
+											<button
+												type="button"
+												onClick={() => remove(index)}
+												aria-label={t("design.removeProcessOf", {
+													item: streamName(process),
+												})}
+												className={buttonClass}
+											>
+												{t("design.remove")}
+											</button>
+										</div>
+									</div>
+									{problem && (
+										<p className={problemClass}>
+											{problemText(problem, process)}
+										</p>
+									)}
+								</li>
+							);
+						})}
 					</ul>
 				)}
 			</section>
@@ -556,6 +602,13 @@ function Results({
 							input={input}
 							bundle={bundle}
 							streams={streams}
+							// A Process left out of the results still fills its Stream, so
+							// the player fixes or removes it instead of adding another.
+							recipes={
+								isFilled(flowsheet, input)
+									? []
+									: recipesMaking(bundle, input.item)
+							}
 							recipeTextAt={recipeTextAt}
 							onExpand={(recipe, draws) => onExpand(input, recipe, draws)}
 						/>
@@ -591,22 +644,24 @@ function Results({
 }
 
 /**
- * An Input, which the player can make with a Recipe that makes its Item. When
- * some of the Recipe's Ingredients need an Item that already has a Stream, the
- * player first picks the Stream each of them draws from: by default the
- * Item's first Stream, or a new one. Every other Ingredient draws from a new
- * Stream.
+ * An Input, which the player can make with one of `recipes`, which make its
+ * Item. When some of the Recipe's Ingredients need an Item that already has a
+ * Stream, the player first picks the Stream each of them draws from: by
+ * default the Item's first Stream, or a new one. Every other Ingredient draws
+ * from a new Stream.
  */
 function InputRow({
 	input,
 	bundle,
 	streams,
+	recipes,
 	recipeTextAt,
 	onExpand,
 }: {
 	input: StreamAmount;
 	bundle: Bundle;
 	streams: Stream[];
+	recipes: number[];
 	recipeTextAt: (index: number) => string;
 	onExpand: (recipe: number, draws: Record<ItemId, number>) => void;
 }) {
@@ -618,7 +673,6 @@ function InputRow({
 		recipe: number;
 		choices: Map<ItemId, StreamChoice>;
 	} | null>(null);
-	const recipes = recipesMaking(bundle, input.item);
 
 	/** The Items the Recipe at `recipe` has as Ingredients. */
 	const ingredientItems = (recipe: number) => [

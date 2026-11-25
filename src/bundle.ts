@@ -267,10 +267,7 @@ export function expandItem(
 	recipe: number,
 	draws: Record<ItemId, number>,
 ): Flowsheet {
-	const key = streamKey({ item, stream });
-	if (flowsheet.processes.some((process) => streamKey(process) === key)) {
-		return flowsheet;
-	}
+	if (isFilled(flowsheet, { item, stream })) return flowsheet;
 	return {
 		...flowsheet,
 		processes: [...flowsheet.processes, { recipe, item, stream, draws }],
@@ -285,9 +282,9 @@ export function streamKey({ item, stream }: Stream): string {
 /**
  * The Streams of a Flowsheet: each Stream a Target or an Ingredient draws
  * from, or a Process fills. Each Item's Streams come together, by number, and
- * the Items in the order they first appear.
+ * the Items in the order they first appear. `recipes` are the Bundle's.
  */
-export function streamsOf(bundle: Bundle, flowsheet: Flowsheet): Stream[] {
+export function streamsOf(flowsheet: Flowsheet, recipes: Recipe[]): Stream[] {
 	const numbers = new Map<ItemId, Set<number>>();
 	const add = (item: ItemId, stream: number) => {
 		const set = numbers.get(item) ?? new Set<number>();
@@ -298,7 +295,7 @@ export function streamsOf(bundle: Bundle, flowsheet: Flowsheet): Stream[] {
 	const unchosen: ItemId[] = [];
 	for (const process of flowsheet.processes) {
 		add(process.item, process.stream);
-		const ingredients = bundle.recipes[process.recipe]?.ingredients ?? [];
+		const ingredients = recipes[process.recipe]?.ingredients ?? [];
 		for (const { item } of ingredients) {
 			const stream = process.draws[item];
 			if (stream === undefined) unchosen.push(item);
@@ -342,6 +339,66 @@ export function firstStream(streams: Stream[], item: ItemId): number {
 export function newStream(streams: Stream[], item: ItemId): number {
 	const numbers = streamsOfItem(streams, item).map(({ stream }) => stream);
 	return Math.max(0, ...numbers) + 1;
+}
+
+/**
+ * Whether a Process fills `stream`, even one left out of the results because
+ * of a problem.
+ */
+export function isFilled(flowsheet: Flowsheet, stream: Stream): boolean {
+	const key = streamKey(stream);
+	return flowsheet.processes.some((process) => streamKey(process) === key);
+}
+
+/**
+ * Removes the Process at `index`, and every Process that then no longer leads
+ * to any Target, like folding a branch back up. What the removed Process's
+ * Stream lacks becomes an Input again. `recipes` are the Bundle's.
+ */
+export function removeProcess(
+	flowsheet: Flowsheet,
+	index: number,
+	recipes: Recipe[],
+): Flowsheet {
+	const removed = new Set(processesRemovedWith(flowsheet, index, recipes));
+	return {
+		...flowsheet,
+		processes: flowsheet.processes.filter((_, i) => !removed.has(i)),
+	};
+}
+
+/**
+ * The indexes of the Processes that removing the Process at `index` removes,
+ * in the Flowsheet's order: it, and every Process that then no longer leads to
+ * any Target. A Process leads to a Target when a Target draws from the Stream
+ * it fills, or when a Process that leads to a Target does.
+ */
+export function processesRemovedWith(
+	flowsheet: Flowsheet,
+	index: number,
+	recipes: Recipe[],
+): number[] {
+	const { targets, processes } = flowsheet;
+	const streams = streamsOf(flowsheet, recipes);
+	/** The Process that fills each Stream, by `streamKey`, once the one at `index` is gone. */
+	const fillers = new Map<string, number>();
+	processes.forEach((process, i) => {
+		if (i !== index) fillers.set(streamKey(process), i);
+	});
+	/** The Processes that lead to a Target. */
+	const kept = new Set<number>();
+	const keepFillerOf = (stream: Stream) => {
+		const filler = fillers.get(streamKey(stream));
+		if (filler === undefined || kept.has(filler)) return;
+		kept.add(filler);
+		const process = processes[filler];
+		if (!process) return;
+		for (const { item } of recipes[process.recipe]?.ingredients ?? []) {
+			keepFillerOf({ item, stream: drawnStream(process, item, streams) });
+		}
+	};
+	for (const target of targets) keepFillerOf(target);
+	return [...processes.keys()].filter((i) => !kept.has(i));
 }
 
 /**
