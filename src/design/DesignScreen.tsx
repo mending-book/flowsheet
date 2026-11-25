@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import {
 	addTarget,
 	type Bundle,
+	byproductsOf,
 	changeFlowsheet,
 	defaultRecipe,
 	displayName,
@@ -14,6 +15,7 @@ import {
 	type ItemId,
 	isAmount,
 	isFilled,
+	leaveByproduct,
 	type Output,
 	type Process,
 	parseAmount,
@@ -23,6 +25,7 @@ import {
 	removeProcess,
 	removeTarget,
 	replaceTarget,
+	sendByproduct,
 	type Target,
 } from "../bundle";
 import { type Amount, type ProcessProblem, solve } from "../solver/solve";
@@ -72,6 +75,13 @@ export function DesignScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 					flowsheet={flowsheet}
 					onExpand={(item, recipe) =>
 						edit((bundle) => expandItem(bundle, openFlowsheet, item, recipe))
+					}
+					onChooseByproduct={(process, item, destination) =>
+						change((flowsheet) =>
+							destination === "stream"
+								? sendByproduct(flowsheet, process, item)
+								: leaveByproduct(flowsheet, process, item),
+						)
 					}
 					onRemove={(index) =>
 						edit((bundle) =>
@@ -338,23 +348,32 @@ function Results({
 	bundle,
 	flowsheet,
 	onExpand,
+	onChooseByproduct,
 	onRemove,
 }: {
 	bundle: Bundle;
 	flowsheet: Flowsheet;
 	onExpand: (item: ItemId, recipe: number) => void;
+	/** Chooses where the `item` Byproduct of the Process at index `process` goes. */
+	onChooseByproduct: (
+		process: number,
+		item: ItemId,
+		destination: Destination,
+	) => void;
 	/** Removes the Process at `index`, and every Process that then no longer leads to a Target. */
 	onRemove: (index: number) => void;
 }) {
 	const { t } = useTranslation();
 	const { nameOf, amountText, recipeText } = useNames(bundle.items);
 	const solution = solve(bundle, flowsheet);
-	/** The Recipe at `index` in the Bundle, written out. */
-	const recipeTextAt = (index: number) => {
+	/** The Recipe at `index` in the Bundle. */
+	const recipeAt = (index: number) => {
 		const recipe = bundle.recipes[index];
 		if (!recipe) throw new Error(`The Bundle has no Recipe ${index}`);
-		return recipeText(recipe);
+		return recipe;
 	};
+	/** The Recipe at `index` in the Bundle, written out. */
+	const recipeTextAt = (index: number) => recipeText(recipeAt(index));
 	/** The Process at `index`, named by the Item it was added for. */
 	const processName = (index: number) => {
 		const process = flowsheet.processes[index];
@@ -365,6 +384,10 @@ function Results({
 	/** Why a Process is left out of the results. */
 	const problemText = (problem: ProcessProblem, process: Process): string => {
 		switch (problem.kind) {
+			case "interdependent":
+				return t("design.interdependent", {
+					processes: problem.processes.map(processName).join(", "),
+				});
 			case "loop": {
 				// The last Item flows back into the first, so the first is named again.
 				const names = problem.items.map(nameOf);
@@ -423,13 +446,30 @@ function Results({
 								>
 									<div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
 										{/* Two Processes can use the same Recipe, so each is named by the Item it was added for. */}
-										<div>
+										<div className="space-y-1">
 											<h3 className="font-semibold" title={process.item}>
 												{nameOf(process.item)}
 											</h3>
 											<p className="text-sm text-gray-600">
 												{recipeTextAt(process.recipe)}
 											</p>
+											{/* Shown on a Process left out too, so a choice that makes a Loop can be undone. */}
+											{byproductsOf(process, recipeAt(process.recipe)).map(
+												(item) => (
+													<ByproductChoice
+														key={item}
+														name={nameOf(item)}
+														destination={
+															process.sentByproducts?.includes(item)
+																? "stream"
+																: "leftover"
+														}
+														onChoose={(destination) =>
+															onChooseByproduct(index, item, destination)
+														}
+													/>
+												),
+											)}
 										</div>
 										<div className="flex items-center gap-3">
 											{result.kind === "runs" && (
@@ -566,6 +606,42 @@ function MakeWith({
 			<p id={`${id}-recipe`} className="text-sm text-gray-600">
 				{recipe.text}
 			</p>
+		</div>
+	);
+}
+
+/** Where a Byproduct goes: into the Stream of its Item, or left as a Leftover. */
+type Destination = "stream" | "leftover";
+
+/** Where one Byproduct of a Process goes, which the player can change. */
+function ByproductChoice({
+	name,
+	destination,
+	onChoose,
+}: {
+	/** The Byproduct's Item, as the player sees it. */
+	name: string;
+	destination: Destination;
+	onChoose: (destination: Destination) => void;
+}) {
+	const { t } = useTranslation();
+	const id = useId();
+
+	return (
+		<div className="flex flex-wrap items-center gap-2 text-sm">
+			<label htmlFor={id}>{t("design.byproductOf", { item: name })}</label>
+			<select
+				id={id}
+				value={destination}
+				// The options' values are the two Destinations.
+				onChange={(event) => onChoose(event.target.value as Destination)}
+				className={`${fieldClass()} max-w-full`}
+			>
+				<option value="leftover">{t("design.leaveAsLeftover")}</option>
+				<option value="stream">
+					{t("design.sendIntoStream", { item: name })}
+				</option>
+			</select>
 		</div>
 	);
 }

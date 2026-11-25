@@ -1,5 +1,6 @@
 import {
 	type Bundle,
+	forgetUnmadeByproducts,
 	type Item,
 	type ItemId,
 	isAmount,
@@ -24,8 +25,15 @@ type Compact = {
 	items: ([ItemId, string] | [ItemId, string, number])[];
 	/** [Machine, Ingredients, Outputs], each Ingredient and Output [Item index, amount] */
 	recipes: [string, [number, number][], [number, number][]][];
-	/** [Targets, Processes], each Target [Item index, amount], each Process [Recipe index, Item index] */
-	flowsheets: [[number, number][], [number, number][]][];
+	/**
+	 * [Targets, Processes], each Target [Item index, amount], each Process
+	 * [Recipe index, Item index] or, when it sends Byproducts into Streams,
+	 * [Recipe index, Item index, the Byproducts' Item indexes]
+	 */
+	flowsheets: [
+		[number, number][],
+		([number, number] | [number, number, number[]])[],
+	][];
 };
 
 /** Writes `bundle` in format version 1, without the version. */
@@ -47,7 +55,11 @@ export async function encodeV1(bundle: Bundle): Promise<string> {
 		]),
 		flowsheets: bundle.flowsheets.map((flowsheet) => [
 			flowsheet.targets.map(({ item, amount }) => [indexOf(item), amount]),
-			flowsheet.processes.map(({ recipe, item }) => [recipe, indexOf(item)]),
+			flowsheet.processes.map(({ recipe, item, sentByproducts }) =>
+				sentByproducts
+					? [recipe, indexOf(item), sentByproducts.map(indexOf)]
+					: [recipe, indexOf(item)],
+			),
 		]),
 	};
 	const json = new TextEncoder().encode(JSON.stringify(compact));
@@ -90,10 +102,12 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 		if (chosenRecipe === undefined) return { id, name };
 		const index = asListedRecipe(recipes, chosenRecipe);
 		const recipe = recipes[index];
-		if (!recipe || !makes(recipe, id)) {
-			fail("An Item's Default Recipe doesn't make it");
-		}
-		return { id, name, chosenRecipe: index };
+		// The app forgets a chosen Recipe that no longer makes its Item, so a URL
+		// can only have one if a later app version edits Recipes another way.
+		// Forgetting it here too keeps such a URL opening (ADR-0004).
+		return recipe && makes(recipe, id)
+			? { id, name, chosenRecipe: index }
+			: { id, name };
 	});
 
 	const flowsheets = asList(compact.flowsheets).map((entry) => {
@@ -104,11 +118,26 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 				return { item: asListedItem(ids, item), amount: asAmount(amount) };
 			}),
 			processes: asList(processes).map((process) => {
-				const [recipe, item] = asList(process);
-				return {
-					recipe: asListedRecipe(recipes, recipe),
-					item: asListedItem(ids, item),
-				};
+				const [recipeIndex, itemIndex, sent] = asList(process);
+				const recipe = asListedRecipe(recipes, recipeIndex);
+				const item = asListedItem(ids, itemIndex);
+				const sentByproducts =
+					sent === undefined
+						? []
+						: asList(sent).map((index) => asListedItem(ids, index));
+				if (sentByproducts.includes(item)) {
+					fail("A Process sends the Item it was added for as a Byproduct");
+				}
+				if (new Set(sentByproducts).size !== sentByproducts.length) {
+					fail("A Process sends a Byproduct twice");
+				}
+				// The app forgets a Byproduct its Recipe no longer makes, so a URL
+				// can only have one if a later app version edits Recipes another
+				// way. Forgetting it here too keeps such a URL opening (ADR-0004).
+				return forgetUnmadeByproducts(
+					{ recipe, item, sentByproducts },
+					recipes[recipe] ?? fail("Expected the index of a listed Recipe"),
+				);
 			}),
 		};
 		// Each Item has one Stream for now, and one Process at most fills it.
