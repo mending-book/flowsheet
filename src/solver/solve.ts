@@ -3,6 +3,7 @@ import {
 	drawnStream,
 	type Flowsheet,
 	type ItemId,
+	type Output,
 	type Stream,
 	sentStreams,
 	streamKey,
@@ -104,10 +105,7 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 	const made = processes.map((process, index) =>
 		processAt(index)
 			.recipe.outputs.filter(({ item }) => item === process.item)
-			.reduce(
-				(sum, { amount }) => sum.plus(Fraction.of(amount)),
-				Fraction.zero,
-			),
+			.reduce((sum, output) => sum.plus(outputPerRun(output)), Fraction.zero),
 	);
 	/** The problem of each Process left out of the results. */
 	const problems = new Map<number, ProcessProblem>();
@@ -241,9 +239,10 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 		runs.set(index, processRuns);
 		const leftover = processRuns.times(perRun).minus(needed);
 		add(leftovers, streamKey(process), { item, stream, amount: leftover });
-		for (const { item, amount } of recipe.outputs) {
+		for (const output of recipe.outputs) {
+			const { item } = output;
 			if (item === process.item) continue;
-			const byproduct = processRuns.times(Fraction.of(amount));
+			const byproduct = processRuns.times(outputPerRun(output));
 			const sent = process.sentByproducts?.[item];
 			if (sent === undefined) {
 				add(leftovers, item, { item, amount: byproduct });
@@ -291,6 +290,13 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 			[...leftovers.values()].filter(({ amount }) => !amount.isZero()),
 		),
 	};
+}
+
+/** How much an Output makes per Run. A Chance Output counts at its expected amount. */
+function outputPerRun({ amount, chance }: Output): Fraction {
+	const always = Fraction.of(amount);
+	if (chance === undefined) return always;
+	return always.times(Fraction.ofDecimal(chance)).dividedBy(Fraction.of(100));
 }
 
 /** A link from the Process at index `from` to the one at `to`, through `stream`. */

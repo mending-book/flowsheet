@@ -10,18 +10,15 @@ import {
 	expandItem,
 	type Flowsheet,
 	firstStream,
-	type Ingredient,
 	type Item,
 	type ItemId,
 	isAmount,
 	isFilled,
 	leaveByproduct,
 	newStream,
-	type Output,
 	type Process,
 	parseAmount,
 	processesRemovedWith,
-	type Recipe,
 	recipesMaking,
 	removeProcess,
 	removeTarget,
@@ -33,19 +30,16 @@ import {
 	streamsOfItem,
 	type Target,
 } from "../bundle";
-import {
-	type Amount,
-	type ProcessProblem,
-	type StreamAmount,
-	solve,
-} from "../solver/solve";
+import { type ProcessProblem, type StreamAmount, solve } from "../solver/solve";
 import {
 	buttonClass,
 	fieldClass,
 	primaryButtonClass,
 	problemClass,
 } from "../styles";
+import { UnitSuffix } from "../UnitSuffix";
 import type { Edit } from "../url/useBundleInUrl";
+import { useItemText } from "../useItemText";
 
 /** The index of the Flowsheet the screen shows: the Bundle's only one, for now (#10 adds more). */
 const openFlowsheet = 0;
@@ -112,41 +106,6 @@ export function DesignScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 	);
 }
 
-/** Names the Bundle's Items as the player sees them. */
-function useNames(items: Item[]) {
-	const { t } = useTranslation();
-	const byId = new Map(items.map((item) => [item.id, item]));
-	const nameOf = (id: ItemId) => {
-		const item = byId.get(id);
-		return item ? displayName(item) : id;
-	};
-	const amountText = (amount: { toString(): string }, id: ItemId) =>
-		t("recipe.amountOf", { amount: amount.toString(), item: nameOf(id) });
-	const recipeText = (recipe: Recipe) => {
-		const list = (entries: (Ingredient | Output)[]) =>
-			entries.map(({ item, amount }) => amountText(amount, item)).join(" + ");
-		return t("design.recipe", {
-			machine: recipe.machine,
-			ingredients: list(recipe.ingredients),
-			outputs: list(recipe.outputs),
-		});
-	};
-	/** A Stream, named by its Item and its number: Iron Ingot 2. */
-	const streamName = ({ item, stream }: Stream) =>
-		t("design.streamName", { item: nameOf(item), number: stream });
-	/** An amount in a Stream, or in no Stream when it is a Byproduct's Leftover. */
-	const streamAmountText = ({
-		item,
-		stream,
-		amount,
-	}: Amount & { stream?: number }) =>
-		t("recipe.amountOf", {
-			amount: amount.toString(),
-			item: stream === undefined ? nameOf(item) : streamName({ item, stream }),
-		});
-	return { nameOf, recipeText, streamName, streamAmountText };
-}
-
 /**
  * Which Stream of an Item a new use of it draws from: one of the Item's
  * Streams, by its number, or a new Stream.
@@ -181,7 +140,7 @@ function StreamSelect({
 	className: string;
 }) {
 	const { t } = useTranslation();
-	const { streamName } = useNames(items);
+	const { streamName } = useItemText(items);
 
 	return (
 		<select
@@ -218,7 +177,7 @@ function Targets({
 	onRemove: (index: number) => void;
 }) {
 	const { t } = useTranslation();
-	const { nameOf } = useNames(items);
+	const { nameOf } = useItemText(items);
 
 	return (
 		<section aria-labelledby="targets-heading" className="space-y-3">
@@ -304,7 +263,7 @@ function TargetRow({
 	removeLabel: string;
 }) {
 	const { t } = useTranslation();
-	const { streamName } = useNames(items);
+	const { streamName, unitOf } = useItemText(items);
 	const id = useId();
 	const [typed, setTyped] = useState<string | null>(null);
 	const problem = typed !== null && !isAmount(parseAmount(typed));
@@ -340,6 +299,7 @@ function TargetRow({
 					aria-describedby={problem ? `${id}-problem` : undefined}
 					className={`${fieldClass(problem)} w-24`}
 				/>
+				<UnitSuffix unit={unitOf(target.item)} />
 				{separate && (
 					<span className="text-sm text-gray-600">
 						{t("design.drawsFrom", {
@@ -381,6 +341,7 @@ function NewTarget({
 }) {
 	const { t } = useTranslation();
 	const id = useId();
+	const { unitOf } = useItemText(items);
 	const [item, setItem] = useState("");
 	const [amount, setAmount] = useState("1");
 	/** The Stream the player picked, or null for the Item's first Stream. */
@@ -434,17 +395,20 @@ function NewTarget({
 					<label htmlFor={`${id}-amount`} className="block text-sm font-medium">
 						{t("design.amount")}
 					</label>
-					<input
-						id={`${id}-amount`}
-						type="number"
-						min={1}
-						step={1}
-						inputMode="numeric"
-						value={amount}
-						onChange={(event) => setAmount(event.target.value)}
-						aria-invalid={amountProblem}
-						className={`${fieldClass(amountProblem)} mt-1 w-24`}
-					/>
+					<span className="mt-1 flex items-center gap-1">
+						<input
+							id={`${id}-amount`}
+							type="number"
+							min={1}
+							step={1}
+							inputMode="numeric"
+							value={amount}
+							onChange={(event) => setAmount(event.target.value)}
+							aria-invalid={amountProblem}
+							className={`${fieldClass(amountProblem)} w-24`}
+						/>
+						<UnitSuffix unit={unitOf(item)} />
+					</span>
 				</div>
 				{hasStream && (
 					<div>
@@ -507,7 +471,7 @@ function Results({
 	onRemove: (index: number) => void;
 }) {
 	const { t } = useTranslation();
-	const { nameOf, recipeText, streamName, streamAmountText } = useNames(
+	const { nameOf, recipeText, streamName, streamAmountText } = useItemText(
 		bundle.items,
 	);
 	const solution = solve(bundle, flowsheet);
@@ -709,7 +673,7 @@ function InputRow({
 	onExpand: (recipe: number, draws: Record<ItemId, number>) => void;
 }) {
 	const { t } = useTranslation();
-	const { nameOf, streamAmountText, streamName } = useNames(bundle.items);
+	const { nameOf, streamAmountText, streamName } = useItemText(bundle.items);
 	const id = useId();
 	/** The Recipe picked, and the Stream picked for each Ingredient whose Item has a Stream. */
 	const [picked, setPicked] = useState<{
@@ -834,7 +798,7 @@ function ByproductChoice({
 	onChoose: (destination: Destination) => void;
 }) {
 	const { t } = useTranslation();
-	const { nameOf, streamName } = useNames(items);
+	const { nameOf, streamName } = useItemText(items);
 	const id = useId();
 	const itemStreams = streamsOfItem(streams, item);
 	const into =

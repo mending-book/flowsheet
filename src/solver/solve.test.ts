@@ -14,6 +14,7 @@ import {
 	removeProcess,
 	replaceRecipe,
 	sendByproduct,
+	setItemUnit,
 	type Target,
 } from "../bundle";
 import { type Solution, solve } from "./solve";
@@ -256,6 +257,164 @@ describe("separate Streams of the same Item", () => {
 				[stick, 1, "2"],
 				[stick, 2, "3"],
 			],
+		});
+	});
+});
+
+describe("a Recipe with Chance Outputs", () => {
+	const gravel = "minecraft:gravel";
+	const flint = "minecraft:flint";
+	const nugget = "minecraft:iron_nugget";
+	const cobblestone = "minecraft:cobblestone";
+	/** Crushing Cobblestone into Gravel, with a 10% chance of Flint. */
+	const crushing: Recipe = {
+		machine: "Crushing",
+		ingredients: [{ item: cobblestone, amount: 1 }],
+		outputs: [
+			{ item: gravel, amount: 1 },
+			{ item: flint, amount: 1, chance: 10 },
+		],
+	};
+
+	it("counts a Chance Output at its expected amount", () => {
+		const washing: Recipe = {
+			machine: "Bulk Washing",
+			ingredients: [{ item: gravel, amount: 1 }],
+			outputs: [
+				{ item: flint, amount: 1, chance: 25 },
+				{ item: nugget, amount: 1, chance: 12.5 },
+			],
+		};
+		const bundle = bundleOf([washing], {
+			targets: [target([nugget, 1], 2)],
+			processes: [fills(0, [nugget, 1], [[gravel, 1]])],
+		});
+
+		expect(show(solveFirst(bundle))).toEqual({
+			// 2 Iron Nuggets at 1/8 per Run, and 1/4 Flint per Run
+			runs: ["16"],
+			inputs: [[gravel, 1, "16"]],
+			leftovers: [[flint, "4"]],
+		});
+	});
+
+	it("counts Chance Outputs without floating-point error", () => {
+		const bundle = bundleOf([crushing], {
+			targets: [target([flint, 1], 3)],
+			processes: [fills(0, [flint, 1], [[cobblestone, 1]])],
+		});
+
+		// In floating point, 3 / 0.1 is 30.000000000000004, which rounds up to 31.
+		expect(show(solveFirst(bundle))).toEqual({
+			runs: ["30"],
+			inputs: [[cobblestone, 1, "30"]],
+			leftovers: [[gravel, "30"]],
+		});
+	});
+
+	it("counts a Chance Output sent into a Stream at its expected amount", () => {
+		const bundle = bundleOf(
+			[crushing],
+			sendByproduct(
+				{
+					targets: [target([gravel, 1], 30), target([flint, 1], 5)],
+					processes: [fills(0, [gravel, 1], [[cobblestone, 1]])],
+				},
+				0,
+				{ item: flint, stream: 1 },
+			),
+		);
+
+		// 30 Runs send 3 Flint, not the 3.0000000000000004 of floating point.
+		expect(show(solveFirst(bundle))).toEqual({
+			runs: ["30"],
+			inputs: [
+				[flint, 1, "2"],
+				[cobblestone, 1, "30"],
+			],
+			leftovers: [],
+		});
+	});
+
+	it("adds up a guaranteed Output and a Chance Output of the same Item", () => {
+		const ore = "minecraft:iron_ore";
+		const crushed = "create:crushed_raw_iron";
+		const experience = "create:experience_nugget";
+		const oreCrushing: Recipe = {
+			machine: "Crushing",
+			ingredients: [{ item: ore, amount: 1 }],
+			outputs: [
+				{ item: crushed, amount: 1 },
+				{ item: crushed, amount: 1, chance: 75 },
+				{ item: experience, amount: 1, chance: 75 },
+			],
+		};
+		const bundle = bundleOf([oreCrushing], {
+			targets: [target([crushed, 1], 10)],
+			processes: [fills(0, [crushed, 1], [[ore, 1]])],
+		});
+
+		expect(show(solveFirst(bundle))).toEqual({
+			// 1.75 Crushed Raw Iron per Run
+			runs: ["6"],
+			inputs: [[ore, 1, "6"]],
+			leftovers: [
+				[crushed, 1, "1/2"],
+				[experience, "9/2"],
+			],
+		});
+	});
+});
+
+describe("a Recipe with fluids", () => {
+	it("balances fluid Ingredients and Outputs in mB", () => {
+		const milk = "minecraft:milk";
+		const sugar = "minecraft:sugar";
+		const cocoa = "minecraft:cocoa_beans";
+		const chocolate = "create:chocolate";
+		const mixing: Recipe = {
+			machine: "Mixing (Heated)",
+			ingredients: [
+				{ item: milk, amount: 250 },
+				{ item: sugar, amount: 1 },
+				{ item: cocoa, amount: 1 },
+			],
+			outputs: [{ item: chocolate, amount: 250 }],
+		};
+		const allInPieces = bundleOf([mixing], {
+			targets: [target([chocolate, 1], 600)],
+			processes: [
+				fills(
+					0,
+					[chocolate, 1],
+					[
+						[milk, 1],
+						[sugar, 1],
+						[cocoa, 1],
+					],
+				),
+			],
+		});
+		const bundle = [milk, chocolate].reduce(
+			(bundle, fluid) => setItemUnit(bundle, fluid, "mB"),
+			allInPieces,
+		);
+
+		expect(bundle.items.map(({ id, unit }) => [id, unit])).toEqual([
+			[milk, "mB"],
+			[sugar, "pieces"],
+			[cocoa, "pieces"],
+			[chocolate, "mB"],
+		]);
+		expect(show(solveFirst(bundle))).toEqual({
+			// 600 mB of Chocolate at 250 mB per Run
+			runs: ["3"],
+			inputs: [
+				[milk, 1, "750"],
+				[sugar, 1, "3"],
+				[cocoa, 1, "3"],
+			],
+			leftovers: [[chocolate, 1, "150"]],
 		});
 	});
 });
