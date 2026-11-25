@@ -55,10 +55,13 @@ const woodworking = [
 ];
 const [makePlanks, makeSticks, makePickaxe, makeSword] = [0, 1, 2, 3];
 
-/** A Bundle of `recipes` whose one Flowsheet is `flowsheet`. */
-function bundleOf(recipes: Recipe[], flowsheet: Flowsheet): Bundle {
+/** A Bundle of `recipes` whose one Flowsheet has `targets` and `processes`. */
+function bundleOf(
+	recipes: Recipe[],
+	{ targets, processes }: Pick<Flowsheet, "targets" | "processes">,
+): Bundle {
 	const bundle = recipes.reduce(addRecipe, emptyBundle);
-	return { ...bundle, flowsheets: [flowsheet] };
+	return { ...bundle, flowsheets: [{ name: "", targets, processes }] };
 }
 
 /**
@@ -234,6 +237,7 @@ describe("a Recipe with Chance Outputs", () => {
 			[crushing],
 			sendByproduct(
 				{
+					name: "",
 					targets: [
 						{ item: gravel, amount: 30 },
 						{ item: flint, amount: 5 },
@@ -360,6 +364,7 @@ describe("a Flowsheet that sends Byproducts into Streams", () => {
 
 	it("runs the Process that fills a Stream only for what its Byproducts don't cover", () => {
 		const bundle = sawdustSent({
+			name: "",
 			targets: [
 				{ item: planks, amount: 12 },
 				{ item: sawdust, amount: 6 },
@@ -380,6 +385,7 @@ describe("a Flowsheet that sends Byproducts into Streams", () => {
 
 	it("gathers what Byproducts don't cover when no Process fills the Stream", () => {
 		const bundle = sawdustSent({
+			name: "",
 			targets: [
 				{ item: planks, amount: 12 },
 				{ item: sawdust, amount: 6 },
@@ -399,6 +405,7 @@ describe("a Flowsheet that sends Byproducts into Streams", () => {
 
 	it("runs the Process that fills a Stream 0 times when Byproducts make more than is drawn, and leaves the rest over", () => {
 		const bundle = sawdustSent({
+			name: "",
 			targets: [
 				{ item: planks, amount: 30 },
 				{ item: sawdust, amount: 3 },
@@ -418,6 +425,7 @@ describe("a Flowsheet that sends Byproducts into Streams", () => {
 
 	it("leaves Byproducts over when no Stream draws them", () => {
 		const bundle = sawdustSent({
+			name: "",
 			targets: [{ item: planks, amount: 12 }],
 			processes: [{ recipe: sawPlanks, item: planks }],
 		});
@@ -437,6 +445,7 @@ describe("a Flowsheet that sends Byproducts into Streams", () => {
 			sawmilling,
 			sendByproduct(
 				{
+					name: "",
 					targets: [{ item: sawdust, amount: 10 }],
 					processes: [
 						{ recipe: crushPlanks, item: sawdust },
@@ -459,6 +468,7 @@ describe("a Flowsheet that sends Byproducts into Streams", () => {
 
 	it("leaves a Byproduct over again when the player takes it back out of the Stream", () => {
 		const sent = sawdustSent({
+			name: "",
 			targets: [
 				{ item: planks, amount: 12 },
 				{ item: sawdust, amount: 6 },
@@ -481,6 +491,7 @@ describe("a Flowsheet that sends Byproducts into Streams", () => {
 
 	it("forgets where a Byproduct went once its Recipe no longer makes it", () => {
 		const sent = sawdustSent({
+			name: "",
 			targets: [
 				{ item: planks, amount: 12 },
 				{ item: sawdust, amount: 6 },
@@ -678,6 +689,7 @@ describe("removing a Process", () => {
 
 	it("names the Processes it removes, for the player to confirm", () => {
 		const flowsheet: Flowsheet = {
+			name: "",
 			targets: [{ item: pickaxe, amount: 1 }],
 			processes: [
 				{ recipe: makePickaxe, item: pickaxe },
@@ -753,6 +765,7 @@ describe("a Flowsheet with a Loop", () => {
 			[farm],
 			sendByproduct(
 				{
+					name: "",
 					targets: [{ item: log, amount: 9 }],
 					processes: [{ recipe: 0, item: log }],
 				},
@@ -785,6 +798,7 @@ describe("a Flowsheet with a Loop", () => {
 			],
 			sendByproduct(
 				{
+					name: "",
 					targets: [{ item: ingot, amount: 1 }],
 					processes: [
 						{ recipe: 2, item: ingot },

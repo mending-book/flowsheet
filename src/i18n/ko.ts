@@ -40,7 +40,8 @@ export const ko: PartialMessages = {
 		edit: "편집",
 		delete: "삭제",
 		confirmDelete: "{{machine}} 레시피를 삭제할까요?",
-		inUse: "설계에서 쓰는 레시피라 삭제할 수 없습니다.",
+		usedBy: "이 레시피를 쓰는 설계: {{flowsheets}}",
+		inUse: "설계에서 쓰는 레시피는 삭제할 수 없습니다.",
 		setAsDefault: "기본 레시피로",
 		chooseDefaultFor: "어느 아이템의 기본 레시피로 할까요?",
 		defaultFor: "{{items, list}}의 기본 레시피입니다.",
@@ -87,6 +88,14 @@ export const ko: PartialMessages = {
 		alreadyListed: "이미 목록에 있는 아이템입니다.",
 		delete: "삭제",
 		deleteOf: "{{id}} 삭제",
+	},
+	flowsheets: {
+		list: "설계 목록",
+		numbered: "설계 {{number}}",
+		add: "새 설계",
+		name: "이름",
+		delete: "이 설계 삭제",
+		confirmDelete: "'{{name}}'을(를) 삭제할까요?",
 	},
 	design: {
 		noItems:
