@@ -10,6 +10,14 @@ export type BundleInUrl =
 
 export type Edit = (change: (bundle: Bundle) => Bundle) => void;
 
+/** Whatever is told what happens to the Bundle in the URL, such as the Recent Bundles. */
+export interface UrlWatcher {
+	/** The Bundle in the fragment `fragment` was opened. */
+	opened(fragment: string, bundle: Bundle): void;
+	/** An edit rewrote the fragment from `previous` to `fragment`, which holds `bundle`. */
+	rewrote(previous: string, fragment: string, bundle: Bundle): void;
+}
+
 /**
  * The least time, in milliseconds, between two rewrites of the URL. Browsers
  * limit how often a page may rewrite its URL (Safari: 100 times in 30 seconds),
@@ -21,27 +29,35 @@ const rewriteInterval = 400;
  * The Bundle in the URL's `#` fragment (ADR-0002). It opens the fragment's
  * Bundle, again whenever the fragment changes, and rewrites the fragment after
  * every edit, replacing the current browser history entry instead of adding
- * one.
+ * one. It tells `watcher` about both.
  */
-export function useBundleInUrl(): [BundleInUrl, Edit] {
+export function useBundleInUrl(watcher: UrlWatcher): [BundleInUrl, Edit] {
 	const [state, setState] = useState<BundleInUrl>({ status: "opening" });
 	const lastRewrite = useRef(Number.NEGATIVE_INFINITY);
+	/** The fragment that holds the open Bundle, as of its last rewrite. */
+	const shownFragment = useRef("");
 
 	useEffect(() => {
 		let active = true;
 		let latest = 0;
 		const open = async () => {
 			const attempt = ++latest;
+			const opening = location.hash.slice(1);
 			setState({ status: "opening" });
 			let opened: BundleInUrl;
 			try {
-				const bundle = await decodeBundle(location.hash.slice(1));
+				const bundle = await decodeBundle(opening);
 				opened = { status: "open", bundle, edited: false };
 			} catch (error) {
 				console.error(error);
 				opened = { status: "undecodable" };
 			}
-			if (active && attempt === latest) setState(opened);
+			if (!active || attempt !== latest) return;
+			setState(opened);
+			if (opened.status === "open") {
+				shownFragment.current = opening;
+				watcher.opened(opening, opened.bundle);
+			}
 		};
 		open();
 		window.addEventListener("hashchange", open);
@@ -49,7 +65,7 @@ export function useBundleInUrl(): [BundleInUrl, Edit] {
 			active = false;
 			window.removeEventListener("hashchange", open);
 		};
-	}, []);
+	}, [watcher]);
 
 	useEffect(() => {
 		if (state.status !== "open" || !state.edited) return;
@@ -60,10 +76,13 @@ export function useBundleInUrl(): [BundleInUrl, Edit] {
 		const timer = setTimeout(
 			async () => {
 				try {
-					const fragment = await encodeBundle(state.bundle);
+					const rewritten = await encodeBundle(state.bundle);
 					if (!current) return;
-					history.replaceState(history.state, "", `#${fragment}`);
+					history.replaceState(history.state, "", `#${rewritten}`);
 					lastRewrite.current = performance.now();
+					const previous = shownFragment.current;
+					shownFragment.current = rewritten;
+					watcher.rewrote(previous, rewritten, state.bundle);
 				} catch (error) {
 					console.error(error);
 				}
@@ -74,7 +93,7 @@ export function useBundleInUrl(): [BundleInUrl, Edit] {
 			current = false;
 			clearTimeout(timer);
 		};
-	}, [state]);
+	}, [state, watcher]);
 
 	const edit = useCallback<Edit>((change) => {
 		setState((state) =>

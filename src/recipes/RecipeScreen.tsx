@@ -4,21 +4,24 @@ import {
 	addItem,
 	addRecipe,
 	type Bundle,
+	choosableOutputs,
 	deleteItem,
 	deleteRecipe,
-	displayName,
-	type Ingredient,
+	flowsheetsUsing,
 	type Item,
 	type ItemId,
 	itemsInUse,
-	type Output,
 	type Recipe,
-	recipesInUse,
 	renameItem,
 	replaceRecipe,
+	setDefaultRecipe,
+	setItemUnit,
 } from "../bundle";
+import { fieldAmount } from "../format";
 import { buttonClass, primaryButtonClass } from "../styles";
 import type { Edit } from "../url/useBundleInUrl";
+import { useFlowsheetNames } from "../useFlowsheetNames";
+import { useItemText } from "../useItemText";
 import { ItemList } from "./ItemList";
 import { RecipeEditor } from "./RecipeEditor";
 
@@ -29,8 +32,14 @@ type Editing = number | "new" | null;
 export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 	const { t } = useTranslation();
 	const [editing, setEditing] = useState<Editing>(null);
-	const items = new Map(bundle.items.map((item) => [item.id, item]));
-	const inUse = recipesInUse(bundle);
+	const { flowsheetName } = useFlowsheetNames();
+	/** The Recipe whose card asks which Item to make it the Default Recipe for. */
+	const [choosingDefault, setChoosingDefault] = useState<number | null>(null);
+
+	const setDefault = (index: number, item: ItemId) => {
+		edit((bundle) => setDefaultRecipe(bundle, item, index));
+		setChoosingDefault(null);
+	};
 
 	const save = (recipe: Recipe) => {
 		const at = editing;
@@ -48,6 +57,8 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 			window.confirm(t("recipes.confirmDelete", { machine: recipe.machine }))
 		) {
 			edit((bundle) => deleteRecipe(bundle, index));
+			// The Recipes after it move up, so a card asking which Item would ask about another Recipe.
+			setChoosingDefault(null);
 		}
 	};
 
@@ -80,11 +91,22 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 							) : (
 								<RecipeCard
 									recipe={recipe}
-									items={items}
+									items={bundle.items}
 									disabled={editing !== null}
-									inUse={inUse.has(index)}
-									onEdit={() => setEditing(index)}
+									usedBy={flowsheetsUsing(bundle, index).map((flowsheetIndex) =>
+										flowsheetName(bundle, flowsheetIndex),
+									)}
+									{...choosableOutputs(bundle, index)}
+									choosingDefault={choosingDefault === index}
+									onEdit={() => {
+										setEditing(index);
+										setChoosingDefault(null);
+									}}
 									onDelete={() => remove(index, recipe)}
+									onChooseDefault={(choosing) =>
+										setChoosingDefault(choosing ? index : null)
+									}
+									onSetDefault={(item) => setDefault(index, item)}
 								/>
 							)}
 						</li>
@@ -109,6 +131,9 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 				used={itemsInUse(bundle)}
 				onAdd={(item) => edit((bundle) => addItem(bundle, item))}
 				onRename={(id, name) => edit((bundle) => renameItem(bundle, id, name))}
+				onSetUnit={(id, unit) =>
+					edit((bundle) => setItemUnit(bundle, id, unit))
+				}
 				onDelete={(id) => edit((bundle) => deleteItem(bundle, id))}
 			/>
 		</div>
@@ -119,43 +144,81 @@ function RecipeCard({
 	recipe,
 	items,
 	disabled,
-	inUse,
+	usedBy,
+	defaultFor,
+	notDefaultFor,
+	choosingDefault,
 	onEdit,
 	onDelete,
+	onChooseDefault,
+	onSetDefault,
 }: {
 	recipe: Recipe;
-	items: Map<ItemId, Item>;
+	items: Item[];
 	disabled: boolean;
-	/** Whether a Flowsheet uses the Recipe, which keeps it from being deleted. */
-	inUse: boolean;
+	/** The names of the Flowsheets that use the Recipe, which keep it from being deleted. */
+	usedBy: string[];
+	/** The Output Items, each made by more than one Recipe, that this Recipe is the Default Recipe for. */
+	defaultFor: ItemId[];
+	/** The Output Items, each made by more than one Recipe, that this Recipe could be the Default Recipe for. */
+	notDefaultFor: ItemId[];
+	/** Whether the card asks which of `notDefaultFor` to make it the Default Recipe for. */
+	choosingDefault: boolean;
 	onEdit: () => void;
 	onDelete: () => void;
+	onChooseDefault: (choosing: boolean) => void;
+	onSetDefault: (item: ItemId) => void;
 }) {
 	const { t } = useTranslation();
 	const inUseId = useId();
+	const inUse = usedBy.length > 0;
+	const { nameOf, amountText, outputText } = useItemText(items);
 
-	const list = (label: string, entries: (Ingredient | Output)[]) => (
+	/** Whether the player picks which Item to make the Recipe the Default Recipe for. */
+	const picksItem = notDefaultFor.length > 1;
+	/** Sets the Recipe as default at once when there is one Item to set it for, and asks which Item otherwise. */
+	const setAsDefault = () => {
+		const [only] = notDefaultFor;
+		if (picksItem) onChooseDefault(!choosingDefault);
+		else if (only !== undefined) onSetDefault(only);
+	};
+
+	const list = (label: string, entries: { item: ItemId; text: string }[]) => (
 		<ul aria-label={label} className="space-y-0.5">
-			{entries.map(({ item: id, amount }, i) => {
-				const item = items.get(id);
-				return (
-					// biome-ignore lint/suspicious/noArrayIndexKey: a Recipe can list the same Item twice, and these rows keep no state.
-					<li key={i} title={id}>
-						{t("recipe.amountOf", {
-							amount,
-							item: item ? displayName(item) : id,
-						})}
-					</li>
-				);
-			})}
+			{entries.map(({ item, text }, i) => (
+				// biome-ignore lint/suspicious/noArrayIndexKey: a Recipe can list the same Item twice, and these rows keep no state.
+				<li key={i} title={item}>
+					{text}
+				</li>
+			))}
 		</ul>
 	);
 
 	return (
 		<article className="rounded-lg border border-gray-300 p-4">
 			<div className="flex flex-wrap items-start justify-between gap-2">
-				<h3 className="font-semibold">{recipe.machine}</h3>
-				<div className="flex gap-2">
+				<div className="flex flex-wrap items-baseline gap-x-2">
+					<h3 className="font-semibold">{recipe.machine}</h3>
+					{recipe.timePerRun && (
+						<span className="text-sm text-gray-600">
+							{t("recipe.secondsPerRun", {
+								time: fieldAmount(recipe.timePerRun).text,
+							})}
+						</span>
+					)}
+				</div>
+				<div className="flex flex-wrap gap-2">
+					{notDefaultFor.length > 0 && (
+						<button
+							type="button"
+							onClick={setAsDefault}
+							disabled={disabled}
+							aria-expanded={picksItem ? choosingDefault : undefined}
+							className={buttonClass}
+						>
+							{t("recipes.setAsDefault")}
+						</button>
+					)}
 					<button
 						type="button"
 						onClick={onEdit}
@@ -176,7 +239,13 @@ function RecipeCard({
 				</div>
 			</div>
 			<div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-start gap-3">
-				{list(t("recipe.ingredients"), recipe.ingredients)}
+				{list(
+					t("recipe.ingredients"),
+					recipe.ingredients.map(({ item, amount }) => ({
+						item,
+						text: amountText(amount, item),
+					})),
+				)}
 				<svg
 					viewBox="0 0 16 16"
 					aria-hidden="true"
@@ -189,12 +258,50 @@ function RecipeCard({
 						strokeWidth="1.5"
 					/>
 				</svg>
-				{list(t("recipe.outputs"), recipe.outputs)}
+				{list(
+					t("recipe.outputs"),
+					recipe.outputs.map((output) => ({
+						item: output.item,
+						text: outputText(output),
+					})),
+				)}
 			</div>
-			{inUse && (
-				<p id={inUseId} className="mt-2 text-sm text-gray-600">
-					{t("recipes.inUse")}
+			{choosingDefault && notDefaultFor.length > 0 && (
+				<fieldset className="mt-2 space-y-1">
+					<legend className="text-sm">{t("recipes.chooseDefaultFor")}</legend>
+					<div className="flex flex-wrap gap-2">
+						{notDefaultFor.map((item) => (
+							<button
+								key={item}
+								type="button"
+								onClick={() => onSetDefault(item)}
+								disabled={disabled}
+								title={item}
+								className={buttonClass}
+							>
+								{nameOf(item)}
+							</button>
+						))}
+						<button
+							type="button"
+							onClick={() => onChooseDefault(false)}
+							className={buttonClass}
+						>
+							{t("recipe.cancel")}
+						</button>
+					</div>
+				</fieldset>
+			)}
+			{defaultFor.length > 0 && (
+				<p className="mt-2 text-sm text-gray-600">
+					{t("recipes.defaultFor", { items: defaultFor.map(nameOf) })}
 				</p>
+			)}
+			{inUse && (
+				<div id={inUseId} className="mt-2 text-sm text-gray-600">
+					<p>{t("recipes.usedBy", { flowsheets: usedBy.join(", ") })}</p>
+					<p>{t("recipes.inUse")}</p>
+				</div>
 			)}
 		</article>
 	);

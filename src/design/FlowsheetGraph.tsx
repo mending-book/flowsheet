@@ -24,8 +24,17 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { type Bundle, type ItemId, recipesMaking } from "../bundle";
-import { graphFrameClass } from "../styles";
+import {
+	type Bundle,
+	type Flowsheet,
+	type ItemId,
+	isFilled,
+	recipesMaking,
+} from "../bundle";
+import { formatAmount } from "../format";
+import type { Fraction } from "../fraction";
+import { graphFrameClass, problemClass } from "../styles";
+import { useItemText } from "../useItemText";
 import { elkInWorker } from "./elk";
 import type { Graph, GraphNode } from "./graph";
 import {
@@ -35,14 +44,31 @@ import {
 	nodeSizes,
 	type Point,
 } from "./layout";
-import { type Expand, MakeWithRecipe } from "./MakeWithRecipe";
-import { useNames } from "./useNames";
+import {
+	ByproductChoices,
+	MakeInput,
+	RemoveProcessButton,
+	type ResultActions,
+	TimePerRunField,
+	useResultText,
+} from "./ResultControls";
 
-/** A node as React Flow draws it, carrying the node of the graph. */
-type FlowNode = Node<GraphNode, "box">;
+/** What a node's box is drawn from. */
+type Drawn = { bundle: Bundle; flowsheet: Flowsheet };
 
-/** A connection as React Flow draws it: along the route the layout gave it. */
-type FlowEdge = Edge<{ route: Point[] }, "routed">;
+/**
+ * A node as React Flow draws it: the node of the graph, and what its box is
+ * drawn from. After a change to the Flowsheet, React Flow can draw a node once
+ * more with the data it had, such as a Process just removed, so a box takes
+ * everything it shows from its own data.
+ */
+type FlowNode = Node<{ node: GraphNode } & Drawn, "box">;
+
+/**
+ * A connection as React Flow draws it: along the route the layout gave it,
+ * dashed when nothing flows along it.
+ */
+type FlowEdge = Edge<{ route: Point[]; leftOut: boolean }, "routed">;
 
 /** The node of the graph of one kind. */
 type NodeOf<Kind extends GraphNode["kind"]> = Extract<
@@ -53,13 +79,13 @@ type NodeOf<Kind extends GraphNode["kind"]> = Extract<
 export interface GraphProps {
 	graph: Graph;
 	bundle: Bundle;
-	onExpand: Expand;
+	/** The Flowsheet the graph is of. */
+	flowsheet: Flowsheet;
+	actions: ResultActions;
 }
 
-/** What a drawn node needs beyond its own data. */
-const GraphContext = createContext<{ bundle: Bundle; expand: Expand } | null>(
-	null,
-);
+/** What the player can do from a node's box. */
+const ActionsContext = createContext<ResultActions | null>(null);
 
 const nodeTypes = { box: NodeBox };
 const edgeTypes = { routed: RoutedEdge };
@@ -84,7 +110,7 @@ export function FlowsheetGraph(props: GraphProps) {
 	);
 }
 
-function GraphView({ graph, bundle, onExpand }: GraphProps) {
+function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	const { t } = useTranslation();
 	const layout = useLayout(graph);
 	const [selected, setSelected] = useState<string | null>(null);
@@ -101,7 +127,7 @@ function GraphView({ graph, bundle, onExpand }: GraphProps) {
 		return {
 			id: node.id,
 			type: "box",
-			data: node,
+			data: { node, bundle, flowsheet },
 			position: point ?? { x: 0, y: 0 },
 			hidden: !point,
 			...nodeSizes[node.kind],
@@ -110,14 +136,14 @@ function GraphView({ graph, bundle, onExpand }: GraphProps) {
 			domAttributes: { "aria-roledescription": t(`graph.${node.kind}`) },
 		};
 	});
-	const edges = graph.edges.map(({ id, from, to }): FlowEdge => {
+	const edges = graph.edges.map(({ id, from, to, leftOut }): FlowEdge => {
 		const route = layout?.edges.get(id) ?? [];
 		return {
 			id,
 			type: "routed",
 			source: from,
 			target: to,
-			data: { route },
+			data: { route, leftOut },
 			hidden: route.length < 2,
 			selectable: false,
 			focusable: false,
@@ -137,13 +163,22 @@ function GraphView({ graph, bundle, onExpand }: GraphProps) {
 		);
 	};
 
-	const expand: Expand = (item, recipe) => {
-		setSelected(null);
-		onExpand(item, recipe);
+	// A node expanded or removed gives way to others, which may take its ID.
+	const nodeActions: ResultActions = {
+		...actions,
+		expand: (item, recipe) => {
+			setSelected(null);
+			actions.expand(item, recipe);
+		},
+		remove: (index) => {
+			const removed = actions.remove(index);
+			if (removed) setSelected(null);
+			return removed;
+		},
 	};
 
 	return (
-		<GraphContext value={{ bundle, expand }}>
+		<ActionsContext value={nodeActions}>
 			<div
 				className={`${graphFrameClass} [--xy-edge-stroke-width:1.5] [--xy-edge-stroke:var(--color-gray-500)]`}
 			>
@@ -176,7 +211,7 @@ function GraphView({ graph, bundle, onExpand }: GraphProps) {
 					<Controls showInteractive={false} fitViewOptions={fitViewOptions} />
 				</ReactFlow>
 			</div>
-		</GraphContext>
+		</ActionsContext>
 	);
 }
 
@@ -189,7 +224,7 @@ function GraphView({ graph, bundle, onExpand }: GraphProps) {
 function useLayout(graph: Graph): Layout | null {
 	const shape = JSON.stringify({
 		nodes: graph.nodes.map(({ id, kind }) => ({ id, kind })),
-		edges: graph.edges,
+		edges: graph.edges.map(({ id, from, to }) => ({ id, from, to })),
 	} satisfies GraphShape);
 	const [layout, setLayout] = useState<Layout | null>(null);
 
@@ -217,7 +252,8 @@ function useLayout(graph: Graph): Layout | null {
 
 /**
  * A connection, drawn along the route the layout gave it. ELK routes it
- * around the nodes in between, also when it points back left.
+ * around the nodes in between, also when it points back left. It is dashed
+ * when nothing flows along it.
  */
 function RoutedEdge({ id, data, markerEnd }: EdgeProps<FlowEdge>) {
 	return (
@@ -225,6 +261,7 @@ function RoutedEdge({ id, data, markerEnd }: EdgeProps<FlowEdge>) {
 			id={id}
 			path={routePath(data?.route ?? [])}
 			{...(markerEnd && { markerEnd })}
+			{...(data?.leftOut && { style: { strokeDasharray: "5 4" } })}
 		/>
 	);
 }
@@ -260,8 +297,14 @@ function routePath(route: Point[]): string {
 	return path;
 }
 
+/** What the box of a node of `Kind` is given. */
+type BoxProps<Kind extends GraphNode["kind"]> = {
+	node: NodeOf<Kind>;
+	selected: boolean;
+} & Drawn;
+
 /** A node of the graph: its box, and what selecting it offers above it. */
-function NodeBox({ data: node, selected }: NodeProps<FlowNode>) {
+function NodeBox({ data: { node, ...drawn }, selected }: NodeProps<FlowNode>) {
 	return (
 		<>
 			<Handle
@@ -273,13 +316,13 @@ function NodeBox({ data: node, selected }: NodeProps<FlowNode>) {
 			{(() => {
 				switch (node.kind) {
 					case "input":
-						return <InputBox node={node} selected={selected} />;
+						return <InputBox node={node} selected={selected} {...drawn} />;
 					case "stream":
-						return <StreamBox node={node} selected={selected} />;
+						return <StreamBox node={node} selected={selected} {...drawn} />;
 					case "process":
-						return <ProcessBox node={node} selected={selected} />;
+						return <ProcessBox node={node} selected={selected} {...drawn} />;
 					case "target":
-						return <TargetBox node={node} selected={selected} />;
+						return <TargetBox node={node} selected={selected} {...drawn} />;
 				}
 			})()}
 			<Handle
@@ -292,47 +335,60 @@ function NodeBox({ data: node, selected }: NodeProps<FlowNode>) {
 	);
 }
 
-/** An Input, offering to make it with a Recipe. */
-function InputBox({
-	node,
-	selected,
-}: {
-	node: NodeOf<"input">;
-	selected: boolean;
-}) {
+/**
+ * An Input, offering to make it with a Recipe, as the list of Inputs does.
+ * While a Process left out of the results still fills its Stream, it offers
+ * nothing: the player fixes or removes that Process first.
+ */
+function InputBox({ node, selected, bundle, flowsheet }: BoxProps<"input">) {
 	const { t } = useTranslation();
-	const { bundle, expand } = useGraphContext();
+	const actions = useActions();
 	return (
 		<>
 			<Frame
 				className="rounded-md border-2 border-dashed border-amber-500 bg-amber-50"
 				selected={selected}
 			>
-				<KindAndAmount node={node} />
+				<KindAndAmount node={node} bundle={bundle} flowsheet={flowsheet} />
 			</Frame>
-			<Offer>
-				{recipesMaking(bundle, node.item).length > 0 ? (
-					<MakeWithRecipe bundle={bundle} item={node.item} onExpand={expand} />
-				) : (
-					<p>{t("graph.noRecipe")}</p>
-				)}
-			</Offer>
+			{!isFilled(flowsheet, node.item) && (
+				<Offer>
+					{recipesMaking(bundle, node.item).length > 0 ? (
+						<MakeInput
+							bundle={bundle}
+							flowsheet={flowsheet}
+							item={node.item}
+							onExpand={actions.expand}
+						/>
+					) : (
+						<p>{t("graph.noRecipe")}</p>
+					)}
+				</Offer>
+			)}
 		</>
 	);
 }
 
 /** A Stream: everything put into it, and how much of that is left over. */
-function StreamBox({
-	node,
-	selected,
-}: {
-	node: NodeOf<"stream">;
-	selected: boolean;
-}) {
+function StreamBox({ node, selected, bundle, flowsheet }: BoxProps<"stream">) {
 	const { t } = useTranslation();
-	const { bundle } = useGraphContext();
-	const { nameOf } = useNames(bundle.items);
+	const { nameOf, unitOf } = useItemText(bundle.items);
+	const { per } = useResultText(bundle, flowsheet);
 	const name = nameOf(node.item);
+	/** An amount of the Stream's Item, in its unit, such as `8` or `250 mB`. */
+	const quantity = (amount: Fraction) =>
+		unitOf(node.item) === "mB"
+			? `${formatAmount(amount)} ${t("units.mB")}`
+			: formatAmount(amount);
+	const putIn = per
+		? t("design.amountPer", { amount: quantity(node.putIn), per })
+		: quantity(node.putIn);
+	const amounts = node.leftover.isZero()
+		? putIn
+		: t("graph.leftover", {
+				amount: putIn,
+				leftover: quantity(node.leftover),
+			});
 	return (
 		<Frame
 			className="rounded-full border border-sky-500 bg-sky-50 px-5"
@@ -344,83 +400,121 @@ function StreamBox({
 			>
 				{name}
 			</span>
-			<span className="text-xs text-gray-700">
-				{node.leftover.isZero()
-					? node.putIn.toString()
-					: t("graph.leftover", {
-							amount: node.putIn.toString(),
-							leftover: node.leftover.toString(),
-						})}
+			<span className="truncate text-xs text-gray-700" title={amounts}>
+				{amounts}
 			</span>
 		</Frame>
 	);
 }
 
-/** A Process, named by the Item it was added for, showing its whole Recipe. */
+/**
+ * A Process, named by the Item it was added for, with its Runs, or marked as
+ * left out of the results. Selecting it offers what its row in the list of
+ * Processes does.
+ */
 function ProcessBox({
 	node,
 	selected,
-}: {
-	node: NodeOf<"process">;
-	selected: boolean;
-}) {
+	bundle,
+	flowsheet,
+}: BoxProps<"process">) {
 	const { t } = useTranslation();
-	const { bundle } = useGraphContext();
-	const { nameOf, recipeText } = useNames(bundle.items);
-	const name = nameOf(node.item);
-	const { machine } = node.recipe;
+	const actions = useActions();
+	const { nameOf, recipeText } = useItemText(bundle.items);
+	const { per, runsText, machinesText, problemText } = useResultText(
+		bundle,
+		flowsheet,
+	);
+	const { index, item, recipe, result } = node;
+	const process = flowsheet.processes[index];
+	if (!process) throw new Error(`No Process ${index}`);
+	const name = nameOf(item);
+	const problem = result.kind === "runs" ? null : result;
+	const amounts =
+		result.kind === "runs"
+			? [
+					runsText(result.runs),
+					...(result.machines ? [machinesText(result.machines)] : []),
+				].join(" · ")
+			: null;
 	return (
 		<>
 			<Frame
-				className="rounded-lg border border-gray-500 bg-white shadow-sm"
+				className={`rounded-lg shadow-sm ${problem ? "border-2 border-red-500 bg-red-50" : "border border-gray-500 bg-white"}`}
 				selected={selected}
 			>
-				<span
-					className="truncate font-semibold"
-					title={withId(name, node.item)}
-				>
+				<span className="truncate font-semibold" title={withId(name, item)}>
 					{name}
 				</span>
-				<span className="flex gap-1 text-xs text-gray-700">
-					<span className="min-w-0 truncate" title={machine}>
-						{machine}
-					</span>
-					<span className="shrink-0 font-semibold text-gray-900 before:mr-1 before:content-['·']">
-						{t("design.runs", { runs: node.runs.toString() })}
-					</span>
+				<span className="truncate text-xs text-gray-700" title={recipe.machine}>
+					{recipe.machine}
 				</span>
+				{amounts ? (
+					<span
+						className="truncate text-xs font-semibold text-gray-900"
+						title={amounts}
+					>
+						{amounts}
+					</span>
+				) : (
+					<span className="truncate text-xs font-semibold text-red-700">
+						{t("graph.leftOut")}
+					</span>
+				)}
 			</Frame>
 			<Offer>
-				<p>{recipeText(node.recipe)}</p>
+				<div className="space-y-2">
+					<p>{recipeText(recipe)}</p>
+					{problem && (
+						<p className={problemClass}>{problemText(problem, item)}</p>
+					)}
+					<ByproductChoices
+						bundle={bundle}
+						process={process}
+						index={index}
+						onChoose={actions.chooseByproduct}
+					/>
+					{per && (
+						<TimePerRunField
+							process={process}
+							recipe={recipe}
+							item={name}
+							onChange={(time) => actions.changeTimePerRun(index, time)}
+						/>
+					)}
+					<div className="flex justify-end">
+						<RemoveProcessButton
+							name={name}
+							onRemove={() => actions.remove(index)}
+						/>
+					</div>
+				</div>
 			</Offer>
 		</>
 	);
 }
 
 /** A Target. Its Item and amount are changed above the graph. */
-function TargetBox({
-	node,
-	selected,
-}: {
-	node: NodeOf<"target">;
-	selected: boolean;
-}) {
+function TargetBox({ node, selected, bundle, flowsheet }: BoxProps<"target">) {
 	return (
 		<Frame
 			className="rounded-md border-2 border-emerald-600 bg-emerald-50"
 			selected={selected}
 		>
-			<KindAndAmount node={node} />
+			<KindAndAmount node={node} bundle={bundle} flowsheet={flowsheet} />
 		</Frame>
 	);
 }
 
 /** What an Input or a Target box says: which it is, and its amount of its Item. */
-function KindAndAmount({ node }: { node: NodeOf<"input" | "target"> }) {
+function KindAndAmount({
+	node,
+	bundle,
+	flowsheet,
+}: { node: NodeOf<"input" | "target"> } & Drawn) {
 	const { t } = useTranslation();
-	const { bundle } = useGraphContext();
-	const { amountText } = useNames(bundle.items);
-	const text = amountText(node.amount, node.item);
+	const { resultText } = useResultText(bundle, flowsheet);
+	const text = resultText(node.amount, node.item);
 	return (
 		<>
 			<span className="text-xs text-gray-700">{t(`graph.${node.kind}`)}</span>
@@ -466,10 +560,10 @@ function Offer({ children }: { children: ReactNode }) {
 	);
 }
 
-function useGraphContext() {
-	const context = useContext(GraphContext);
-	if (!context) throw new Error("A node is drawn outside FlowsheetGraph");
-	return context;
+function useActions() {
+	const actions = useContext(ActionsContext);
+	if (!actions) throw new Error("A node is drawn outside FlowsheetGraph");
+	return actions;
 }
 
 /**

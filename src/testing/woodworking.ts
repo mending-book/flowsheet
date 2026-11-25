@@ -2,10 +2,13 @@ import {
 	addRecipe,
 	type Bundle,
 	emptyBundle,
+	emptyFlowsheet,
 	type Flowsheet,
 	type ItemId,
 	type Recipe,
+	type Target,
 } from "../bundle";
+import { Fraction } from "../fraction";
 
 export const log = "minecraft:oak_log";
 export const planks = "minecraft:oak_planks";
@@ -45,15 +48,29 @@ export const woodworking = [
 ];
 export const [makePlanks, makeSticks, makePickaxe, makeSword] = [0, 1, 2, 3];
 
-/** A Bundle of `recipes` whose one Flowsheet is `flowsheet`. */
-export function bundleOf(recipes: Recipe[], flowsheet: Flowsheet): Bundle {
+/**
+ * A Bundle of `recipes` whose one Flowsheet is `flowsheet`, in total mode
+ * unless it says otherwise.
+ */
+export function bundleOf(
+	recipes: Recipe[],
+	flowsheet: Partial<Flowsheet>,
+): Bundle {
 	const bundle = recipes.reduce(addRecipe, emptyBundle);
-	return { ...bundle, flowsheets: [flowsheet] };
+	return { ...bundle, flowsheets: [{ ...emptyFlowsheet, ...flowsheet }] };
+}
+
+/** A Target of `amount` × `item`. */
+export function target(item: ItemId, amount: number | Fraction): Target {
+	return {
+		item,
+		amount: typeof amount === "number" ? Fraction.of(amount) : amount,
+	};
 }
 
 /** One wooden pickaxe, made from Logs through Planks and Sticks. */
-export const pickaxeFlowsheet: Flowsheet = {
-	targets: [{ item: pickaxe, amount: 1 }],
+export const pickaxeFlowsheet: Partial<Flowsheet> = {
+	targets: [target(pickaxe, 1)],
 	processes: [
 		{ recipe: makePickaxe, item: pickaxe },
 		{ recipe: makeSticks, item: stick },

@@ -1,38 +1,23 @@
 import ELK from "elkjs/lib/elk.bundled.js";
 import { describe, expect, it } from "vitest";
-import { Fraction } from "../solver/fraction";
-import type { Graph, GraphNode } from "./graph";
-import { type Layout, layOutGraph, nodeSizes, type Point } from "./layout";
+import type { GraphNode } from "./graph";
+import {
+	type GraphShape,
+	type Layout,
+	layOutGraph,
+	nodeSizes,
+	type Point,
+} from "./layout";
 
-/**
- * A node of `kind`, named `id`. Its Item and amounts don't change the
- * layout, so they're placeholders.
- */
-function node(kind: GraphNode["kind"], id: string): GraphNode {
-	const zero = Fraction.zero;
-	switch (kind) {
-		case "input":
-		case "target":
-			return { kind, id, item: id, amount: zero };
-		case "stream":
-			return { kind, id, item: id, putIn: zero, leftover: zero };
-		case "process":
-			return {
-				kind,
-				id,
-				item: id,
-				recipe: { machine: "", ingredients: [], outputs: [] },
-				runs: zero,
-			};
-	}
-}
+type Graph = GraphShape;
+type Node = Graph["nodes"][number];
 
 function graph(
 	nodes: [GraphNode["kind"], string][],
 	edges: [string, string][],
 ): Graph {
 	return {
-		nodes: nodes.map(([kind, id]) => node(kind, id)),
+		nodes: nodes.map(([kind, id]) => ({ kind, id })),
 		edges: edges.map(([from, to]) => ({ id: `${from}->${to}`, from, to })),
 	};
 }
@@ -94,6 +79,30 @@ const loop = graph(
 	],
 );
 
+/**
+ * Iron Ingots made from Blocks of Iron, made from Iron Ingots. The Loop is
+ * left out of the results, so an Input covers the Target, and the Block
+ * Stream is reached only through the Loop.
+ */
+const leftOutLoop = graph(
+	[
+		["input", "input ingot"],
+		["stream", "ingot"],
+		["process", "make ingot"],
+		["process", "make block"],
+		["stream", "block"],
+		["target", "target ingot"],
+	],
+	[
+		["input ingot", "ingot"],
+		["block", "make ingot"],
+		["make ingot", "ingot"],
+		["ingot", "make block"],
+		["make block", "block"],
+		["ingot", "target ingot"],
+	],
+);
+
 async function layOut(graph: Graph) {
 	const layout = await layOutGraph(graph, new ELK());
 	const at = (id: string): Point => {
@@ -105,7 +114,7 @@ async function layOut(graph: Graph) {
 }
 
 /** The box `node` takes up where it is laid out. */
-function boxOf(node: GraphNode, at: (id: string) => Point) {
+function boxOf(node: Node, at: (id: string) => Point) {
 	return { ...at(node.id), ...nodeSizes[node.kind] };
 }
 
@@ -186,24 +195,30 @@ function overlaps(graph: Graph, at: (id: string) => Point): string[] {
 }
 
 describe("laying out the graph of a Flowsheet", () => {
-	it("puts every Input at the left and every Target at the right", async () => {
-		const { at } = await layOut(chain);
+	it.each([
+		["a chain of Processes", chain],
+		["a Loop left out of the results", leftOutLoop],
+	])(
+		"puts every Input at the left and every Target at the right, in %s",
+		async (_, graph) => {
+			const { at } = await layOut(graph);
 
-		const xOf = (kind: GraphNode["kind"]) =>
-			chain.nodes
-				.filter((node) => node.kind === kind)
-				.map(({ id }) => at(id).x);
-		const others = (kind: GraphNode["kind"]) =>
-			chain.nodes
-				.filter((node) => node.kind !== kind)
-				.map(({ id }) => at(id).x);
-		expect(Math.max(...xOf("input"))).toBeLessThan(
-			Math.min(...others("input")),
-		);
-		expect(Math.min(...xOf("target"))).toBeGreaterThan(
-			Math.max(...others("target")),
-		);
-	});
+			const xOf = (kind: GraphNode["kind"]) =>
+				graph.nodes
+					.filter((node) => node.kind === kind)
+					.map(({ id }) => at(id).x);
+			const others = (kind: GraphNode["kind"]) =>
+				graph.nodes
+					.filter((node) => node.kind !== kind)
+					.map(({ id }) => at(id).x);
+			expect(Math.max(...xOf("input"))).toBeLessThan(
+				Math.min(...others("input")),
+			);
+			expect(Math.min(...xOf("target"))).toBeGreaterThan(
+				Math.max(...others("target")),
+			);
+		},
+	);
 
 	it("flows from left to right along every connection", async () => {
 		const { at } = await layOut(chain);

@@ -29,24 +29,28 @@ export interface Layout {
  */
 export interface GraphShape {
 	nodes: Pick<GraphNode, "id" | "kind">[];
-	edges: GraphEdge[];
+	edges: Pick<GraphEdge, "id" | "from" | "to">[];
 }
 
 /** How big each kind of node is drawn. The layout leaves room for exactly this. */
 export const nodeSizes: Record<GraphNode["kind"], Size> = {
 	input: { width: 176, height: 52 },
 	stream: { width: 176, height: 52 },
-	process: { width: 200, height: 72 },
+	process: { width: 240, height: 72 },
 	target: { width: 176, height: 52 },
 };
 
 /**
- * The layer each kind of node is kept in. Left alone, ELK puts an Input or a
- * Target next to the node it is connected to, which can be in the middle.
+ * The layer each kind of node is kept in, with no other kind in it. Left
+ * alone, ELK puts an Input or a Target next to the node it is connected to,
+ * which can be in the middle; and where it turns a Loop's connection around,
+ * a node in the Loop can share the first or last layer.
  */
-const layers: Partial<Record<GraphNode["kind"], "FIRST" | "LAST">> = {
-	input: "FIRST",
-	target: "LAST",
+const layers: Partial<
+	Record<GraphNode["kind"], "FIRST_SEPARATE" | "LAST_SEPARATE">
+> = {
+	input: "FIRST_SEPARATE",
+	target: "LAST_SEPARATE",
 };
 
 /**
