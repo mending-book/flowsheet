@@ -4,6 +4,7 @@ import { DesignScreen } from "./design/DesignScreen";
 import { RecentScreen } from "./recent/RecentScreen";
 import type { RecentStore } from "./recent/recentBundles";
 import { RecipeScreen } from "./recipes/RecipeScreen";
+import { tabClass } from "./styles";
 import { useBundleInUrl } from "./url/useBundleInUrl";
 
 const screens = ["recipes", "design", "recent"] as const;
@@ -28,6 +29,16 @@ export function App({
 	const { t } = useTranslation();
 	const [state, edit] = useBundleInUrl(recent);
 	const [screen, setScreen] = useState<Screen>(firstScreen);
+	/**
+	 * The index of the Flowsheet the Design screen shows. Like the screen, it is
+	 * app state, not part of the URL format.
+	 */
+	const [openFlowsheet, setOpenFlowsheet] = useState(0);
+
+	// A Bundle opened from the URL shows its first Flowsheet.
+	useEffect(() => {
+		if (state.status === "opening") setOpenFlowsheet(0);
+	}, [state.status]);
 
 	/** Shows `to`, and remembers it in the current browser history entry. */
 	const show = (to: Screen) => {
@@ -59,11 +70,7 @@ export function App({
 			type="button"
 			onClick={() => show(to)}
 			aria-current={screen === to ? "page" : undefined}
-			className={`-mb-px border-b-2 px-3 py-2 font-medium ${
-				screen === to
-					? "border-blue-600 text-blue-700"
-					: "border-transparent text-gray-600 hover:text-gray-900"
-			}`}
+			className={tabClass(screen === to)}
 		>
 			{label}
 		</button>
@@ -104,7 +111,12 @@ export function App({
 						<RecipeScreen bundle={state.bundle} edit={edit} />
 					)}
 					{screen === "design" && (
-						<DesignScreen bundle={state.bundle} edit={edit} />
+						<DesignScreen
+							bundle={state.bundle}
+							edit={edit}
+							openFlowsheet={openFlowsheet}
+							onOpenFlowsheet={setOpenFlowsheet}
+						/>
 					)}
 					{screen === "recent" && (
 						<RecentScreen recent={recent} onOpen={openRecent} />

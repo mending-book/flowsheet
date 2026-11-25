@@ -11,7 +11,7 @@ Anything a Recipe consumes or produces, identified by its Minecraft ID (such as 
 _Avoid_: Material, Component, Resource
 
 **Recipe**:
-A rule that turns Ingredients into Outputs using a Machine. A Recipe can have more than one Output.
+A rule that turns Ingredients into Outputs using a Machine. A Recipe can have more than one Output. A Recipe that a Flowsheet uses can't be deleted.
 _Avoid_: Craft, Crafting recipe (in Minecraft these mean the crafting-table kind only)
 
 **Ingredient**:
@@ -53,7 +53,7 @@ _Avoid_: Template, Datapack (a different Minecraft concept)
 ### Planning
 
 **Flowsheet**:
-A production plan: the Processes that make its Targets, and the Streams that carry Items between them.
+A production plan: the Processes that make its Targets, and the Streams that carry Items between them. The player can name it; one without a name is called by its place in the Bundle, such as "Flowsheet 2".
 _Avoid_: Plan, Blueprint, Schematic (Create's word for a saved build), Tree (a tree is just a Flowsheet in which every Stream feeds only one place)
 
 **Target**:

@@ -90,11 +90,12 @@ describe("URL fragment", () => {
 		expect(await roundTrip(unused)).toEqual(unused);
 	});
 
-	it("keeps a Flowsheet's Targets and Processes", async () => {
+	it("keeps every Flowsheet, each with its own name, Targets, and Processes", async () => {
 		const planned: Bundle = {
 			...brass,
 			flowsheets: [
 				{
+					name: "황동 공장",
 					targets: [
 						{ item: "create:brass_ingot", amount: 64, stream: 1 },
 						{ item: "create:zinc_ingot", amount: 3, stream: 1 },
@@ -108,6 +109,12 @@ describe("URL fragment", () => {
 						},
 					],
 				},
+				{ name: "", targets: [], processes: [] },
+				{
+					name: "Zinc stock",
+					targets: [{ item: "create:zinc_ingot", amount: 16, stream: 1 }],
+					processes: [],
+				},
 			],
 		};
 		expect(await roundTrip(planned)).toEqual(planned);
@@ -118,6 +125,7 @@ describe("URL fragment", () => {
 			...brass,
 			flowsheets: [
 				{
+					name: "",
 					targets: [
 						{ item: "create:brass_ingot", amount: 64, stream: 1 },
 						{ item: "create:brass_ingot", amount: 32, stream: 2 },
@@ -208,6 +216,7 @@ describe("URL fragment", () => {
 			],
 			flowsheets: [
 				{
+					name: "",
 					targets: [{ item: "minecraft:iron_nugget", amount: 9, stream: 1 }],
 					processes: [
 						{
@@ -256,6 +265,7 @@ describe("URL fragment", () => {
 			],
 			flowsheets: [
 				{
+					name: "",
 					targets: [
 						{ item: oxygen, amount: 10, stream: 1 },
 						{ item: hydrogen, amount: 10, stream: 1 },
@@ -301,6 +311,7 @@ describe("URL fragment", () => {
 			],
 			flowsheets: [
 				{
+					name: "",
 					targets: [{ item: "minecraft:diamond", amount: 1, stream: 1 }],
 					processes: [
 						{
@@ -331,6 +342,7 @@ describe("URL fragment", () => {
 				items: planned.items.filter(({ id }) => id !== "create:andesite_alloy"),
 				flowsheets: [
 					{
+						name: "",
 						targets: [{ item: "minecraft:diamond", amount: 1, stream: 1 }],
 						processes: [
 							{
@@ -411,9 +423,13 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		});
 	});
 
-	const flowsheet = (targets: unknown, processes: unknown) => ({
+	const flowsheet = (
+		targets: unknown,
+		processes: unknown,
+		name: unknown = "Planks",
+	) => ({
 		...recipe([[0, 1]], [[1, 4]]),
-		flowsheets: [[targets, processes]],
+		flowsheets: [[name, targets, processes]],
 	});
 
 	it("opens a well-formed version-1 Flowsheet", async () => {
@@ -428,6 +444,7 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		);
 		expect((await decodeBundle(fragment)).flowsheets).toEqual([
 			{
+				name: "Planks",
 				targets: [
 					{ item: "minecraft:planks", amount: 8, stream: 1 },
 					{ item: "minecraft:planks", amount: 4, stream: 2 },
@@ -499,10 +516,11 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 	};
 	const sawingProcess = (process: unknown) => ({
 		...sawing,
-		flowsheets: [[[[1, 12, 1]], [process]]],
+		flowsheets: [["Sawmill", [[1, 12, 1]], [process]]],
 	});
 	/** The sawing Process for Planks 1, its Log drawn from Oak Log 1, with `sent`. */
 	const sawingPlanks = (sent: Record<string, number>) => ({
+		name: "Sawmill",
 		targets: [{ item: "minecraft:planks", amount: 12, stream: 1 }],
 		processes: [
 			{
@@ -554,6 +572,7 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		const fragment = await version1(flowsheet([[0, 8, 1]], [[0, 0, 1, []]]));
 		expect((await decodeBundle(fragment)).flowsheets).toEqual([
 			{
+				name: "Planks",
 				targets: [{ item: "minecraft:log", amount: 8, stream: 1 }],
 				processes: [{ recipe: 0, item: "minecraft:log", stream: 1, draws: {} }],
 			},
@@ -602,6 +621,11 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		["a Default Recipe not listed", chosen(1, 1)],
 		["a Default Recipe that isn't an index", chosen(1, "0")],
 		["a Bundle without Flowsheets", { items, recipes: [] }],
+		["a Flowsheet name that isn't text", flowsheet([], [], 7)],
+		[
+			"a Flowsheet without a name",
+			{ ...recipe([[0, 1]], [[1, 4]]), flowsheets: [[[[1, 8, 1]], []]] },
+		],
 		["a Target of an Item not listed", flowsheet([[2, 8, 1]], [])],
 		["a Target amount of 0", flowsheet([[1, 0, 1]], [])],
 		["a Target without a Stream", flowsheet([[1, 8]], [])],

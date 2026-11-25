@@ -46,14 +46,15 @@ type Compact = {
 		([number, number] | [number, number, number])[],
 	][];
 	/**
-	 * [Targets, Processes], each Target [Item index, amount, Stream number],
-	 * each Process [Recipe index, Item index, Stream number, draws] or, when it
-	 * sends Byproducts into Streams, [Recipe index, Item index, Stream number,
-	 * draws, sent]. Its draws are [Item index, Stream number], the Stream
-	 * chosen for each Ingredient's Item, and sent is [Item index, Stream
+	 * [name, Targets, Processes], each Target [Item index, amount, Stream
+	 * number], each Process [Recipe index, Item index, Stream number, draws] or,
+	 * when it sends Byproducts into Streams, [Recipe index, Item index, Stream
+	 * number, draws, sent]. Its draws are [Item index, Stream number], the
+	 * Stream chosen for each Ingredient's Item, and sent is [Item index, Stream
 	 * number], the Stream each Byproduct it sends goes into.
 	 */
 	flowsheets: [
+		string,
 		[number, number, number][],
 		(
 			| [number, number, number, ItemStreams]
@@ -88,6 +89,7 @@ export async function encodeV1(bundle: Bundle): Promise<string> {
 			),
 		]),
 		flowsheets: bundle.flowsheets.map((flowsheet) => [
+			flowsheet.name,
 			flowsheet.targets.map(({ item, amount, stream }) => [
 				indexOf(item),
 				amount,
@@ -179,8 +181,9 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 	});
 
 	const flowsheets = asList(compact.flowsheets).map((entry) => {
-		const [targets, processes] = asList(entry);
+		const [name, targets, processes] = asList(entry);
 		const flowsheet = {
+			name: asText(name),
 			targets: asList(targets).map((target) => {
 				const [item, amount, stream] = asList(target);
 				return {

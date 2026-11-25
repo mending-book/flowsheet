@@ -21,6 +21,7 @@ const brass: Bundle = {
 	],
 	flowsheets: [
 		{
+			name: "",
 			targets: [{ item: "create:brass_ingot", amount: 64, stream: 1 }],
 			processes: [],
 		},
@@ -40,6 +41,7 @@ describe("an entry's description in the Recent Bundles", () => {
 			recipes: [],
 			flowsheets: [
 				{
+					name: "",
 					targets: [{ item: "minecraft:milk", amount: 1000, stream: 1 }],
 					processes: [],
 				},
@@ -54,6 +56,7 @@ describe("an entry's description in the Recent Bundles", () => {
 			...brass,
 			flowsheets: [
 				{
+					name: "",
 					targets: [
 						{ item: "create:brass_ingot", amount: 64, stream: 1 },
 						{ item: "create:zinc_ingot", amount: 16, stream: 1 },
@@ -92,6 +95,7 @@ describe("an entry's description in the Recent Bundles", () => {
 			],
 			flowsheets: [
 				{
+					name: "",
 					targets: [
 						{ item: "create:brass_ingot", amount: 64, stream: 1 },
 						{ item: "create:zinc_ingot", amount: 16, stream: 1 },
