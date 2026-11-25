@@ -55,6 +55,12 @@ export interface Process {
 	recipe: number;
 	item: ItemId;
 	/**
+	 * The Byproducts the Process sends into the Stream of their Item, in the
+	 * order the player sent them. Every other Byproduct is a Leftover. Absent
+	 * when every Byproduct is a Leftover.
+	 */
+	sentByproducts?: ItemId[];
+	/**
 	 * How many seconds one Run takes in this Process, in place of its Recipe's
 	 * time per Run, for example for the RPM chosen for this Process.
 	 */
@@ -165,16 +171,31 @@ export function addRecipe(bundle: Bundle, recipe: Recipe): Bundle {
 	return withRecipes(bundle, [...bundle.recipes, recipe]);
 }
 
-/** Puts `recipe` in place of the Recipe at `index`. */
+/**
+ * Puts `recipe` in place of the Recipe at `index`. A Process that uses it
+ * forgets where each Byproduct went that the Recipe no longer makes, so the
+ * Byproduct is a Leftover if the Recipe makes it again.
+ */
 export function replaceRecipe(
 	bundle: Bundle,
 	index: number,
 	recipe: Recipe,
 ): Bundle {
-	return withRecipes(
+	const replaced = withRecipes(
 		bundle,
 		bundle.recipes.map((old, i) => (i === index ? recipe : old)),
 	);
+	return {
+		...replaced,
+		flowsheets: replaced.flowsheets.map((flowsheet) => ({
+			...flowsheet,
+			processes: flowsheet.processes.map((process) =>
+				process.recipe === index
+					? forgetUnmadeByproducts(process, recipe)
+					: process,
+			),
+		})),
+	};
 }
 
 /**
@@ -303,13 +324,142 @@ export function expandItem(
 	item: ItemId,
 	recipe: number,
 ): Flowsheet {
-	if (flowsheet.processes.some((process) => process.item === item)) {
-		return flowsheet;
-	}
+	if (isFilled(flowsheet, item)) return flowsheet;
 	return {
 		...flowsheet,
 		processes: [...flowsheet.processes, { recipe, item }],
 	};
+}
+
+/** The Byproducts of a Process whose Recipe is `recipe`: the Items of its other Outputs, each once. */
+export function byproductsOf(process: Process, recipe: Recipe): ItemId[] {
+	const made = new Set(recipe.outputs.map(({ item }) => item));
+	return [...made].filter((item) => item !== process.item);
+}
+
+/** Sends the `item` Byproduct of the Process at `index` into the Stream of `item`. */
+export function sendByproduct(
+	flowsheet: Flowsheet,
+	index: number,
+	item: ItemId,
+): Flowsheet {
+	return changeProcess(flowsheet, index, (process) => {
+		const sent = process.sentByproducts ?? [];
+		return item === process.item || sent.includes(item)
+			? process
+			: withSentByproducts(process, [...sent, item]);
+	});
+}
+
+/** Leaves the `item` Byproduct of the Process at `index` as a Leftover. */
+export function leaveByproduct(
+	flowsheet: Flowsheet,
+	index: number,
+	item: ItemId,
+): Flowsheet {
+	return changeProcess(flowsheet, index, (process) =>
+		withSentByproducts(
+			process,
+			(process.sentByproducts ?? []).filter((sent) => sent !== item),
+		),
+	);
+}
+
+/**
+ * `process`, whose Recipe is `recipe`, without the Items it sends that the
+ * Recipe doesn't make as Byproducts: what a Process keeps when its Recipe is
+ * edited.
+ */
+export function forgetUnmadeByproducts(
+	process: Process,
+	recipe: Recipe,
+): Process {
+	const byproducts = byproductsOf(process, recipe);
+	return withSentByproducts(
+		process,
+		(process.sentByproducts ?? []).filter((item) => byproducts.includes(item)),
+	);
+}
+
+/** Changes the Process at `index`. */
+function changeProcess(
+	flowsheet: Flowsheet,
+	index: number,
+	change: (process: Process) => Process,
+): Flowsheet {
+	return {
+		...flowsheet,
+		processes: flowsheet.processes.map((process, i) =>
+			i === index ? change(process) : process,
+		),
+	};
+}
+
+/**
+ * `process`, sending exactly the Byproducts `sent` into Streams. With none, it
+ * has no `sentByproducts`, so a Process has one way to leave them all over.
+ */
+function withSentByproducts(process: Process, sent: ItemId[]): Process {
+	const { sentByproducts: _, ...rest } = process;
+	return sent.length === 0 ? rest : { ...rest, sentByproducts: sent };
+}
+
+/**
+ * Whether a Process fills the Stream of `item`, even one left out of the
+ * results because of a problem.
+ */
+export function isFilled(flowsheet: Flowsheet, item: ItemId): boolean {
+	return flowsheet.processes.some((process) => process.item === item);
+}
+
+/**
+ * Removes the Process at `index`, and every Process that then no longer leads
+ * to any Target, like folding a branch back up. What the removed Process's
+ * Stream lacks becomes an Input again. `recipes` are the Bundle's.
+ */
+export function removeProcess(
+	flowsheet: Flowsheet,
+	index: number,
+	recipes: Recipe[],
+): Flowsheet {
+	const removed = new Set(processesRemovedWith(flowsheet, index, recipes));
+	return {
+		...flowsheet,
+		processes: flowsheet.processes.filter((_, i) => !removed.has(i)),
+	};
+}
+
+/**
+ * The indexes of the Processes that removing the Process at `index` removes,
+ * in the Flowsheet's order: it, and every Process that then no longer leads to
+ * any Target. A Process leads to a Target when a Target draws from the Stream
+ * it fills, or when a Process that leads to a Target does.
+ */
+export function processesRemovedWith(
+	flowsheet: Flowsheet,
+	index: number,
+	recipes: Recipe[],
+): number[] {
+	const { targets, processes } = flowsheet;
+	/** The Process that fills each Stream, once the one at `index` is gone. */
+	const fillers = new Map<ItemId, number>();
+	processes.forEach((process, i) => {
+		if (i !== index) fillers.set(process.item, i);
+	});
+	/** The Processes that lead to a Target. */
+	const kept = new Set<number>();
+	const keepFillerOf = (item: ItemId) => {
+		const filler = fillers.get(item);
+		if (filler === undefined || kept.has(filler)) return;
+		kept.add(filler);
+		const process = processes[filler];
+		const recipe = process && recipes[process.recipe];
+		for (const ingredient of recipe?.ingredients ?? []) {
+			keepFillerOf(ingredient.item);
+		}
+	};
+	for (const target of targets) keepFillerOf(target.item);
+	return [...processes.keys()].filter((i) => !kept.has(i));
 }
 
 /**
@@ -363,14 +513,10 @@ export function changeTimePerRun(
 	index: number,
 	time: Fraction | null,
 ): Flowsheet {
-	return {
-		...flowsheet,
-		processes: flowsheet.processes.map((process, i) => {
-			if (i !== index) return process;
-			const { timePerRun: _, ...rest } = process;
-			return time ? { ...rest, timePerRun: time } : rest;
-		}),
-	};
+	return changeProcess(flowsheet, index, (process) => {
+		const { timePerRun: _, ...rest } = process;
+		return time ? { ...rest, timePerRun: time } : rest;
+	});
 }
 
 /**

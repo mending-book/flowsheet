@@ -1,5 +1,6 @@
 import {
 	type Bundle,
+	forgetUnmadeByproducts,
 	type ItemId,
 	isAmount,
 	isItemId,
@@ -33,13 +34,19 @@ type Compact = {
 		| [string, [number, number][], [number, number][], string]
 	)[];
 	/**
-	 * [Targets, Processes, mode, rate unit], each Target [Item index, amount],
-	 * each Process [Recipe index, Item index, its own time per Run in seconds].
-	 * A Process without its own time per Run leaves it out.
+	 * [Targets, Processes, mode, rate unit], each Target [Item index, amount]
+	 * and each Process [Recipe index, Item index, the Item indexes of the
+	 * Byproducts it sends into Streams, its own time per Run in seconds]. A
+	 * Process leaves out its own time per Run when it has none, and then the
+	 * Byproducts too when it sends none.
 	 */
 	flowsheets: [
 		[number, string][],
-		([number, number] | [number, number, string])[],
+		(
+			| [number, number]
+			| [number, number, number[]]
+			| [number, number, number[], string]
+		)[],
 		Mode,
 		RateUnit,
 	][];
@@ -68,10 +75,16 @@ export async function encodeV1(bundle: Bundle): Promise<string> {
 		}),
 		flowsheets: bundle.flowsheets.map((flowsheet) => [
 			flowsheet.targets.map(({ item, amount }) => [indexOf(item), `${amount}`]),
-			flowsheet.processes.map(({ recipe, item, timePerRun }) =>
-				timePerRun
-					? [recipe, indexOf(item), `${timePerRun}`]
-					: [recipe, indexOf(item)],
+			flowsheet.processes.map(
+				({ recipe, item, sentByproducts, timePerRun }) => {
+					const sent = (sentByproducts ?? []).map(indexOf);
+					if (timePerRun) {
+						return [recipe, indexOf(item), sent, `${timePerRun}`];
+					}
+					return sentByproducts
+						? [recipe, indexOf(item), sent]
+						: [recipe, indexOf(item)];
+				},
 			),
 			flowsheet.mode,
 			flowsheet.rateUnit,
@@ -124,10 +137,27 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 				return { item: asListedItem(ids, item), amount: asPositive(amount) };
 			}),
 			processes: asList(processes).map((process) => {
-				const [recipe, item, timePerRun] = asList(process);
+				const [recipeIndex, itemIndex, sent, timePerRun] = asList(process);
+				const recipe = asListedRecipe(recipes, recipeIndex);
+				const item = asListedItem(ids, itemIndex);
+				const sentByproducts =
+					sent === undefined
+						? []
+						: asList(sent).map((index) => asListedItem(ids, index));
+				if (sentByproducts.includes(item)) {
+					fail("A Process sends the Item it was added for as a Byproduct");
+				}
+				if (new Set(sentByproducts).size !== sentByproducts.length) {
+					fail("A Process sends a Byproduct twice");
+				}
+				// The app forgets a Byproduct its Recipe no longer makes, so a URL
+				// can only have one if a later app version edits Recipes another
+				// way. Forgetting it here too keeps such a URL opening (ADR-0004).
 				return {
-					recipe: asListedRecipe(recipes, recipe),
-					item: asListedItem(ids, item),
+					...forgetUnmadeByproducts(
+						{ recipe, item, sentByproducts },
+						recipes[recipe] ?? fail("Expected the index of a listed Recipe"),
+					),
 					...asOptionalTimePerRun(timePerRun),
 				};
 			}),
