@@ -99,6 +99,10 @@ export class Fraction {
 		return `${sign}${rounded / scale}${decimals && `.${decimals}`}`;
 	}
 
+	isPositive(): boolean {
+		return this.numerator > 0n;
+	}
+
 	/** Written as a whole number, such as `3`, or as `7/2`. */
 	toString(): string {
 		return this.denominator === 1n
