@@ -1,17 +1,34 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DesignScreen } from "./design/DesignScreen";
+import { RecentScreen } from "./recent/RecentScreen";
+import type { RecentStore } from "./recent/recentBundles";
 import { RecipeScreen } from "./recipes/RecipeScreen";
 import { tabClass } from "./styles";
 import { useBundleInUrl } from "./url/useBundleInUrl";
 
-/** Which screen is open. It is app state, not part of the URL format. */
-type Screen = "recipes" | "design";
+const screens = ["recipes", "design", "recent"] as const;
 
-export function App() {
+/**
+ * Which screen is open. It is app state, not part of the URL format; each
+ * browser history entry remembers it, so Back and Forward return to it.
+ */
+export type Screen = (typeof screens)[number];
+
+function isScreen(value: unknown): value is Screen {
+	return (screens as readonly unknown[]).includes(value);
+}
+
+export function App({
+	recent,
+	firstScreen = "recipes",
+}: {
+	recent: RecentStore;
+	firstScreen?: Screen;
+}) {
 	const { t } = useTranslation();
-	const [state, edit] = useBundleInUrl();
-	const [screen, setScreen] = useState<Screen>("recipes");
+	const [state, edit] = useBundleInUrl(recent);
+	const [screen, setScreen] = useState<Screen>(firstScreen);
 	/**
 	 * The index of the Flowsheet the Design screen shows. Like the screen, it is
 	 * app state, not part of the URL format.
@@ -23,10 +40,35 @@ export function App() {
 		if (state.status === "opening") setOpenFlowsheet(0);
 	}, [state.status]);
 
+	/** Shows `to`, and remembers it in the current browser history entry. */
+	const show = (to: Screen) => {
+		setScreen(to);
+		history.replaceState({ ...history.state, screen: to }, "");
+	};
+
+	useEffect(() => {
+		const restore = () => {
+			const left: unknown = history.state?.screen;
+			if (isScreen(left)) setScreen(left);
+		};
+		window.addEventListener("popstate", restore);
+		return () => window.removeEventListener("popstate", restore);
+	}, []);
+
+	/**
+	 * Opens a Bundle from the Recent Bundles in a new history entry, on the
+	 * Recipe screen. Back returns to the list.
+	 */
+	const openRecent = (fragment: string) => {
+		history.replaceState({ ...history.state, screen: "recent" }, "");
+		location.hash = fragment;
+		show("recipes");
+	};
+
 	const tab = (to: Screen, label: string) => (
 		<button
 			type="button"
-			onClick={() => setScreen(to)}
+			onClick={() => show(to)}
 			aria-current={screen === to ? "page" : undefined}
 			className={tabClass(screen === to)}
 		>
@@ -63,16 +105,21 @@ export function App() {
 					>
 						{tab("recipes", t("app.recipes"))}
 						{tab("design", t("app.design"))}
+						{tab("recent", t("app.recent"))}
 					</nav>
-					{screen === "recipes" ? (
+					{screen === "recipes" && (
 						<RecipeScreen bundle={state.bundle} edit={edit} />
-					) : (
+					)}
+					{screen === "design" && (
 						<DesignScreen
 							bundle={state.bundle}
 							edit={edit}
 							openFlowsheet={openFlowsheet}
 							onOpenFlowsheet={setOpenFlowsheet}
 						/>
+					)}
+					{screen === "recent" && (
+						<RecentScreen recent={recent} onOpen={openRecent} />
 					)}
 				</>
 			)}
