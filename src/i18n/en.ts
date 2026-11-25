@@ -35,10 +35,16 @@ export const en = {
 	},
 	items: {
 		heading: "Items",
-		hint: "An empty display name shows the ID.",
+		empty:
+			"No Items yet. The Items your Recipes use are listed here, and you can add more.",
+		hint: "An empty display name shows the ID. An Item a Recipe uses can't be deleted.",
 		id: "ID",
 		name: "Display name",
 		nameOf: "Display name of {{id}}",
+		add: "Add Item",
+		alreadyListed: "This Item is already in the list.",
+		delete: "Delete",
+		deleteOf: "Delete {{id}}",
 	},
 };
 

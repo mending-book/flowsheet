@@ -26,8 +26,9 @@ export interface Recipe {
 
 /**
  * The app's single internal representation of a Bundle.
- * `items` holds exactly the Items its Recipes use, in the order they were
- * first used.
+ * `items` lists every Item its Recipes use, and any other Item the player
+ * added, in the order they were added. An Item stays listed when no Recipe
+ * uses it any more, until the player deletes it.
  */
 export interface Bundle {
 	items: Item[];
@@ -75,6 +76,12 @@ export function deleteRecipe(bundle: Bundle, index: number): Bundle {
 	);
 }
 
+/** Adds `item` to the Bundle's Items, unless an Item with its ID is listed already. */
+export function addItem(bundle: Bundle, item: Item): Bundle {
+	if (bundle.items.some(({ id }) => id === item.id)) return bundle;
+	return { ...bundle, items: [...bundle.items, item] };
+}
+
 /** Changes an Item's display name. */
 export function renameItem(bundle: Bundle, id: ItemId, name: string): Bundle {
 	return {
@@ -85,19 +92,29 @@ export function renameItem(bundle: Bundle, id: ItemId, name: string): Bundle {
 	};
 }
 
-/**
- * Keeps `items` to exactly the Items the Recipes use: an Item no Recipe uses
- * any more is dropped, and a new one is added with an empty display name.
- */
-function withRecipes(bundle: Bundle, recipes: Recipe[]): Bundle {
-	const used = new Set(
+/** Removes an Item, unless a Recipe uses it. */
+export function deleteItem(bundle: Bundle, id: ItemId): Bundle {
+	if (usedItems(bundle.recipes).has(id)) return bundle;
+	return { ...bundle, items: bundle.items.filter((item) => item.id !== id) };
+}
+
+/** The Items `recipes` use, as Ingredients or Outputs, in the order they're first used. */
+export function usedItems(recipes: Recipe[]): Set<ItemId> {
+	return new Set(
 		recipes.flatMap((recipe) =>
 			[...recipe.ingredients, ...recipe.outputs].map(({ item }) => item),
 		),
 	);
-	const items = bundle.items.filter((item) => used.has(item.id));
+}
+
+/**
+ * Puts `recipes` in the Bundle. An Item they use that isn't listed yet is
+ * added with an empty display name. Items they no longer use stay listed.
+ */
+function withRecipes(bundle: Bundle, recipes: Recipe[]): Bundle {
+	const items = [...bundle.items];
 	const known = new Set(items.map((item) => item.id));
-	for (const id of used) {
+	for (const id of usedItems(recipes)) {
 		if (!known.has(id)) items.push({ id, name: "" });
 	}
 	return { items, recipes };

@@ -38,9 +38,15 @@ export const ko: PartialMessages = {
 	},
 	items: {
 		heading: "아이템",
-		hint: "표시 이름이 비어 있으면 ID가 보입니다.",
+		empty:
+			"아직 아이템이 없습니다. 레시피에 쓴 아이템이 여기에 나오고, 직접 추가할 수도 있습니다.",
+		hint: "표시 이름이 비어 있으면 ID가 보입니다. 레시피에서 쓰는 아이템은 삭제할 수 없습니다.",
 		id: "ID",
 		name: "표시 이름",
 		nameOf: "{{id}}의 표시 이름",
+		add: "아이템 추가",
+		alreadyListed: "이미 목록에 있는 아이템입니다.",
+		delete: "삭제",
+		deleteOf: "{{id}} 삭제",
 	},
 };

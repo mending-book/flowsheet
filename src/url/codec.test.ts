@@ -68,6 +68,18 @@ describe("URL fragment", () => {
 		expect(await roundTrip(many)).toEqual(many);
 	});
 
+	it("keeps Items no Recipe uses", async () => {
+		const unused: Bundle = {
+			items: [
+				...brass.items,
+				{ id: "create:andesite_alloy", name: "안산암 합금" },
+				{ id: "minecraft:iron_nugget", name: "" },
+			],
+			recipes: brass.recipes,
+		};
+		expect(await roundTrip(unused)).toEqual(unused);
+	});
+
 	it("starts with the format version, followed by URL-safe text", async () => {
 		expect(await encodeBundle(brass)).toMatch(/^1\.[A-Za-z0-9_-]+$/);
 	});

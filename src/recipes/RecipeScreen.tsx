@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+	addItem,
 	addRecipe,
 	type Bundle,
+	deleteItem,
 	deleteRecipe,
 	displayName,
 	type Ingredient,
@@ -12,6 +14,7 @@ import {
 	type Recipe,
 	renameItem,
 	replaceRecipe,
+	usedItems,
 } from "../bundle";
 import type { Edit } from "../url/useBundleInUrl";
 import { ItemList } from "./ItemList";
@@ -21,7 +24,7 @@ import { buttonClass, primaryButtonClass } from "./styles";
 /** Where the Recipe editor is open: on a Recipe, on a new one, or nowhere. */
 type Editing = number | "new" | null;
 
-/** The Recipe screen: the Bundle's Recipes, to add, edit, and delete, and its Items, to name. */
+/** The Recipe screen: the Bundle's Recipes and its Items, to add, edit, and delete. */
 export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 	const { t } = useTranslation();
 	const [editing, setEditing] = useState<Editing>(null);
@@ -100,7 +103,10 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 
 			<ItemList
 				items={bundle.items}
+				used={usedItems(bundle.recipes)}
+				onAdd={(item) => edit((bundle) => addItem(bundle, item))}
 				onRename={(id, name) => edit((bundle) => renameItem(bundle, id, name))}
+				onDelete={(id) => edit((bundle) => deleteItem(bundle, id))}
 			/>
 		</div>
 	);
