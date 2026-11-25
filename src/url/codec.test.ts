@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { type Bundle, deleteItem, emptyBundle } from "../bundle";
+import {
+	addRecipe,
+	type Bundle,
+	deleteItem,
+	emptyBundle,
+	type Recipe,
+	setDefaultRecipe,
+} from "../bundle";
 import { DecodeError, decodeBundle, encodeBundle } from "./codec";
 
 const brass: Bundle = {
@@ -96,6 +103,24 @@ describe("URL fragment", () => {
 			],
 		};
 		expect(await roundTrip(planned)).toEqual(planned);
+	});
+
+	it("keeps the Default Recipes the player chose", async () => {
+		const alloying: Recipe = {
+			machine: "Alloy Smelter",
+			ingredients: [
+				{ item: "minecraft:copper_ingot", amount: 3 },
+				{ item: "create:zinc_ingot", amount: 1 },
+			],
+			outputs: [{ item: "create:brass_ingot", amount: 4 }],
+		};
+		const chosen = setDefaultRecipe(
+			addRecipe(brass, alloying),
+			"create:brass_ingot",
+			1,
+		);
+
+		expect(await roundTrip(chosen)).toEqual(chosen);
 	});
 
 	it("keeps the Items a Flowsheet uses, which the player can't delete", async () => {
@@ -214,8 +239,27 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		]);
 	});
 
+	/** The Bundle of `recipe`, in which the Item at `item` lists `chosenRecipe` as its Default Recipe. */
+	const chosen = (item: number, chosenRecipe: unknown) => ({
+		...recipe([[0, 1]], [[1, 4]]),
+		items: items.map((entry, i) =>
+			i === item ? [...entry, chosenRecipe] : entry,
+		),
+	});
+
+	it("opens a well-formed version-1 Default Recipe", async () => {
+		const fragment = await version1(chosen(1, 0));
+		expect((await decodeBundle(fragment)).items).toEqual([
+			{ id: "minecraft:log", name: "" },
+			{ id: "minecraft:planks", name: "", chosenRecipe: 0 },
+		]);
+	});
+
 	it.each([
 		["JSON that isn't a Bundle", { hello: "world" }],
+		["a Default Recipe not listed", chosen(1, 1)],
+		["a Default Recipe that isn't an index", chosen(1, "0")],
+		["a Default Recipe that doesn't make its Item", chosen(0, 0)],
 		["a Bundle without Flowsheets", { items, recipes: [] }],
 		["a Target of an Item not listed", flowsheet([[2, 8]], [])],
 		["a Target amount of 0", flowsheet([[1, 0]], [])],

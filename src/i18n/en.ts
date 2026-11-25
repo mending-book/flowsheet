@@ -19,6 +19,9 @@ export const en = {
 		confirmDelete: "Delete the {{machine}} Recipe?",
 		inUse:
 			"A Process in the Flowsheet uses this Recipe, so it can't be deleted.",
+		setAsDefault: "Set as default",
+		chooseDefaultFor: "Which Item should this be the Default Recipe for?",
+		defaultFor: "The Default Recipe for {{items, list}}.",
 	},
 	recipe: {
 		machine: "Machine",
@@ -73,8 +76,12 @@ export const en = {
 		inputs: "Inputs",
 		inputsHint:
 			"What you have to gather. Make an Input with a Recipe to stop gathering it.",
-		makeWith: "Make with a Recipe…",
-		makeWithOf: "Make {{item}} with a Recipe",
+		make: "Make with its Recipe",
+		makeOf: "Make {{item}} with its Recipe",
+		makeWithDefault: "Make with the Default Recipe",
+		makeWithDefaultOf: "Make {{item}} with the Default Recipe",
+		makeWithAnother: "Another Recipe…",
+		makeWithAnotherOf: "Make {{item}} with another Recipe",
 		leftovers: "Leftovers",
 		noLeftovers: "Nothing is left over.",
 		loop: "This Flowsheet has a Loop: {{loop}}. Loops aren't supported yet.",

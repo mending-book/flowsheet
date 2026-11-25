@@ -5,6 +5,11 @@ export interface Item {
 	id: ItemId;
 	/** The name the player gave the Item. Empty shows the ID instead. */
 	name: string;
+	/**
+	 * The index of the Recipe the player chose most recently to make the Item,
+	 * which is its Default Recipe. Missing until the player chooses one.
+	 */
+	chosenRecipe?: number;
 }
 
 export interface Ingredient {
@@ -112,19 +117,32 @@ export function replaceRecipe(
  */
 export function deleteRecipe(bundle: Bundle, index: number): Bundle {
 	if (recipesInUse(bundle).has(index)) return bundle;
+	/** The new index of the Recipe at `old`, any but the deleted one. */
+	const moved = (old: number) => (old > index ? old - 1 : old);
 	const deleted = withRecipes(
-		bundle,
+		{
+			...bundle,
+			items: bundle.items.map((item) =>
+				item.chosenRecipe === undefined
+					? item
+					: withChosenRecipe(
+							item,
+							item.chosenRecipe === index
+								? undefined
+								: moved(item.chosenRecipe),
+						),
+			),
+		},
 		bundle.recipes.filter((_, i) => i !== index),
 	);
 	return {
 		...deleted,
 		flowsheets: bundle.flowsheets.map((flowsheet) => ({
 			...flowsheet,
-			processes: flowsheet.processes.map((process) =>
-				process.recipe > index
-					? { ...process, recipe: process.recipe - 1 }
-					: process,
-			),
+			processes: flowsheet.processes.map((process) => ({
+				...process,
+				recipe: moved(process.recipe),
+			})),
 		})),
 	};
 }
@@ -181,11 +199,75 @@ export function usedItems(recipes: Recipe[]): Set<ItemId> {
 	);
 }
 
+/** Whether `recipe` has `item` as an Output. */
+export function makes(recipe: Recipe, item: ItemId): boolean {
+	return recipe.outputs.some((output) => output.item === item);
+}
+
 /** The indexes of the Recipes that have `item` as an Output. */
 export function recipesMaking(bundle: Bundle, item: ItemId): number[] {
 	return bundle.recipes.flatMap((recipe, index) =>
-		recipe.outputs.some((output) => output.item === item) ? [index] : [],
+		makes(recipe, item) ? [index] : [],
 	);
+}
+
+/**
+ * The index of the Item's Default Recipe: the first Recipe that makes it,
+ * until the player chooses one. Missing when no Recipe makes it.
+ */
+export function defaultRecipe(
+	bundle: Bundle,
+	item: ItemId,
+): number | undefined {
+	const chosen = bundle.items.find(({ id }) => id === item)?.chosenRecipe;
+	return chosen ?? recipesMaking(bundle, item)[0];
+}
+
+/**
+ * Makes the Recipe at index `recipe` the Default Recipe of `item`, unless it
+ * doesn't make the Item.
+ */
+export function setDefaultRecipe(
+	bundle: Bundle,
+	item: ItemId,
+	recipe: number,
+): Bundle {
+	const made = bundle.recipes[recipe];
+	if (!made || !makes(made, item)) return bundle;
+	return {
+		...bundle,
+		items: bundle.items.map((listed) =>
+			listed.id === item ? withChosenRecipe(listed, recipe) : listed,
+		),
+	};
+}
+
+/**
+ * The Output Items of the Recipe at index `recipe` that more than one Recipe
+ * makes, so they have a Default Recipe to choose: the ones it is the Default
+ * Recipe for, and the others.
+ */
+export function choosableOutputs(
+	bundle: Bundle,
+	recipe: number,
+): { defaultFor: ItemId[]; notDefaultFor: ItemId[] } {
+	const outputs = bundle.recipes[recipe]?.outputs ?? [];
+	const choosable = [...new Set(outputs.map(({ item }) => item))].filter(
+		(item) => recipesMaking(bundle, item).length > 1,
+	);
+	const isDefault = (item: ItemId) => defaultRecipe(bundle, item) === recipe;
+	return {
+		defaultFor: choosable.filter(isDefault),
+		notDefaultFor: choosable.filter((item) => !isDefault(item)),
+	};
+}
+
+/** `item`, with the Recipe at index `recipe` as the one the player chose for it, or with none. */
+function withChosenRecipe(item: Item, recipe: number | undefined): Item {
+	const { chosenRecipe: _, ...unchosen } = item;
+	return recipe === undefined
+		? unchosen
+		: { ...unchosen, chosenRecipe: recipe };
 }
 
 /** Changes the Flowsheet at `index`, starting from an empty one when there is none yet. */
@@ -224,29 +306,39 @@ export function removeTarget(flowsheet: Flowsheet, index: number): Flowsheet {
 }
 
 /**
- * Expands `item` into a Process that fills its Stream with the Recipe at
- * index `recipe`, unless a Process fills that Stream already.
+ * Expands `item` in the Flowsheet at `index` into a Process that fills its
+ * Stream with the Recipe at index `recipe`, unless a Process fills that
+ * Stream already. The Recipe becomes the Item's Default Recipe.
  */
 export function expandItem(
-	flowsheet: Flowsheet,
+	bundle: Bundle,
+	index: number,
 	item: ItemId,
 	recipe: number,
-): Flowsheet {
-	if (flowsheet.processes.some((process) => process.item === item)) {
-		return flowsheet;
-	}
-	return {
+): Bundle {
+	const processes = (bundle.flowsheets[index] ?? emptyFlowsheet).processes;
+	if (processes.some((process) => process.item === item)) return bundle;
+	const expanded = changeFlowsheet(bundle, index, (flowsheet) => ({
 		...flowsheet,
 		processes: [...flowsheet.processes, { recipe, item }],
-	};
+	}));
+	return setDefaultRecipe(expanded, item, recipe);
 }
 
 /**
  * Puts `recipes` in the Bundle. An Item they use that isn't listed yet is
  * added with an empty display name. Items they no longer use stay listed.
+ * An Item whose chosen Recipe no longer makes it forgets that choice.
  */
 function withRecipes(bundle: Bundle, recipes: Recipe[]): Bundle {
-	const items = [...bundle.items];
+	const items = bundle.items.map((item) => {
+		const chosen = item.chosenRecipe;
+		if (chosen === undefined) return item;
+		const recipe = recipes[chosen];
+		return recipe && makes(recipe, item.id)
+			? item
+			: withChosenRecipe(item, undefined);
+	});
 	const known = new Set(items.map((item) => item.id));
 	for (const id of usedItems(recipes)) {
 		if (!known.has(id)) items.push({ id, name: "" });

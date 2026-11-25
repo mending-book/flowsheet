@@ -1,4 +1,11 @@
-import { type Bundle, type ItemId, isAmount, isItemId } from "../bundle";
+import {
+	type Bundle,
+	type Item,
+	type ItemId,
+	isAmount,
+	isItemId,
+	makes,
+} from "../bundle";
 import { deflateRaw, fromBase64Url, inflateRaw, toBase64Url } from "./bytes";
 
 /**
@@ -10,8 +17,11 @@ import { deflateRaw, fromBase64Url, inflateRaw, toBase64Url } from "./bytes";
  * `recipes`.
  */
 type Compact = {
-	/** [Item ID, display name] */
-	items: [ItemId, string][];
+	/**
+	 * [Item ID, display name], followed by the index of the Recipe the player
+	 * chose most recently to make the Item, when there is one.
+	 */
+	items: ([ItemId, string] | [ItemId, string, number])[];
 	/** [Machine, Ingredients, Outputs], each Ingredient and Output [Item index, amount] */
 	recipes: [string, [number, number][], [number, number][]][];
 	/** [Targets, Processes], each Target [Item index, amount], each Process [Recipe index, Item index] */
@@ -27,7 +37,9 @@ export async function encodeV1(bundle: Bundle): Promise<string> {
 		return index;
 	};
 	const compact: Compact = {
-		items: bundle.items.map((item) => [item.id, item.name]),
+		items: bundle.items.map(({ id, name, chosenRecipe }) =>
+			chosenRecipe === undefined ? [id, name] : [id, name, chosenRecipe],
+		),
 		recipes: bundle.recipes.map((recipe) => [
 			recipe.machine,
 			recipe.ingredients.map(({ item, amount }) => [indexOf(item), amount]),
@@ -49,11 +61,11 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 		JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
 	);
 
-	const items = asList(compact.items).map((entry) => {
-		const [id, name] = asList(entry);
-		return { id: asItemId(id), name: asText(name) };
+	const listed = asList(compact.items).map((entry) => {
+		const [id, name, chosenRecipe] = asList(entry);
+		return { id: asItemId(id), name: asText(name), chosenRecipe };
 	});
-	const ids = items.map((item) => item.id);
+	const ids = listed.map((item) => item.id);
 	if (new Set(ids).size !== ids.length) fail("An Item ID is listed twice");
 
 	/** The Ingredients or the Outputs of a Recipe: one or more [Item index, amount]. */
@@ -72,6 +84,16 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 			ingredients: asIngredientsOrOutputs(ingredients),
 			outputs: asIngredientsOrOutputs(outputs),
 		};
+	});
+
+	const items = listed.map(({ id, name, chosenRecipe }): Item => {
+		if (chosenRecipe === undefined) return { id, name };
+		const index = asListedRecipe(recipes, chosenRecipe);
+		const recipe = recipes[index];
+		if (!recipe || !makes(recipe, id)) {
+			fail("An Item's Default Recipe doesn't make it");
+		}
+		return { id, name, chosenRecipe: index };
 	});
 
 	const flowsheets = asList(compact.flowsheets).map((entry) => {
