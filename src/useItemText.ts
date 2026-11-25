@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import {
 	displayName,
@@ -19,6 +20,11 @@ const shownPlaces = 2;
 /** Writes the Bundle's Items, and amounts of them, as the player reads them. */
 export function useItemText(items: Item[]) {
 	const { t } = useTranslation();
+	return itemText(items, t);
+}
+
+/** `useItemText` outside a component, writing with `t`. */
+export function itemText(items: Item[], t: TFunction) {
 	const byId = new Map(items.map((item) => [item.id, item]));
 
 	const nameOf = (id: ItemId) => {

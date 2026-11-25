@@ -4,11 +4,33 @@ export const en = {
 		screens: "Screens",
 		recipes: "Recipes",
 		design: "Design",
+		recent: "Recent Bundles",
 	},
 	url: {
 		undecodable:
 			"This link can't be opened. It may have been cut off or changed. The link is left as it is.",
 		startNew: "Start a new Bundle",
+	},
+	recent: {
+		heading: "Recent Bundles",
+		hint: "Kept in this browser only, up to the {{max}} most recently edited Bundles. Click one to open it.",
+		empty:
+			"No recent Bundles yet. The Bundles you open or edit are kept here, so you can open them again after closing their tab.",
+		isOpen: "Open now",
+		remove: "Remove",
+		removeOf: "Remove '{{bundle}}' from the list",
+		confirmRemove:
+			"Remove '{{bundle}}' from the list? Unless you saved its link somewhere else, you can't open it again.",
+		undecodable: "This Bundle can't be opened",
+		edited: "Edited {{time}}",
+		details: "{{contents}} · {{edited}}",
+		noTargets: "No Targets",
+		moreTargets: "{{targets}} and {{count}} more",
+		contents: "{{recipes}} · {{items}}",
+		recipeCount_one: "{{count}} Recipe",
+		recipeCount_other: "{{count}} Recipes",
+		itemCount_one: "{{count}} Item",
+		itemCount_other: "{{count}} Items",
 	},
 	recipes: {
 		heading: "Recipes",
