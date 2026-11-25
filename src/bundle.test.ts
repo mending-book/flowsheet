@@ -19,6 +19,7 @@ import {
 	replaceRecipe,
 	setDefaultRecipe,
 } from "./bundle";
+import { Fraction } from "./fraction";
 
 const crushedZinc = "create:crushed_raw_zinc";
 const zincIngot = "create:zinc_ingot";
@@ -88,7 +89,7 @@ const [mixBrass, crushZinc, smeltZinc] = [0, 1, 2];
 
 const brassLine: Flowsheet = {
 	...emptyFlowsheet,
-	targets: [{ item: brass, amount: 64 }],
+	targets: [{ item: brass, amount: Fraction.of(64) }],
 	processes: [
 		{ recipe: mixBrass, item: brass },
 		{ recipe: crushZinc, item: zincIngot },
@@ -97,7 +98,7 @@ const brassLine: Flowsheet = {
 
 const zincLine: Flowsheet = {
 	...emptyFlowsheet,
-	targets: [{ item: zincIngot, amount: 16 }],
+	targets: [{ item: zincIngot, amount: Fraction.of(16) }],
 	processes: [{ recipe: crushZinc, item: zincIngot }],
 };
 
@@ -296,8 +297,9 @@ describe("a Recipe", () => {
 
 	it("can be deleted when no Flowsheet uses it, and every Process keeps its own Recipe", () => {
 		const smeltedZincLine: Flowsheet = {
+			...emptyFlowsheet,
 			name: "제련",
-			targets: [{ item: zincIngot, amount: 8 }],
+			targets: [{ item: zincIngot, amount: Fraction.of(8) }],
 			processes: [{ recipe: smeltZinc, item: zincIngot }],
 		};
 		const deleted = deleteRecipe(bundleOf(zincLine, smeltedZincLine), mixBrass);

@@ -1,5 +1,12 @@
-import type { Bundle, Flowsheet, ItemId, Output } from "../bundle";
-import { Fraction } from "./fraction";
+import {
+	type Bundle,
+	type Flowsheet,
+	type ItemId,
+	type Output,
+	secondsPer,
+	timePerRun,
+} from "../bundle";
+import { Fraction } from "../fraction";
 
 /** An amount of an Item. */
 export interface Amount {
@@ -10,7 +17,8 @@ export interface Amount {
 export interface Solution {
 	/**
 	 * What came of each of the Flowsheet's Processes, in the same order: its
-	 * Runs, or the problem that leaves it out of the results. A Process left
+	 * Runs, in total or in rate mode per the Flowsheet's rate unit, and its
+	 * Machines; or the problem that leaves it out of the results. A Process left
 	 * out makes nothing and draws nothing, so the Stream it fills is an Input.
 	 */
 	processes: ProcessResult[];
@@ -24,7 +32,14 @@ export interface Solution {
 	leftovers: Amount[];
 }
 
-export type ProcessResult = { kind: "runs"; runs: Fraction } | ProcessProblem;
+export type ProcessResult =
+	| {
+			kind: "runs";
+			runs: Fraction;
+			/** How many Machines it needs: null in total mode, and with no time per Run. */
+			machines: Fraction | null;
+	  }
+	| ProcessProblem;
 
 /** Why a Process is left out of the results. */
 export type ProcessProblem =
@@ -50,12 +65,15 @@ export type ProcessProblem =
 	| { kind: "interdependent"; processes: number[] };
 
 /**
- * Solves a Flowsheet of `bundle` in total mode: how many Runs each Process
- * needs, the Inputs, and the Leftovers. Each Stream balances: what goes in
- * equals what is drawn out plus Leftover.
+ * Solves a Flowsheet of `bundle`: how many Runs each Process needs, the
+ * Inputs, and the Leftovers, and in rate mode how many Machines each Process
+ * needs. Each Stream balances: what goes in equals what is drawn out plus
+ * Leftover.
  *
- * Runs are whole numbers, rounded up as it goes: a Process's rounded-up Runs
- * decide how much it draws from the Streams that feed it (ADR-0003).
+ * In total mode, Runs are whole numbers, rounded up as it goes: a Process's
+ * rounded-up Runs decide how much it draws from the Streams that feed it
+ * (ADR-0003). In rate mode, every amount is a rate per the Flowsheet's rate
+ * unit, and Runs aren't rounded.
  *
  * In each Stream, Byproducts sent into it give all they make, and the Process
  * that fills it covers the rest. When no Process fills it, an Input covers
@@ -171,9 +189,7 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 	const add = (map: Map<ItemId, Fraction>, item: ItemId, amount: Fraction) =>
 		map.set(item, (map.get(item) ?? Fraction.zero).plus(amount));
 
-	for (const { item, amount } of flowsheet.targets) {
-		add(drawn, item, Fraction.of(amount));
-	}
+	for (const { item, amount } of flowsheet.targets) add(drawn, item, amount);
 
 	/** What Byproducts put into each Stream. */
 	const supplied = new Map<ItemId, Fraction>();
@@ -183,15 +199,26 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 			supplied.get(item) ?? Fraction.zero,
 		);
 
+	const rateMode = flowsheet.mode === "rate";
+	const unitSeconds = Fraction.of(secondsPer[flowsheet.rateUnit]);
 	const runs = new Map<number, Fraction>();
+	const machines = new Map<number, Fraction>();
 	for (const index of order) {
 		const { process, recipe } = processAt(index);
 		const perRun = made[index] ?? Fraction.zero;
 		const needed = short(process.item);
-		const processRuns = needed.isPositive()
-			? needed.dividedBy(perRun).ceil()
+		const exactRuns = needed.isPositive()
+			? needed.dividedBy(perRun)
 			: Fraction.zero;
+		const processRuns = rateMode ? exactRuns : exactRuns.ceil();
 		runs.set(index, processRuns);
+		const time = timePerRun(process, recipe);
+		if (rateMode && time) {
+			machines.set(
+				index,
+				processRuns.dividedBy(unitSeconds).times(time).ceil(),
+			);
+		}
 		add(leftovers, process.item, processRuns.times(perRun).minus(needed));
 		for (const output of recipe.outputs) {
 			if (output.item !== process.item) {
@@ -230,7 +257,11 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 			if (problem) return problem;
 			const processRuns = runs.get(index);
 			if (!processRuns) throw new Error(`No Runs for Process ${index}`);
-			return { kind: "runs", runs: processRuns };
+			return {
+				kind: "runs",
+				runs: processRuns,
+				machines: machines.get(index) ?? null,
+			};
 		}),
 		inputs: list(inputs),
 		leftovers: list([...leftovers].filter(([, amount]) => !amount.isZero())),

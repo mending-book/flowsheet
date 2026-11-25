@@ -6,10 +6,15 @@ import {
 	isAmount,
 	isChance,
 	isItemId,
+	type Mode,
 	makes,
+	modes,
 	type Output,
+	type RateUnit,
+	rateUnits,
 	type Unit,
 } from "../bundle";
+import { Fraction } from "../fraction";
 import { deflateRaw, fromBase64Url, inflateRaw, toBase64Url } from "./bytes";
 
 /**
@@ -18,7 +23,8 @@ import { deflateRaw, fromBase64Url, inflateRaw, toBase64Url } from "./bytes";
  *
  * Each Item ID is listed once, and Recipes and Flowsheets refer to Items by
  * their index in that list. Processes refer to Recipes by their index in
- * `recipes`.
+ * `recipes`. Amounts that can be fractions are written as `Fraction.toString`
+ * writes them, in lowest terms, such as `"3"` or `"7/2"`.
  */
 type Compact = {
 	/**
@@ -33,25 +39,37 @@ type Compact = {
 		| [ItemId, string, "mB" | null, number]
 	)[];
 	/**
-	 * [Machine, Ingredients, Outputs], each Ingredient and Output [Item index,
-	 * amount], with a third entry for a Chance Output: its chance in percent
+	 * [Machine, Ingredients, Outputs, time per Run in seconds], each Ingredient
+	 * [Item index, amount] and each Output [Item index, amount], with a third
+	 * entry for a Chance Output: its chance in percent. A Recipe without a time
+	 * per Run leaves it out.
 	 */
-	recipes: [
-		string,
-		[number, number][],
-		([number, number] | [number, number, number])[],
-	][];
+	recipes: (
+		| [string, [number, number][], CompactOutput[]]
+		| [string, [number, number][], CompactOutput[], string]
+	)[];
 	/**
-	 * [name, Targets, Processes], each Target [Item index, amount], each Process
-	 * [Recipe index, Item index] or, when it sends Byproducts into Streams,
-	 * [Recipe index, Item index, the Byproducts' Item indexes]
+	 * [name, Targets, Processes, mode, rate unit], each Target [Item index,
+	 * amount] and each Process [Recipe index, Item index, the Item indexes of
+	 * the Byproducts it sends into Streams, its own time per Run in seconds].
+	 * A Process leaves out its own time per Run when it has none, and then the
+	 * Byproducts too when it sends none.
 	 */
 	flowsheets: [
 		string,
-		[number, number][],
-		([number, number] | [number, number, number[]])[],
+		[number, string][],
+		(
+			| [number, number]
+			| [number, number, number[]]
+			| [number, number, number[], string]
+		)[],
+		Mode,
+		RateUnit,
 	][];
 };
+
+/** An Output: [Item index, amount], or [Item index, amount, chance in percent]. */
+type CompactOutput = [number, number] | [number, number, number];
 
 /** Writes `bundle` in format version 1, without the version. */
 export async function encodeV1(bundle: Bundle): Promise<string> {
@@ -69,23 +87,36 @@ export async function encodeV1(bundle: Bundle): Promise<string> {
 				return mB ? [id, name, mB] : [id, name];
 			},
 		),
-		recipes: bundle.recipes.map((recipe) => [
-			recipe.machine,
-			recipe.ingredients.map(({ item, amount }) => [indexOf(item), amount]),
-			recipe.outputs.map(({ item, amount, chance }) =>
-				chance === undefined
-					? [indexOf(item), amount]
-					: [indexOf(item), amount, chance],
-			),
-		]),
+		recipes: bundle.recipes.map((recipe) => {
+			const ingredients = recipe.ingredients.map(
+				({ item, amount }): [number, number] => [indexOf(item), amount],
+			);
+			const outputs = recipe.outputs.map(
+				({ item, amount, chance }): CompactOutput =>
+					chance === undefined
+						? [indexOf(item), amount]
+						: [indexOf(item), amount, chance],
+			);
+			return recipe.timePerRun
+				? [recipe.machine, ingredients, outputs, `${recipe.timePerRun}`]
+				: [recipe.machine, ingredients, outputs];
+		}),
 		flowsheets: bundle.flowsheets.map((flowsheet) => [
 			flowsheet.name,
-			flowsheet.targets.map(({ item, amount }) => [indexOf(item), amount]),
-			flowsheet.processes.map(({ recipe, item, sentByproducts }) =>
-				sentByproducts
-					? [recipe, indexOf(item), sentByproducts.map(indexOf)]
-					: [recipe, indexOf(item)],
+			flowsheet.targets.map(({ item, amount }) => [indexOf(item), `${amount}`]),
+			flowsheet.processes.map(
+				({ recipe, item, sentByproducts, timePerRun }) => {
+					const sent = (sentByproducts ?? []).map(indexOf);
+					if (timePerRun) {
+						return [recipe, indexOf(item), sent, `${timePerRun}`];
+					}
+					return sentByproducts
+						? [recipe, indexOf(item), sent]
+						: [recipe, indexOf(item)];
+				},
 			),
+			flowsheet.mode,
+			flowsheet.rateUnit,
 		]),
 	};
 	const json = new TextEncoder().encode(JSON.stringify(compact));
@@ -131,11 +162,12 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 		return list;
 	};
 	const recipes = asList(compact.recipes).map((entry) => {
-		const [machine, ingredients, outputs] = asList(entry);
+		const [machine, ingredients, outputs, timePerRun] = asList(entry);
 		return {
 			machine: asText(machine),
 			ingredients: asOneOrMore(ingredients, asItemAmount),
 			outputs: asOneOrMore(outputs, asOutput),
+			...asOptionalTimePerRun(timePerRun),
 		};
 	});
 
@@ -154,15 +186,17 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 	});
 
 	const flowsheets = asList(compact.flowsheets).map((entry) => {
-		const [name, targets, processes] = asList(entry);
+		const [name, targets, processes, mode, rateUnit] = asList(entry);
 		const flowsheet = {
 			name: asText(name),
+			mode: asOneOf(mode, modes),
+			rateUnit: asOneOf(rateUnit, rateUnits),
 			targets: asList(targets).map((target) => {
 				const [item, amount] = asList(target);
-				return { item: asListedItem(ids, item), amount: asAmount(amount) };
+				return { item: asListedItem(ids, item), amount: asPositive(amount) };
 			}),
 			processes: asList(processes).map((process) => {
-				const [recipeIndex, itemIndex, sent] = asList(process);
+				const [recipeIndex, itemIndex, sent, timePerRun] = asList(process);
 				const recipe = asListedRecipe(recipes, recipeIndex);
 				const item = asListedItem(ids, itemIndex);
 				const sentByproducts =
@@ -178,12 +212,21 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 				// The app forgets a Byproduct its Recipe no longer makes, so a URL
 				// can only have one if a later app version edits Recipes another
 				// way. Forgetting it here too keeps such a URL opening (ADR-0004).
-				return forgetUnmadeByproducts(
-					{ recipe, item, sentByproducts },
-					recipes[recipe] ?? fail("Expected the index of a listed Recipe"),
-				);
+				return {
+					...forgetUnmadeByproducts(
+						{ recipe, item, sentByproducts },
+						recipes[recipe] ?? fail("Expected the index of a listed Recipe"),
+					),
+					...asOptionalTimePerRun(timePerRun),
+				};
 			}),
 		};
+		if (
+			flowsheet.mode === "total" &&
+			!flowsheet.targets.every(({ amount }) => amount.isWhole())
+		) {
+			fail("A Target in total mode isn't a whole number");
+		}
 		// Each Item has one Stream for now, and one Process at most fills it.
 		const expanded = flowsheet.processes.map((process) => process.item);
 		if (new Set(expanded).size !== expanded.length) {
@@ -216,6 +259,12 @@ function asText(value: unknown): string {
 	return value;
 }
 
+function asOneOf<T extends string>(value: unknown, options: readonly T[]): T {
+	const found = options.find((option) => option === value);
+	if (found === undefined) fail(`Expected one of ${options.join(", ")}`);
+	return found;
+}
+
 function asItemId(value: unknown): ItemId {
 	const id = asText(value);
 	if (!isItemId(id)) fail("Expected a Minecraft ID");
@@ -241,6 +290,18 @@ function asUnit(value: unknown): Unit {
 	if (value === undefined || value === null) return "pieces";
 	if (value !== "mB") fail("Expected the unit mB");
 	return value;
+}
+
+/** A number above 0, written as `Fraction.toString` writes it. */
+function asPositive(value: unknown): Fraction {
+	const fraction = Fraction.parse(asText(value));
+	if (!fraction?.isPositive()) fail("Expected a fraction above 0");
+	return fraction;
+}
+
+/** The time per Run a Recipe or a Process lists last, when it lists one. */
+function asOptionalTimePerRun(value: unknown): { timePerRun?: Fraction } {
+	return value === undefined ? {} : { timePerRun: asPositive(value) };
 }
 
 /** The ID of the Item at `index` in `ids`. */

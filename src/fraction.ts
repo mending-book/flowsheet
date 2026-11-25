@@ -25,9 +25,33 @@ export class Fraction {
 	 * written without an exponent, as numbers from 0.000001 up are.
 	 */
 	static ofDecimal(n: number): Fraction {
-		const match = /^(\d+)(?:\.(\d+))?$/.exec(String(n));
-		if (!match) throw new RangeError(`${n} isn't a plain decimal number`);
-		const [, whole = "", decimals = ""] = match;
+		const fraction = Fraction.parseDecimal(String(n));
+		if (!fraction) throw new RangeError(`${n} isn't a plain decimal number`);
+		return fraction;
+	}
+
+	/**
+	 * The number `toString` writes as `text`, such as `3` or `7/2`; or null when
+	 * `text` isn't written that way, for example `6/2` or `-1`.
+	 */
+	static parse(text: string): Fraction | null {
+		const match = /^(\d+)(?:\/(\d+))?$/.exec(text);
+		if (!match || match[2] === "0") return null;
+		const parsed = Fraction.reduced(
+			BigInt(match[1] ?? ""),
+			BigInt(match[2] ?? 1),
+		);
+		return parsed.toString() === text ? parsed : null;
+	}
+
+	/**
+	 * The number written in decimal as `text`, such as `2.5` or `.5`, exactly;
+	 * or null when `text` is anything else.
+	 */
+	static parseDecimal(text: string): Fraction | null {
+		const match = /^(\d*)(?:\.(\d*))?$/.exec(text.trim());
+		const [, whole = "", decimals = ""] = match ?? [];
+		if (!match || whole + decimals === "") return null;
 		return Fraction.reduced(
 			BigInt(whole + decimals),
 			10n ** BigInt(decimals.length),
@@ -81,26 +105,12 @@ export class Fraction {
 		return this.numerator === 0n;
 	}
 
-	/**
-	 * Written in decimal, rounded half away from zero to at most `places`
-	 * decimal places: 1/3 to 2 places is `0.33`, 9/2 is `4.5`, and 3 is `3`.
-	 */
-	toDecimal(places: number): string {
-		const scale = 10n ** BigInt(places);
-		const scaled = this.numerator * scale;
-		const size = scaled < 0n ? -scaled : scaled;
-		const remainder = size % this.denominator;
-		const rounded =
-			size / this.denominator + (2n * remainder >= this.denominator ? 1n : 0n);
-		const sign = scaled < 0n && rounded !== 0n ? "-" : "";
-		const decimals = `${rounded % scale}`
-			.padStart(places, "0")
-			.replace(/0+$/, "");
-		return `${sign}${rounded / scale}${decimals && `.${decimals}`}`;
-	}
-
 	isPositive(): boolean {
 		return this.numerator > 0n;
+	}
+
+	isWhole(): boolean {
+		return this.denominator === 1n;
 	}
 
 	/** Written as a whole number, such as `3`, or as `7/2`. */

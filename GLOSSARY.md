@@ -23,7 +23,7 @@ An Item, and how much of it, that a Recipe produces.
 _Avoid_: Result, Product
 
 **Chance Output**:
-An Output that a Recipe produces only with some probability, given as a percentage above 0 and below 100. It counts at its expected amount, so a 30% Output of 1 counts as 0.3 per Run. Amounts that follow from it, such as a Leftover of 1/3, stay exact in the solver and are shown rounded to two decimal places (0.33).
+An Output that a Recipe produces only with some probability, given as a percentage above 0 and below 100. It counts at its expected amount, so a 30% Output of 1 counts as 0.3 per Run. Amounts that follow from it, such as a Leftover of 1/3, stay exact in the solver and are shown rounded to two decimal places and marked with ≈ (≈0.33).
 
 **Run**:
 One execution of a Recipe: its Ingredients are consumed once and its Outputs are produced once.
@@ -32,6 +32,10 @@ _Avoid_: Craft, Batch, Cycle
 **Machine**:
 What carries out a Recipe, named by the user together with any condition it needs: a Crafting Table, a Furnace, Create's "Mixing (Heated)", and so on.
 _Avoid_: Station, Method, Recipe type
+
+**Time per Run**:
+How many seconds one Run of a Recipe takes, when it takes a fixed time: a Crafting Table Recipe has none. A Process can have its own in place of its Recipe's, for example for the RPM chosen for that Process.
+_Avoid_: Duration, Processing time, Cycle time
 
 **Default Recipe**:
 The Recipe pre-selected for an Item that has several Recipes: whichever one the player chose for it most recently, by setting it as default or by picking it in a Flowsheet. Until there is such a choice, or once that Recipe no longer makes the Item, it is the first Recipe that makes the Item.
@@ -59,6 +63,20 @@ _Avoid_: Plan, Blueprint, Schematic (Create's word for a saved build), Tree (a t
 **Target**:
 An Item, and how much of it a Flowsheet is meant to produce, given either as a total or as a rate. A Flowsheet can have several Targets.
 _Avoid_: Goal, Product
+
+**Total mode**:
+The mode of a Flowsheet whose Targets are totals: whole numbers of Items, made by whole numbers of Runs.
+
+**Rate mode**:
+The mode of a Flowsheet whose Targets are rates, so that its Runs, Inputs, and Leftovers are rates too, given per its rate unit.
+_Avoid_: Throughput mode, Speed mode
+
+**Rate unit**:
+The unit of time a Flowsheet in rate mode gives its rates in: per second, per minute, or per hour. Changing it doesn't change a rate, only how it is written: 30 per minute is 0.5 per second.
+_Avoid_: Time unit
+
+**Machine count**:
+How many Machines a Process needs in rate mode: its Runs per second times its time per Run in seconds, rounded up. A Process without a time per Run has none.
 
 **Stream**:
 A flow of one Item inside a Flowsheet, such as "Iron Ingot 1". Processes put their Outputs into it, and Ingredients and Targets draw from it. Two Streams of the same Item never mix.

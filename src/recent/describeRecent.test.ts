@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Bundle } from "../bundle";
+import { type Bundle, emptyFlowsheet } from "../bundle";
+import { Fraction } from "../fraction";
 import { createI18n } from "../i18n";
 import { describeRecent } from "./describeRecent";
 
@@ -21,8 +22,8 @@ const brass: Bundle = {
 	],
 	flowsheets: [
 		{
-			name: "",
-			targets: [{ item: "create:brass_ingot", amount: 64 }],
+			...emptyFlowsheet,
+			targets: [{ item: "create:brass_ingot", amount: Fraction.of(64) }],
 			processes: [],
 		},
 	],
@@ -35,14 +36,33 @@ describe("an entry's description in the Recent Bundles", () => {
 		expect(describeRecent(brass, en).title).toBe("64 × Brass Ingot");
 	});
 
+	it("names a Target in rate mode as a rate per the rate unit", () => {
+		const perMinute: Bundle = {
+			...brass,
+			flowsheets: [
+				{
+					...emptyFlowsheet,
+					mode: "rate",
+					rateUnit: "minute",
+					targets: [{ item: "create:brass_ingot", amount: Fraction.of(30) }],
+					processes: [],
+				},
+			],
+		};
+
+		expect(describeRecent(perMinute, en).title).toBe(
+			"30 × Brass Ingot per minute",
+		);
+	});
+
 	it("counts a fluid Target in mB", () => {
 		const milk: Bundle = {
 			items: [{ id: "minecraft:milk", name: "Milk", unit: "mB" }],
 			recipes: [],
 			flowsheets: [
 				{
-					name: "",
-					targets: [{ item: "minecraft:milk", amount: 1000 }],
+					...emptyFlowsheet,
+					targets: [{ item: "minecraft:milk", amount: Fraction.of(1000) }],
 					processes: [],
 				},
 			],
@@ -56,13 +76,13 @@ describe("an entry's description in the Recent Bundles", () => {
 			...brass,
 			flowsheets: [
 				{
-					name: "",
+					...emptyFlowsheet,
 					targets: [
-						{ item: "create:brass_ingot", amount: 64 },
-						{ item: "create:zinc_ingot", amount: 16 },
-						{ item: "minecraft:copper_ingot", amount: 8 },
-						{ item: "create:brass_ingot", amount: 4 },
-						{ item: "create:zinc_ingot", amount: 2 },
+						{ item: "create:brass_ingot", amount: Fraction.of(64) },
+						{ item: "create:zinc_ingot", amount: Fraction.of(16) },
+						{ item: "minecraft:copper_ingot", amount: Fraction.of(8) },
+						{ item: "create:brass_ingot", amount: Fraction.of(4) },
+						{ item: "create:zinc_ingot", amount: Fraction.of(2) },
 					],
 					processes: [],
 				},
@@ -95,12 +115,12 @@ describe("an entry's description in the Recent Bundles", () => {
 			],
 			flowsheets: [
 				{
-					name: "",
+					...emptyFlowsheet,
 					targets: [
-						{ item: "create:brass_ingot", amount: 64 },
-						{ item: "create:zinc_ingot", amount: 16 },
-						{ item: "minecraft:copper_ingot", amount: 8 },
-						{ item: "create:brass_ingot", amount: 4 },
+						{ item: "create:brass_ingot", amount: Fraction.of(64) },
+						{ item: "create:zinc_ingot", amount: Fraction.of(16) },
+						{ item: "minecraft:copper_ingot", amount: Fraction.of(8) },
+						{ item: "create:brass_ingot", amount: Fraction.of(4) },
 					],
 					processes: [],
 				},
