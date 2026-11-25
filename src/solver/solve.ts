@@ -7,20 +7,33 @@ export interface Amount {
 	amount: Fraction;
 }
 
-export type Solution =
-	| {
-			ok: true;
-			/** The Runs of each of the Flowsheet's Processes, in the same order. */
-			runs: Fraction[];
-			/**
-			 * What the player has to gather, by Item: every Stream no Process
-			 * fills, even when none of it is drawn.
-			 */
-			inputs: Amount[];
-			/** What the Flowsheet makes beyond what it uses, by Item. */
-			leftovers: Amount[];
-	  }
-	| { ok: false; error: SolveError };
+/** What a Stream carries. */
+export interface StreamAmount {
+	/** The Stream's Item. For now each Item has one Stream. */
+	item: ItemId;
+	/** Everything put into the Stream: by the Process that fills it, or as an Input. */
+	putIn: Fraction;
+	/** What is put in beyond what is drawn out. */
+	leftover: Fraction;
+}
+
+/** A Flowsheet that could be solved, and its amounts. */
+export interface Solved {
+	ok: true;
+	/** The Runs of each of the Flowsheet's Processes, in the same order. */
+	runs: Fraction[];
+	/**
+	 * What the player has to gather, by Item: every Stream no Process
+	 * fills, even when none of it is drawn.
+	 */
+	inputs: Amount[];
+	/** What the Flowsheet makes beyond what it uses, by Item. */
+	leftovers: Amount[];
+	/** Every Stream of the Flowsheet: each one drawn from, then each one only filled. */
+	streams: StreamAmount[];
+}
+
+export type Solution = Solved | { ok: false; error: SolveError };
 
 export type SolveError =
 	/**
@@ -127,13 +140,18 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 	}
 
 	const runs: Fraction[] = processes.map(() => Fraction.zero);
+	/** What each Process puts into the Stream it fills, and how much of that is left over. */
+	const filled = new Map<ItemId, Omit<StreamAmount, "item">>();
 	for (const index of order) {
 		const { process, recipe } = processAt(index);
 		const perRun = made[index] ?? Fraction.zero;
 		const needed = drawn.get(process.item) ?? Fraction.zero;
 		const processRuns = needed.dividedBy(perRun).ceil();
 		runs[index] = processRuns;
-		add(leftovers, process.item, processRuns.times(perRun).minus(needed));
+		const putIn = processRuns.times(perRun);
+		const leftover = putIn.minus(needed);
+		filled.set(process.item, { putIn, leftover });
+		add(leftovers, process.item, leftover);
 		for (const { item, amount } of recipe.outputs) {
 			if (item !== process.item) {
 				add(leftovers, item, processRuns.times(Fraction.of(amount)));
@@ -144,6 +162,17 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 		}
 	}
 
+	const streams = [...new Set([...drawn.keys(), ...fillers.keys()])].map(
+		(item): StreamAmount => ({
+			item,
+			// An Input covers exactly what is drawn.
+			...(filled.get(item) ?? {
+				putIn: drawn.get(item) ?? Fraction.zero,
+				leftover: Fraction.zero,
+			}),
+		}),
+	);
+
 	const list = (entries: Iterable<[ItemId, Fraction]>) =>
 		[...entries].map(([item, amount]) => ({ item, amount }));
 	return {
@@ -151,5 +180,6 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 		runs,
 		inputs: list([...drawn].filter(([item]) => !fillers.has(item))),
 		leftovers: list([...leftovers].filter(([, amount]) => !amount.isZero())),
+		streams,
 	};
 }

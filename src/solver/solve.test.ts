@@ -1,59 +1,27 @@
 import { describe, expect, it } from "vitest";
 import {
-	addRecipe,
 	type Bundle,
 	deleteRecipe,
-	emptyBundle,
-	type Flowsheet,
 	type ItemId,
 	type Recipe,
 	replaceRecipe,
 } from "../bundle";
+import {
+	bundleOf,
+	crafting,
+	log,
+	makePickaxe,
+	makePlanks,
+	makeSticks,
+	makeSword,
+	pickaxe,
+	pickaxeFlowsheet,
+	planks,
+	stick,
+	sword,
+	woodworking,
+} from "../testing/woodworking";
 import { type Solution, solve } from "./solve";
-
-const log = "minecraft:oak_log";
-const planks = "minecraft:oak_planks";
-const stick = "minecraft:stick";
-const pickaxe = "minecraft:wooden_pickaxe";
-const sword = "minecraft:wooden_sword";
-
-function crafting(
-	ingredients: [ItemId, number][],
-	outputs: [ItemId, number][],
-): Recipe {
-	return {
-		machine: "Crafting Table",
-		ingredients: ingredients.map(([item, amount]) => ({ item, amount })),
-		outputs: outputs.map(([item, amount]) => ({ item, amount })),
-	};
-}
-
-/** The vanilla wooden tools, each Recipe at the index named below. */
-const woodworking = [
-	crafting([[log, 1]], [[planks, 4]]),
-	crafting([[planks, 2]], [[stick, 4]]),
-	crafting(
-		[
-			[planks, 3],
-			[stick, 2],
-		],
-		[[pickaxe, 1]],
-	),
-	crafting(
-		[
-			[planks, 2],
-			[stick, 1],
-		],
-		[[sword, 1]],
-	),
-];
-const [makePlanks, makeSticks, makePickaxe, makeSword] = [0, 1, 2, 3];
-
-/** A Bundle of `recipes` whose one Flowsheet is `flowsheet`. */
-function bundleOf(recipes: Recipe[], flowsheet: Flowsheet): Bundle {
-	const bundle = recipes.reduce(addRecipe, emptyBundle);
-	return { ...bundle, flowsheets: [flowsheet] };
-}
 
 /** `solution` with every amount written out, as the player reads it. */
 function show(solution: Solution) {
@@ -160,15 +128,49 @@ describe("solving a Flowsheet in total mode", () => {
 	});
 });
 
-describe("a Flowsheet whose Recipes the player edits", () => {
-	const pickaxeBundle = bundleOf(woodworking, {
-		targets: [{ item: pickaxe, amount: 1 }],
-		processes: [
-			{ recipe: makePickaxe, item: pickaxe },
-			{ recipe: makeSticks, item: stick },
-			{ recipe: makePlanks, item: planks },
-		],
+describe("the Streams of a solved Flowsheet", () => {
+	/** What each Stream carries, by its Item, as the player reads it. */
+	function streamsOf(solution: Solution) {
+		if (!solution.ok) throw new Error("The Flowsheet has no solution");
+		return Object.fromEntries(
+			solution.streams.map(({ item, putIn, leftover }) => [
+				item,
+				`${putIn} put in, ${leftover} left over`,
+			]),
+		);
+	}
+
+	it("says how much each Stream is put in, and how much of that is left over", () => {
+		const bundle = bundleOf(woodworking, pickaxeFlowsheet);
+
+		expect(streamsOf(solveFirst(bundle))).toEqual({
+			[pickaxe]: "1 put in, 0 left over",
+			// 1 Stick Run makes 4; the pickaxe draws 2.
+			[stick]: "4 put in, 2 left over",
+			// 2 Plank Runs make 8; the pickaxe draws 3, and the Stick Run 2.
+			[planks]: "8 put in, 3 left over",
+			// An Input covers exactly what is drawn.
+			[log]: "2 put in, 0 left over",
+		});
 	});
+
+	it("includes the Stream of a Process that nothing draws from", () => {
+		const bundle = bundleOf(woodworking, {
+			// The Target was Planks, and the player changed it to Sticks.
+			targets: [{ item: stick, amount: 4 }],
+			processes: [{ recipe: makePlanks, item: planks }],
+		});
+
+		expect(streamsOf(solveFirst(bundle))).toEqual({
+			[stick]: "4 put in, 0 left over",
+			[planks]: "0 put in, 0 left over",
+			[log]: "0 put in, 0 left over",
+		});
+	});
+});
+
+describe("a Flowsheet whose Recipes the player edits", () => {
+	const pickaxeBundle = bundleOf(woodworking, pickaxeFlowsheet);
 
 	it("follows the edited Recipe", () => {
 		const edited = replaceRecipe(

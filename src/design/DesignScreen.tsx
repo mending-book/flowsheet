@@ -8,14 +8,9 @@ import {
 	emptyFlowsheet,
 	expandItem,
 	type Flowsheet,
-	type Ingredient,
 	type Item,
-	type ItemId,
 	isAmount,
-	type Output,
 	parseAmount,
-	type Recipe,
-	recipesMaking,
 	removeTarget,
 	replaceTarget,
 	type Target,
@@ -23,19 +18,25 @@ import {
 import { type Amount, type SolveError, solve } from "../solver/solve";
 import {
 	buttonClass,
+	columnClass,
 	fieldClass,
 	primaryButtonClass,
 	problemClass,
 } from "../styles";
 import type { Edit } from "../url/useBundleInUrl";
+import { flowsheetGraph } from "./graph";
+import { LazyFlowsheetGraph } from "./LazyFlowsheetGraph";
+import { type Expand, MakeWithRecipe } from "./MakeWithRecipe";
+import { useNames } from "./useNames";
 
 /** The index of the Flowsheet the screen shows: the Bundle's only one, for now (#10 adds more). */
 const openFlowsheet = 0;
 
 /**
- * The Design screen: the Flowsheet's Targets, and its results as lists of
- * Processes, Inputs, and Leftovers. The player expands an Input into a Process
- * by picking a Recipe that makes it.
+ * The Design screen: the Flowsheet's Targets, and its results drawn as a
+ * graph and as lists of Processes, Inputs, and Leftovers. The player expands
+ * an Input into a Process by picking a Recipe that makes it. Its content
+ * stays in the page's column, but the graph spans the whole window.
  */
 export function DesignScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 	const { t } = useTranslation();
@@ -44,7 +45,9 @@ export function DesignScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 		edit((bundle) => changeFlowsheet(bundle, openFlowsheet, change));
 
 	if (bundle.items.length === 0) {
-		return <p className="text-gray-600">{t("design.noItems")}</p>;
+		return (
+			<p className={`${columnClass} text-gray-600`}>{t("design.noItems")}</p>
+		);
 	}
 
 	return (
@@ -73,28 +76,6 @@ export function DesignScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 	);
 }
 
-/** Names the Bundle's Items as the player sees them. */
-function useNames(items: Item[]) {
-	const { t } = useTranslation();
-	const byId = new Map(items.map((item) => [item.id, item]));
-	const nameOf = (id: ItemId) => {
-		const item = byId.get(id);
-		return item ? displayName(item) : id;
-	};
-	const amountText = (amount: { toString(): string }, id: ItemId) =>
-		t("recipe.amountOf", { amount: amount.toString(), item: nameOf(id) });
-	const recipeText = (recipe: Recipe) => {
-		const list = (entries: (Ingredient | Output)[]) =>
-			entries.map(({ item, amount }) => amountText(amount, item)).join(" + ");
-		return t("design.recipe", {
-			machine: recipe.machine,
-			ingredients: list(recipe.ingredients),
-			outputs: list(recipe.outputs),
-		});
-	};
-	return { nameOf, amountText, recipeText };
-}
-
 function Targets({
 	targets,
 	items,
@@ -112,7 +93,10 @@ function Targets({
 	const { nameOf } = useNames(items);
 
 	return (
-		<section aria-labelledby="targets-heading" className="space-y-3">
+		<section
+			aria-labelledby="targets-heading"
+			className={`${columnClass} space-y-3`}
+		>
 			<h2 id="targets-heading" className="text-xl font-semibold">
 				{t("design.targets")}
 			</h2>
@@ -317,7 +301,10 @@ function NewTarget({
 	);
 }
 
-/** The solved Flowsheet: each Process with its Runs, the Inputs, and the Leftovers, or why it can't be solved. */
+/**
+ * The solved Flowsheet, as a graph and as lists: each Process with its Runs,
+ * the Inputs, and the Leftovers. Or why it can't be solved.
+ */
 function Results({
 	bundle,
 	flowsheet,
@@ -325,7 +312,7 @@ function Results({
 }: {
 	bundle: Bundle;
 	flowsheet: Flowsheet;
-	onExpand: (item: ItemId, recipe: number) => void;
+	onExpand: Expand;
 }) {
 	const { t } = useTranslation();
 	const { nameOf, amountText, recipeText } = useNames(bundle.items);
@@ -359,7 +346,7 @@ function Results({
 		return (
 			<p
 				role="alert"
-				className="rounded-lg border border-red-300 bg-red-50 p-4"
+				className={`${columnClass} rounded-lg border border-red-300 bg-red-50 p-4`}
 			>
 				{describe(solution.error)}
 			</p>
@@ -381,84 +368,83 @@ function Results({
 
 	return (
 		<>
-			<section aria-labelledby="processes-heading" className="space-y-3">
-				<h2 id="processes-heading" className="text-xl font-semibold">
-					{t("design.processes")}
-				</h2>
-				{flowsheet.processes.length === 0 ? (
-					<p className="text-gray-600">{t("design.noProcesses")}</p>
-				) : (
-					<ul className="space-y-2">
-						{flowsheet.processes.map((process, index) => (
-							<li
-								key={process.item}
-								className="flex flex-wrap items-start justify-between gap-x-4 rounded-lg border border-gray-300 px-4 py-2"
-							>
-								{/* Two Processes can use the same Recipe, so each is named by the Item it was added for. */}
-								<div>
-									<h3 className="font-semibold" title={process.item}>
-										{nameOf(process.item)}
-									</h3>
-									<p className="text-sm text-gray-600">
-										{recipeTextAt(process.recipe)}
-									</p>
-								</div>
-								<span className="font-semibold">
-									{t("design.runs", {
-										runs: solution.runs[index]?.toString(),
-									})}
-								</span>
-							</li>
-						))}
-					</ul>
-				)}
+			<section aria-labelledby="graph-heading" className="space-y-3">
+				<div className={`${columnClass} space-y-1`}>
+					<h2 id="graph-heading" className="text-xl font-semibold">
+						{t("graph.heading")}
+					</h2>
+					<p className="text-sm text-gray-600">{t("graph.hint")}</p>
+				</div>
+				<LazyFlowsheetGraph
+					graph={flowsheetGraph(bundle, flowsheet, solution)}
+					bundle={bundle}
+					onExpand={onExpand}
+				/>
 			</section>
 
-			<section aria-labelledby="inputs-heading" className="space-y-3">
-				<h2 id="inputs-heading" className="text-xl font-semibold">
-					{t("design.inputs")}
-				</h2>
-				<p className="text-sm text-gray-600">{t("design.inputsHint")}</p>
-				<ul className="space-y-2">
-					{solution.inputs.map(({ item, amount }) => {
-						const recipes = recipesMaking(bundle, item);
-						return (
+			<div className={`${columnClass} space-y-8`}>
+				<section aria-labelledby="processes-heading" className="space-y-3">
+					<h2 id="processes-heading" className="text-xl font-semibold">
+						{t("design.processes")}
+					</h2>
+					{flowsheet.processes.length === 0 ? (
+						<p className="text-gray-600">{t("design.noProcesses")}</p>
+					) : (
+						<ul className="space-y-2">
+							{flowsheet.processes.map((process, index) => (
+								<li
+									key={process.item}
+									className="flex flex-wrap items-start justify-between gap-x-4 rounded-lg border border-gray-300 px-4 py-2"
+								>
+									{/* Two Processes can use the same Recipe, so each is named by the Item it was added for. */}
+									<div>
+										<h3 className="font-semibold" title={process.item}>
+											{nameOf(process.item)}
+										</h3>
+										<p className="text-sm text-gray-600">
+											{recipeTextAt(process.recipe)}
+										</p>
+									</div>
+									<span className="font-semibold">
+										{t("design.runs", {
+											runs: solution.runs[index]?.toString(),
+										})}
+									</span>
+								</li>
+							))}
+						</ul>
+					)}
+				</section>
+
+				<section aria-labelledby="inputs-heading" className="space-y-3">
+					<h2 id="inputs-heading" className="text-xl font-semibold">
+						{t("design.inputs")}
+					</h2>
+					<p className="text-sm text-gray-600">{t("design.inputsHint")}</p>
+					<ul className="space-y-2">
+						{solution.inputs.map(({ item, amount }) => (
 							<li
 								key={item}
 								className="flex flex-wrap items-center justify-between gap-2"
 							>
 								<span title={item}>{amountText(amount, item)}</span>
-								{recipes.length > 0 && (
-									<select
-										value=""
-										onChange={(event) =>
-											onExpand(item, Number(event.target.value))
-										}
-										aria-label={t("design.makeWithOf", { item: nameOf(item) })}
-										className={`${fieldClass()} max-w-full text-sm`}
-									>
-										<option value="" disabled>
-											{t("design.makeWith")}
-										</option>
-										{recipes.map((index) => (
-											<option key={index} value={index}>
-												{recipeTextAt(index)}
-											</option>
-										))}
-									</select>
-								)}
+								<MakeWithRecipe
+									bundle={bundle}
+									item={item}
+									onExpand={onExpand}
+								/>
 							</li>
-						);
-					})}
-				</ul>
-			</section>
+						))}
+					</ul>
+				</section>
 
-			<section aria-labelledby="leftovers-heading" className="space-y-3">
-				<h2 id="leftovers-heading" className="text-xl font-semibold">
-					{t("design.leftovers")}
-				</h2>
-				{amounts(solution.leftovers, t("design.noLeftovers"))}
-			</section>
+				<section aria-labelledby="leftovers-heading" className="space-y-3">
+					<h2 id="leftovers-heading" className="text-xl font-semibold">
+						{t("design.leftovers")}
+					</h2>
+					{amounts(solution.leftovers, t("design.noLeftovers"))}
+				</section>
+			</div>
 		</>
 	);
 }

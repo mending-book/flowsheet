@@ -12,3 +12,13 @@ export function fieldClass(problem = false): string {
 
 /** The text that says what a field's problem is. */
 export const problemClass = "mt-1 text-sm text-red-700";
+
+/**
+ * The page's column. Screens keep their content in it; the Design screen's
+ * graph alone spans the whole window.
+ */
+export const columnClass = "mx-auto w-full max-w-3xl";
+
+/** The frame the Flowsheet's graph is drawn in, also while its code loads. */
+export const graphFrameClass =
+	"h-80 w-full overflow-hidden rounded-lg border border-gray-300 bg-gray-50 sm:h-[480px]";
