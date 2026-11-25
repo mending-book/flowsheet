@@ -73,6 +73,9 @@ export const ko: PartialMessages = {
 		noProcesses:
 			"아직 공정이 없습니다. 투입을 레시피로 만들면 공정이 생깁니다.",
 		runs: "{{runs}}회",
+		removeProcessOf: "{{item}} 공정 빼기",
+		confirmRemoveProcess: "{{item}} 공정을 뺄까요?",
+		alsoRemoved: "더 이상 필요 없는 공정도 함께 빠집니다: {{processes}}.",
 		inputs: "투입",
 		inputsHint:
 			"직접 모아야 하는 것입니다. 레시피로 만들면 더 이상 모으지 않아도 됩니다.",
@@ -80,8 +83,8 @@ export const ko: PartialMessages = {
 		makeWithOf: "{{item}}: 레시피로 만들기",
 		leftovers: "남는 것",
 		noLeftovers: "남는 것이 없습니다.",
-		loop: "이 설계에 루프가 있습니다: {{loop}}. 루프는 아직 지원하지 않습니다.",
+		loop: "이 공정은 루프에 들어 있습니다: {{loop}}. 루프는 아직 지원하지 않아 계산에 넣지 않았습니다.",
 		noLongerMakes:
-			"'{{recipe}}' 공정이 더 이상 {{item}}을(를) 만들지 않습니다. 레시피 화면에서 레시피를 고치세요.",
+			"레시피가 더 이상 {{item}}을(를) 만들지 않아 계산에 넣지 않았습니다. 레시피 화면에서 레시피를 고치거나 이 공정을 빼세요.",
 	},
 };
