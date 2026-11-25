@@ -8,7 +8,7 @@ Before pushing, run `npm run check`: type check, lint, tests, and build, the sam
 
 ### Issue tracker
 
-Issues live in GitHub Issues on `y-leven/flowsheet`, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues on `mending-book/flowsheet`, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

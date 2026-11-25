@@ -6,7 +6,11 @@
 		"useIgnoreFile": true
 	},
 	"files": {
-		"ignoreUnknown": false
+		"ignoreUnknown": false,
+		// Claude Code keeps session worktrees in .claude/worktrees/, each with its
+		// own biome.jsonc. "!!" stops the scanner from entering .claude at all;
+		// without it, Biome finds those configs and aborts with "nested root configuration".
+		"includes": ["**", "!!**/.claude"]
 	},
 	"formatter": {
 		"enabled": true,
