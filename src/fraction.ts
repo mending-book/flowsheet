@@ -109,6 +109,10 @@ export class Fraction {
 		return this.numerator > 0n;
 	}
 
+	isNegative(): boolean {
+		return this.numerator < 0n;
+	}
+
 	isWhole(): boolean {
 		return this.denominator === 1n;
 	}

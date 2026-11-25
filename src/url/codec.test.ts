@@ -389,6 +389,83 @@ describe("URL fragment", () => {
 		expect(await roundTrip(sent)).toEqual(sent);
 	});
 
+	it("keeps Flowsheets with Loops", async () => {
+		const log = "minecraft:oak_log";
+		const sapling = "minecraft:oak_sapling";
+		const boneMeal = "minecraft:bone_meal";
+		const seeds = "minecraft:wheat_seeds";
+		const ingot = "minecraft:iron_ingot";
+		const block = "minecraft:iron_block";
+		const looping: Bundle = {
+			items: [sapling, log, seeds, boneMeal, ingot, block].map((id) => ({
+				id,
+				name: "",
+				unit: "pieces",
+			})),
+			recipes: [
+				{
+					machine: "Tree Farm",
+					ingredients: [
+						{ item: sapling, amount: 1 },
+						{ item: boneMeal, amount: 2 },
+					],
+					outputs: [
+						{ item: log, amount: 4 },
+						{ item: sapling, amount: 2 },
+					],
+				},
+				{
+					machine: "Composter",
+					ingredients: [{ item: seeds, amount: 7 }],
+					outputs: [{ item: boneMeal, amount: 1 }],
+				},
+				{
+					machine: "Wheat Farm",
+					ingredients: [{ item: boneMeal, amount: 2 }],
+					outputs: [{ item: seeds, amount: 16 }],
+				},
+				{
+					machine: "Crafting Table",
+					ingredients: [{ item: block, amount: 1 }],
+					outputs: [{ item: ingot, amount: 9 }],
+				},
+				{
+					machine: "Crafting Table",
+					ingredients: [{ item: ingot, amount: 9 }],
+					outputs: [{ item: block, amount: 1 }],
+				},
+			],
+			flowsheets: [
+				{
+					...emptyFlowsheet,
+					name: "Farms",
+					mode: "rate",
+					targets: [{ item: log, amount: Fraction.of(8), stream: 1 }],
+					processes: [
+						{
+							recipe: 0,
+							item: log,
+							stream: 1,
+							draws: { [sapling]: 1, [boneMeal]: 1 },
+							sentByproducts: { [sapling]: 1 },
+						},
+						{ recipe: 1, item: boneMeal, stream: 1, draws: { [seeds]: 1 } },
+						{ recipe: 2, item: seeds, stream: 1, draws: { [boneMeal]: 1 } },
+					],
+				},
+				{
+					...emptyFlowsheet,
+					targets: [{ item: ingot, amount: Fraction.of(1), stream: 1 }],
+					processes: [
+						{ recipe: 3, item: ingot, stream: 1, draws: { [block]: 1 } },
+						{ recipe: 4, item: block, stream: 1, draws: { [ingot]: 1 } },
+					],
+				},
+			],
+		};
+		expect(await roundTrip(looping)).toEqual(looping);
+	});
+
 	describe("after the player edits a Recipe a Process uses", () => {
 		// The Recipe used to turn Andesite Alloy and Zinc Ingots into Brass
 		// Ingots. Now it makes Copper Ingots from Zinc Ingots only.
