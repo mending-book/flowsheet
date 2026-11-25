@@ -8,7 +8,6 @@ import {
 	deleteRecipe,
 	emptyFlowsheet,
 	type Flowsheet,
-	type ItemId,
 	leaveByproduct,
 	processesRemovedWith,
 	type Recipe,
@@ -21,6 +20,7 @@ import { Fraction } from "../fraction";
 import {
 	bundleOf,
 	crafting,
+	fills,
 	log,
 	makePickaxe,
 	makePlanks,
@@ -29,6 +29,8 @@ import {
 	pickaxe,
 	pickaxeFlowsheet,
 	planks,
+	type StreamTuple,
+	separateSticks,
 	stick,
 	sword,
 	target,
@@ -41,14 +43,21 @@ import { type Solution, solve } from "./solve";
  * left out of the results shows its problem in place of its Runs.
  */
 function show(solution: Solution) {
-	const amounts = (list: { item: ItemId; amount: { toString(): string } }[]) =>
-		list.map(({ item, amount }) => [item, amount.toString()]);
 	return {
 		runs: solution.processes.map((result) =>
 			result.kind === "runs" ? result.runs.toString() : result,
 		),
-		inputs: amounts(solution.inputs),
-		leftovers: amounts(solution.leftovers),
+		inputs: solution.inputs.map(({ item, stream, amount }) => [
+			item,
+			stream,
+			amount.toString(),
+		]),
+		// A Byproduct's Leftover is in no Stream.
+		leftovers: solution.leftovers.map(({ item, stream, amount }) =>
+			stream === undefined
+				? [item, amount.toString()]
+				: [item, stream, amount.toString()],
+		),
 	};
 }
 
@@ -62,12 +71,6 @@ function machines(solution: Solution) {
 	);
 }
 
-function solveFirst(bundle: Bundle): Solution {
-	const [flowsheet] = bundle.flowsheets;
-	if (!flowsheet) throw new Error("The Bundle has no Flowsheet");
-	return solve(bundle, flowsheet);
-}
-
 /** The exact amount written as `text`, such as `2.5`. */
 function decimal(text: string): Fraction {
 	const amount = Fraction.parseDecimal(text);
@@ -75,42 +78,23 @@ function decimal(text: string): Fraction {
 	return amount;
 }
 
+function solveFirst(bundle: Bundle): Solution {
+	const [flowsheet] = bundle.flowsheets;
+	if (!flowsheet) throw new Error("The Bundle has no Flowsheet");
+	return solve(bundle, flowsheet);
+}
+
 describe("solving a Flowsheet in total mode", () => {
 	it("rounds Runs up as it goes, so the Streams that feed a Process cover its rounded-up Runs", () => {
-		const bundle = bundleOf(woodworking, {
-			targets: [target(pickaxe, 1)],
-			processes: [
-				{ recipe: makePickaxe, item: pickaxe },
-				{ recipe: makeSticks, item: stick },
-				{ recipe: makePlanks, item: planks },
-			],
-		});
+		const bundle = bundleOf(woodworking, pickaxeFlowsheet);
 
 		expect(show(solveFirst(bundle))).toEqual({
 			runs: ["1", "1", "2"],
-			inputs: [[log, "2"]],
+			inputs: [[log, 1, "2"]],
 			leftovers: [
-				[stick, "2"],
-				[planks, "3"],
+				[stick, 1, "2"],
+				[planks, 1, "3"],
 			],
-		});
-	});
-
-	it("runs one Process for every use of an Item, since its uses share one Stream", () => {
-		const bundle = bundleOf(woodworking, {
-			targets: [target(pickaxe, 1), target(sword, 1)],
-			processes: [
-				{ recipe: makePickaxe, item: pickaxe },
-				{ recipe: makeSword, item: sword },
-				{ recipe: makeSticks, item: stick },
-			],
-		});
-
-		expect(show(solveFirst(bundle))).toEqual({
-			runs: ["1", "1", "1"],
-			// 3 + 2 for the tools, and 2 for the one Stick Run
-			inputs: [[planks, "7"]],
-			leftovers: [[stick, "1"]],
 		});
 	});
 
@@ -127,34 +111,82 @@ describe("solving a Flowsheet in total mode", () => {
 			],
 		};
 		const bundle = bundleOf([electrolysis], {
-			targets: [target(hydrogen, 3)],
-			processes: [{ recipe: 0, item: hydrogen }],
+			targets: [target([hydrogen, 1], 3)],
+			processes: [fills(0, [hydrogen, 1], [[water, 1]])],
 		});
 
 		expect(show(solveFirst(bundle))).toEqual({
 			runs: ["2"],
-			inputs: [[water, "4"]],
+			inputs: [[water, 1, "4"]],
 			leftovers: [
-				[hydrogen, "1"],
+				[hydrogen, 1, "1"],
 				[oxygen, "2"],
 			],
 		});
 	});
 
-	it("lists every Item that isn't expanded as an Input, even when none of it is needed", () => {
+	it("lists every Stream no Process fills as an Input, even when none of it is needed", () => {
 		const bundle = bundleOf(woodworking, {
 			// The Target was Planks, and the player changed it to Sticks.
-			targets: [target(stick, 4)],
-			processes: [{ recipe: makePlanks, item: planks }],
+			targets: [target([stick, 1], 4)],
+			processes: [fills(makePlanks, [planks, 1], [[log, 1]])],
 		});
 
 		expect(show(solveFirst(bundle))).toEqual({
 			runs: ["0"],
 			inputs: [
-				[stick, "4"],
-				[log, "0"],
+				[stick, 1, "4"],
+				[log, 1, "0"],
 			],
 			leftovers: [],
+		});
+	});
+});
+
+describe("separate Streams of the same Item", () => {
+	it("runs one Process for every use of an Item that shares its Stream", () => {
+		const bundle = bundleOf(woodworking, {
+			targets: [target([pickaxe, 1], 1), target([sword, 1], 1)],
+			processes: [
+				fills(
+					makePickaxe,
+					[pickaxe, 1],
+					[
+						[planks, 1],
+						[stick, 1],
+					],
+				),
+				fills(
+					makeSword,
+					[sword, 1],
+					[
+						[planks, 1],
+						[stick, 1],
+					],
+				),
+				fills(makeSticks, [stick, 1], [[planks, 1]]),
+			],
+		});
+
+		expect(show(solveFirst(bundle))).toEqual({
+			runs: ["1", "1", "1"],
+			// 3 + 2 for the tools, and 2 for the one Stick Run
+			inputs: [[planks, 1, "7"]],
+			leftovers: [[stick, 1, "1"]],
+		});
+	});
+
+	it("runs a Process for each Stream, and leaves each Stream's Leftover in it", () => {
+		const bundle = bundleOf(woodworking, separateSticks);
+
+		expect(show(solveFirst(bundle))).toEqual({
+			runs: ["1", "1", "1", "1"],
+			// 3 + 2 for the tools, and 2 for each Stick Run
+			inputs: [[planks, 1, "9"]],
+			leftovers: [
+				[stick, 1, "2"],
+				[stick, 2, "3"],
+			],
 		});
 	});
 });
@@ -174,15 +206,15 @@ describe("solving a Flowsheet in rate mode", () => {
 		const bundle = bundleOf([pressing], {
 			mode: "rate",
 			rateUnit: "minute",
-			targets: [target(sheet, 30)],
-			processes: [{ recipe: 0, item: sheet }],
+			targets: [target([sheet, 1], 30)],
+			processes: [fills(0, [sheet, 1], [[ingot, 1]])],
 		});
 
 		const solution = solveFirst(bundle);
 		expect(show(solution)).toEqual({
 			// per minute: 0.5 Runs per second
 			runs: ["30"],
-			inputs: [[ingot, "30"]],
+			inputs: [[ingot, 1, "30"]],
 			leftovers: [],
 		});
 		// 0.5 Runs per second × 2.5 seconds = 1.25, rounded up
@@ -193,8 +225,8 @@ describe("solving a Flowsheet in rate mode", () => {
 		const bundle = bundleOf([pressing], {
 			mode: "rate",
 			rateUnit: "minute",
-			targets: [target(sheet, 30)],
-			processes: [{ recipe: 0, item: sheet }],
+			targets: [target([sheet, 1], 30)],
+			processes: [fills(0, [sheet, 1], [[ingot, 1]])],
 		});
 		const perSecond = changeFlowsheet(bundle, 0, (flowsheet) =>
 			changeRateUnit(flowsheet, "second"),
@@ -202,11 +234,11 @@ describe("solving a Flowsheet in rate mode", () => {
 
 		const solution = solveFirst(perSecond);
 		expect(perSecond.flowsheets[0]?.targets).toEqual([
-			target(sheet, decimal("0.5")),
+			target([sheet, 1], decimal("0.5")),
 		]);
 		expect(show(solution)).toEqual({
 			runs: ["1/2"],
-			inputs: [[ingot, "1/2"]],
+			inputs: [[ingot, 1, "1/2"]],
 			leftovers: [],
 		});
 		expect(machines(solution)).toEqual(["2"]);
@@ -216,8 +248,8 @@ describe("solving a Flowsheet in rate mode", () => {
 		const bundle = bundleOf([pressing], {
 			mode: "rate",
 			rateUnit: "minute",
-			targets: [target(sheet, 1)],
-			processes: [{ recipe: 0, item: sheet }],
+			targets: [target([sheet, 1], 1)],
+			processes: [fills(0, [sheet, 1], [[ingot, 1]])],
 		});
 		const perSecond = changeFlowsheet(bundle, 0, (flowsheet) =>
 			changeRateUnit(flowsheet, "second"),
@@ -231,7 +263,7 @@ describe("solving a Flowsheet in rate mode", () => {
 
 		expect(show(solveFirst(perSecond))).toMatchObject({ runs: ["1/60"] });
 		expect(show(solveFirst(perHour))).toMatchObject({ runs: ["60"] });
-		expect(perMinute.flowsheets[0]?.targets).toEqual([target(sheet, 1)]);
+		expect(perMinute.flowsheets[0]?.targets).toEqual([target([sheet, 1], 1)]);
 	});
 
 	/** Makes 1 Iron Ingot per Run, in 10 seconds. */
@@ -244,10 +276,10 @@ describe("solving a Flowsheet in rate mode", () => {
 	const sheets: Partial<Flowsheet> = {
 		mode: "rate",
 		rateUnit: "minute",
-		targets: [target(sheet, 30)],
+		targets: [target([sheet, 1], 30)],
 		processes: [
-			{ recipe: 0, item: sheet },
-			{ recipe: 1, item: ingot },
+			fills(0, [sheet, 1], [[ingot, 1]]),
+			fills(1, [ingot, 1], [["minecraft:raw_iron", 1]]),
 		],
 	};
 
@@ -265,8 +297,8 @@ describe("solving a Flowsheet in rate mode", () => {
 	const sticks: Partial<Flowsheet> = {
 		mode: "rate",
 		rateUnit: "minute",
-		targets: [target(stick, 60)],
-		processes: [{ recipe: makeSticks, item: stick }],
+		targets: [target([stick, 1], 60)],
+		processes: [fills(makeSticks, [stick, 1], [[planks, 1]])],
 	};
 
 	it("counts no Machines for a Process whose Recipe has no time per Run", () => {
@@ -299,13 +331,13 @@ describe("solving a Flowsheet in rate mode", () => {
 		const bundle = bundleOf([electrolysis], {
 			mode: "rate",
 			rateUnit: "second",
-			targets: [target(hydrogen, 3)],
-			processes: [{ recipe: 0, item: hydrogen }],
+			targets: [target([hydrogen, 1], 3)],
+			processes: [fills(0, [hydrogen, 1], [[water, 1]])],
 		});
 
 		expect(show(solveFirst(bundle))).toEqual({
 			runs: ["3/2"],
-			inputs: [[water, "3"]],
+			inputs: [[water, 1, "3"]],
 			leftovers: [[oxygen, "3/2"]],
 		});
 	});
@@ -315,18 +347,18 @@ describe("solving a Flowsheet in rate mode", () => {
 			const bundle = bundleOf([pressing], {
 				mode: "rate",
 				rateUnit: "second",
-				targets: [target(sheet, decimal("0.5"))],
-				processes: [{ recipe: 0, item: sheet }],
+				targets: [target([sheet, 1], decimal("0.5"))],
+				processes: [fills(0, [sheet, 1], [[ingot, 1]])],
 			});
 			const total = changeFlowsheet(bundle, 0, (flowsheet) =>
 				changeMode(flowsheet, "total"),
 			);
 
 			const solution = solveFirst(total);
-			expect(total.flowsheets[0]?.targets).toEqual([target(sheet, 1)]);
+			expect(total.flowsheets[0]?.targets).toEqual([target([sheet, 1], 1)]);
 			expect(show(solution)).toEqual({
 				runs: ["1"],
-				inputs: [[ingot, "1"]],
+				inputs: [[ingot, 1, "1"]],
 				leftovers: [],
 			});
 			expect(machines(solution)).toEqual([null]);
@@ -336,8 +368,8 @@ describe("solving a Flowsheet in rate mode", () => {
 			const bundle = bundleOf([pressing], {
 				mode: "total",
 				rateUnit: "minute",
-				targets: [target(sheet, 64)],
-				processes: [{ recipe: 0, item: sheet }],
+				targets: [target([sheet, 1], 64)],
+				processes: [fills(0, [sheet, 1], [[ingot, 1]])],
 			});
 			const rate = changeFlowsheet(bundle, 0, (flowsheet) =>
 				changeMode(flowsheet, "rate"),
@@ -355,6 +387,16 @@ describe("a Recipe with Chance Outputs", () => {
 	const gravel = "minecraft:gravel";
 	const flint = "minecraft:flint";
 	const nugget = "minecraft:iron_nugget";
+	const cobblestone = "minecraft:cobblestone";
+	/** Crushing Cobblestone into Gravel, with a 10% chance of Flint. */
+	const crushing: Recipe = {
+		machine: "Crushing",
+		ingredients: [{ item: cobblestone, amount: 1 }],
+		outputs: [
+			{ item: gravel, amount: 1 },
+			{ item: flint, amount: 1, chance: 10 },
+		],
+	};
 
 	it("counts a Chance Output at its expected amount", () => {
 		const washing: Recipe = {
@@ -366,61 +408,43 @@ describe("a Recipe with Chance Outputs", () => {
 			],
 		};
 		const bundle = bundleOf([washing], {
-			targets: [target(nugget, 2)],
-			processes: [{ recipe: 0, item: nugget }],
+			targets: [target([nugget, 1], 2)],
+			processes: [fills(0, [nugget, 1], [[gravel, 1]])],
 		});
 
 		expect(show(solveFirst(bundle))).toEqual({
 			// 2 Iron Nuggets at 1/8 per Run, and 1/4 Flint per Run
 			runs: ["16"],
-			inputs: [[gravel, "16"]],
+			inputs: [[gravel, 1, "16"]],
 			leftovers: [[flint, "4"]],
 		});
 	});
 
 	it("counts Chance Outputs without floating-point error", () => {
-		const cobblestone = "minecraft:cobblestone";
-		const crushing: Recipe = {
-			machine: "Crushing",
-			ingredients: [{ item: cobblestone, amount: 1 }],
-			outputs: [
-				{ item: gravel, amount: 1 },
-				{ item: flint, amount: 1, chance: 10 },
-			],
-		};
 		const bundle = bundleOf([crushing], {
-			targets: [target(flint, 3)],
-			processes: [{ recipe: 0, item: flint }],
+			targets: [target([flint, 1], 3)],
+			processes: [fills(0, [flint, 1], [[cobblestone, 1]])],
 		});
 
 		// In floating point, 3 / 0.1 is 30.000000000000004, which rounds up to 31.
 		expect(show(solveFirst(bundle))).toEqual({
 			runs: ["30"],
-			inputs: [[cobblestone, "30"]],
+			inputs: [[cobblestone, 1, "30"]],
 			leftovers: [[gravel, "30"]],
 		});
 	});
 
 	it("counts a Chance Output sent into a Stream at its expected amount", () => {
-		const cobblestone = "minecraft:cobblestone";
-		const crushing: Recipe = {
-			machine: "Crushing",
-			ingredients: [{ item: cobblestone, amount: 1 }],
-			outputs: [
-				{ item: gravel, amount: 1 },
-				{ item: flint, amount: 1, chance: 10 },
-			],
-		};
 		const bundle = bundleOf(
 			[crushing],
 			sendByproduct(
 				{
 					...emptyFlowsheet,
-					targets: [target(gravel, 30), target(flint, 5)],
-					processes: [{ recipe: 0, item: gravel }],
+					targets: [target([gravel, 1], 30), target([flint, 1], 5)],
+					processes: [fills(0, [gravel, 1], [[cobblestone, 1]])],
 				},
 				0,
-				flint,
+				{ item: flint, stream: 1 },
 			),
 		);
 
@@ -428,8 +452,8 @@ describe("a Recipe with Chance Outputs", () => {
 		expect(show(solveFirst(bundle))).toEqual({
 			runs: ["30"],
 			inputs: [
-				[flint, "2"],
-				[cobblestone, "30"],
+				[flint, 1, "2"],
+				[cobblestone, 1, "30"],
 			],
 			leftovers: [],
 		});
@@ -439,7 +463,7 @@ describe("a Recipe with Chance Outputs", () => {
 		const ore = "minecraft:iron_ore";
 		const crushed = "create:crushed_raw_iron";
 		const experience = "create:experience_nugget";
-		const crushing: Recipe = {
+		const oreCrushing: Recipe = {
 			machine: "Crushing",
 			ingredients: [{ item: ore, amount: 1 }],
 			outputs: [
@@ -448,17 +472,17 @@ describe("a Recipe with Chance Outputs", () => {
 				{ item: experience, amount: 1, chance: 75 },
 			],
 		};
-		const bundle = bundleOf([crushing], {
-			targets: [target(crushed, 10)],
-			processes: [{ recipe: 0, item: crushed }],
+		const bundle = bundleOf([oreCrushing], {
+			targets: [target([crushed, 1], 10)],
+			processes: [fills(0, [crushed, 1], [[ore, 1]])],
 		});
 
 		expect(show(solveFirst(bundle))).toEqual({
 			// 1.75 Crushed Raw Iron per Run
 			runs: ["6"],
-			inputs: [[ore, "6"]],
+			inputs: [[ore, 1, "6"]],
 			leftovers: [
-				[crushed, "1/2"],
+				[crushed, 1, "1/2"],
 				[experience, "9/2"],
 			],
 		});
@@ -481,8 +505,18 @@ describe("a Recipe with fluids", () => {
 			outputs: [{ item: chocolate, amount: 250 }],
 		};
 		const allInPieces = bundleOf([mixing], {
-			targets: [target(chocolate, 600)],
-			processes: [{ recipe: 0, item: chocolate }],
+			targets: [target([chocolate, 1], 600)],
+			processes: [
+				fills(
+					0,
+					[chocolate, 1],
+					[
+						[milk, 1],
+						[sugar, 1],
+						[cocoa, 1],
+					],
+				),
+			],
 		});
 		const bundle = [milk, chocolate].reduce(
 			(bundle, fluid) => setItemUnit(bundle, fluid, "mB"),
@@ -499,11 +533,11 @@ describe("a Recipe with fluids", () => {
 			// 600 mB of Chocolate at 250 mB per Run
 			runs: ["3"],
 			inputs: [
-				[milk, "750"],
-				[sugar, "3"],
-				[cocoa, "3"],
+				[milk, 1, "750"],
+				[sugar, 1, "3"],
+				[cocoa, 1, "3"],
 			],
-			leftovers: [[chocolate, "150"]],
+			leftovers: [[chocolate, 1, "150"]],
 		});
 	});
 });
@@ -528,65 +562,62 @@ describe("a Flowsheet that sends Byproducts into Streams", () => {
 		crafting([[planks, 1]], [[sawdust, 2]]),
 	];
 	const [sawPlanks, crushLogs, crushPlanks] = [0, 1, 2];
+	const sawdust1 = { item: sawdust, stream: 1 };
 
 	/**
 	 * A Bundle of `sawmilling` whose one Flowsheet is `flowsheet`, with its first
-	 * Process sending its Sawdust into the Sawdust Stream.
+	 * Process sending its Sawdust into Sawdust 1.
 	 */
-	function sawdustSent(flowsheet: Partial<Flowsheet>): Bundle {
-		return bundleOf(
-			sawmilling,
-			sendByproduct({ ...emptyFlowsheet, ...flowsheet }, 0, sawdust),
-		);
+	function sawdustSent(flowsheet: Flowsheet): Bundle {
+		return bundleOf(sawmilling, sendByproduct(flowsheet, 0, sawdust1));
 	}
+
+	/** Sawing 12 Planks and crushing Logs for 6 Sawdust. */
+	const sawingAndCrushing: Flowsheet = {
+		...emptyFlowsheet,
+		targets: [target([planks, 1], 12), target([sawdust, 1], 6)],
+		processes: [
+			fills(sawPlanks, [planks, 1], [[log, 1]]),
+			fills(crushLogs, [sawdust, 1], [[log, 1]]),
+		],
+	};
 
 	it("in rate mode, runs the Process that fills a Stream for exactly what its Byproducts don't cover", () => {
 		const bundle = sawdustSent({
+			...sawingAndCrushing,
 			mode: "rate",
 			rateUnit: "minute",
-			targets: [target(planks, 9), target(sawdust, 6)],
-			processes: [
-				{ recipe: sawPlanks, item: planks },
-				{ recipe: crushLogs, item: sawdust },
-			],
+			targets: [target([planks, 1], 9), target([sawdust, 1], 6)],
 		});
 
 		expect(show(solveFirst(bundle))).toEqual({
 			// 3/2 sawing Runs give 3/2 Sawdust, so 9/2 are left for the Crusher
 			runs: ["3/2", "9/8"],
-			inputs: [[log, "21/8"]],
+			inputs: [[log, 1, "21/8"]],
 			leftovers: [],
 		});
 	});
 
 	it("runs the Process that fills a Stream only for what its Byproducts don't cover", () => {
-		const bundle = sawdustSent({
-			targets: [target(planks, 12), target(sawdust, 6)],
-			processes: [
-				{ recipe: sawPlanks, item: planks },
-				{ recipe: crushLogs, item: sawdust },
-			],
-		});
-
-		expect(show(solveFirst(bundle))).toEqual({
+		expect(show(solveFirst(sawdustSent(sawingAndCrushing)))).toEqual({
 			// 2 Sawdust come from sawing, so 4 are left for 1 Crusher Run
 			runs: ["2", "1"],
-			inputs: [[log, "3"]],
+			inputs: [[log, 1, "3"]],
 			leftovers: [],
 		});
 	});
 
 	it("gathers what Byproducts don't cover when no Process fills the Stream", () => {
 		const bundle = sawdustSent({
-			targets: [target(planks, 12), target(sawdust, 6)],
-			processes: [{ recipe: sawPlanks, item: planks }],
+			...sawingAndCrushing,
+			processes: [fills(sawPlanks, [planks, 1], [[log, 1]])],
 		});
 
 		expect(show(solveFirst(bundle))).toEqual({
 			runs: ["2"],
 			inputs: [
-				[sawdust, "4"],
-				[log, "2"],
+				[sawdust, 1, "4"],
+				[log, 1, "2"],
 			],
 			leftovers: [],
 		});
@@ -594,30 +625,52 @@ describe("a Flowsheet that sends Byproducts into Streams", () => {
 
 	it("runs the Process that fills a Stream 0 times when Byproducts make more than is drawn, and leaves the rest over", () => {
 		const bundle = sawdustSent({
-			targets: [target(planks, 30), target(sawdust, 3)],
-			processes: [
-				{ recipe: sawPlanks, item: planks },
-				{ recipe: crushLogs, item: sawdust },
-			],
+			...sawingAndCrushing,
+			targets: [target([planks, 1], 30), target([sawdust, 1], 3)],
 		});
 
 		expect(show(solveFirst(bundle))).toEqual({
 			runs: ["5", "0"],
-			inputs: [[log, "5"]],
-			leftovers: [[sawdust, "2"]],
+			inputs: [[log, 1, "5"]],
+			leftovers: [[sawdust, 1, "2"]],
 		});
 	});
 
 	it("leaves Byproducts over when no Stream draws them", () => {
 		const bundle = sawdustSent({
-			targets: [target(planks, 12)],
-			processes: [{ recipe: sawPlanks, item: planks }],
+			...emptyFlowsheet,
+			targets: [target([planks, 1], 12)],
+			processes: [fills(sawPlanks, [planks, 1], [[log, 1]])],
 		});
 
 		expect(show(solveFirst(bundle))).toEqual({
 			runs: ["2"],
-			inputs: [[log, "2"]],
-			leftovers: [[sawdust, "2"]],
+			inputs: [[log, 1, "2"]],
+			leftovers: [[sawdust, 1, "2"]],
+		});
+	});
+
+	it("supplies only the Stream a Byproduct is sent into, not another Stream of its Item", () => {
+		const bundle = bundleOf(
+			sawmilling,
+			sendByproduct(
+				{
+					...sawingAndCrushing,
+					targets: [...sawingAndCrushing.targets, target([sawdust, 2], 3)],
+				},
+				0,
+				{ item: sawdust, stream: 2 },
+			),
+		);
+
+		expect(show(solveFirst(bundle))).toEqual({
+			// Sawdust 1 gets nothing from sawing, so crushing makes all 6.
+			runs: ["2", "2"],
+			inputs: [
+				[sawdust, 2, "1"],
+				[log, 1, "4"],
+			],
+			leftovers: [[sawdust, 1, "2"]],
 		});
 	});
 
@@ -630,14 +683,14 @@ describe("a Flowsheet that sends Byproducts into Streams", () => {
 			sendByproduct(
 				{
 					...emptyFlowsheet,
-					targets: [target(sawdust, 10)],
+					targets: [target([sawdust, 1], 10)],
 					processes: [
-						{ recipe: crushPlanks, item: sawdust },
-						{ recipe: sawPlanks, item: planks },
+						fills(crushPlanks, [sawdust, 1], [[planks, 1]]),
+						fills(sawPlanks, [planks, 1], [[log, 1]]),
 					],
 				},
 				1,
-				sawdust,
+				sawdust1,
 			),
 		);
 
@@ -645,40 +698,34 @@ describe("a Flowsheet that sends Byproducts into Streams", () => {
 
 		expect(show(solveFirst(bundle))).toEqual({
 			runs: [interdependent, interdependent],
-			inputs: [[sawdust, "10"]],
+			inputs: [[sawdust, 1, "10"]],
 			leftovers: [],
 		});
 	});
 
+	/** What sawing and crushing need and leave when sawing leaves its Sawdust over. */
+	const sawdustLeftOver = {
+		runs: ["2", "2"],
+		inputs: [[log, 1, "4"]],
+		leftovers: [
+			[sawdust, 1, "2"],
+			[sawdust, "2"],
+		],
+	};
+
 	it("leaves a Byproduct over again when the player takes it back out of the Stream", () => {
-		const sent = sawdustSent({
-			targets: [target(planks, 12), target(sawdust, 6)],
-			processes: [
-				{ recipe: sawPlanks, item: planks },
-				{ recipe: crushLogs, item: sawdust },
-			],
-		});
-		const left = changeFlowsheet(sent, 0, (flowsheet) =>
-			leaveByproduct(flowsheet, 0, sawdust),
+		const left = changeFlowsheet(
+			sawdustSent(sawingAndCrushing),
+			0,
+			(flowsheet) => leaveByproduct(flowsheet, 0, sawdust),
 		);
 
-		expect(show(solveFirst(left))).toEqual({
-			runs: ["2", "2"],
-			inputs: [[log, "4"]],
-			leftovers: [[sawdust, "4"]],
-		});
+		expect(show(solveFirst(left))).toEqual(sawdustLeftOver);
 	});
 
 	it("forgets where a Byproduct went once its Recipe no longer makes it", () => {
-		const sent = sawdustSent({
-			targets: [target(planks, 12), target(sawdust, 6)],
-			processes: [
-				{ recipe: sawPlanks, item: planks },
-				{ recipe: crushLogs, item: sawdust },
-			],
-		});
 		const withoutSawdust = replaceRecipe(
-			sent,
+			sawdustSent(sawingAndCrushing),
 			sawPlanks,
 			crafting([[log, 1]], [[planks, 6]]),
 		);
@@ -688,20 +735,16 @@ describe("a Flowsheet that sends Byproducts into Streams", () => {
 			sawmilling[sawPlanks] as Recipe,
 		);
 
-		expect(show(solveFirst(withSawdustAgain))).toEqual({
-			runs: ["2", "2"],
-			inputs: [[log, "4"]],
-			leftovers: [[sawdust, "4"]],
-		});
+		expect(show(solveFirst(withSawdustAgain))).toEqual(sawdustLeftOver);
 	});
 });
 
 describe("the Streams of a solved Flowsheet", () => {
-	/** What each Stream carries, by its Item, as the player reads it. */
+	/** What each Stream carries, by its Item and number, as the player reads it. */
 	function streamsOf(solution: Solution) {
 		return Object.fromEntries(
-			solution.streams.map(({ item, putIn, leftover }) => [
-				item,
+			solution.streams.map(({ item, stream, putIn, leftover }) => [
+				`${item} ${stream}`,
 				`${putIn} put in, ${leftover} left over`,
 			]),
 		);
@@ -711,27 +754,37 @@ describe("the Streams of a solved Flowsheet", () => {
 		const bundle = bundleOf(woodworking, pickaxeFlowsheet);
 
 		expect(streamsOf(solveFirst(bundle))).toEqual({
-			[pickaxe]: "1 put in, 0 left over",
+			[`${pickaxe} 1`]: "1 put in, 0 left over",
 			// 1 Stick Run makes 4; the pickaxe draws 2.
-			[stick]: "4 put in, 2 left over",
+			[`${stick} 1`]: "4 put in, 2 left over",
 			// 2 Plank Runs make 8; the pickaxe draws 3, and the Stick Run 2.
-			[planks]: "8 put in, 3 left over",
+			[`${planks} 1`]: "8 put in, 3 left over",
 			// An Input covers exactly what is drawn.
-			[log]: "2 put in, 0 left over",
+			[`${log} 1`]: "2 put in, 0 left over",
+		});
+	});
+
+	it("keeps separate Streams of the same Item apart", () => {
+		const bundle = bundleOf(woodworking, separateSticks);
+
+		expect(streamsOf(solveFirst(bundle))).toMatchObject({
+			// The pickaxe draws 2 Sticks, and the sword 1.
+			[`${stick} 1`]: "4 put in, 2 left over",
+			[`${stick} 2`]: "4 put in, 3 left over",
 		});
 	});
 
 	it("includes the Stream of a Process that nothing draws from", () => {
 		const bundle = bundleOf(woodworking, {
 			// The Target was Planks, and the player changed it to Sticks.
-			targets: [target(stick, 4)],
-			processes: [{ recipe: makePlanks, item: planks }],
+			targets: [target([stick, 1], 4)],
+			processes: [fills(makePlanks, [planks, 1], [[log, 1]])],
 		});
 
 		expect(streamsOf(solveFirst(bundle))).toEqual({
-			[stick]: "4 put in, 0 left over",
-			[planks]: "0 put in, 0 left over",
-			[log]: "0 put in, 0 left over",
+			[`${stick} 1`]: "4 put in, 0 left over",
+			[`${planks} 1`]: "0 put in, 0 left over",
+			[`${log} 1`]: "0 put in, 0 left over",
 		});
 	});
 
@@ -754,32 +807,31 @@ describe("the Streams of a solved Flowsheet", () => {
 		];
 		const [sawPlanks, crushLogs] = [0, 1];
 		const sawing = {
-			recipe: sawPlanks,
-			item: planks,
-			sentByproducts: [sawdust],
+			...fills(sawPlanks, [planks, 1], [[log, 1]]),
+			sentByproducts: { [sawdust]: 1 },
 		};
 
 		it("counts what Byproducts send in next to what the Process that fills the Stream makes", () => {
 			const bundle = bundleOf(sawmilling, {
-				targets: [target(planks, 12), target(sawdust, 6)],
-				processes: [sawing, { recipe: crushLogs, item: sawdust }],
+				targets: [target([planks, 1], 12), target([sawdust, 1], 6)],
+				processes: [sawing, fills(crushLogs, [sawdust, 1], [[log, 1]])],
 			});
 
 			expect(streamsOf(solveFirst(bundle))).toMatchObject({
 				// 2 sawing Runs send 2, and 1 crushing Run makes 4.
-				[sawdust]: "6 put in, 0 left over",
+				[`${sawdust} 1`]: "6 put in, 0 left over",
 			});
 		});
 
 		it("counts what Byproducts send into a Stream no Process fills, with what is beyond what is drawn left over", () => {
 			const bundle = bundleOf(sawmilling, {
-				targets: [target(planks, 30), target(sawdust, 3)],
+				targets: [target([planks, 1], 30), target([sawdust, 1], 3)],
 				processes: [sawing],
 			});
 
 			expect(streamsOf(solveFirst(bundle))).toMatchObject({
 				// 5 sawing Runs send 5; the Target draws 3, so no Input is needed.
-				[sawdust]: "5 put in, 2 left over",
+				[`${sawdust} 1`]: "5 put in, 2 left over",
 			});
 		});
 	});
@@ -797,8 +849,8 @@ describe("a Flowsheet whose Recipes the player edits", () => {
 
 		expect(show(solveFirst(edited))).toEqual({
 			runs: ["1", "1", "2"],
-			inputs: [[log, "2"]],
-			leftovers: [[planks, "3"]],
+			inputs: [[log, 1, "2"]],
+			leftovers: [[planks, 1, "3"]],
 		});
 	});
 
@@ -813,19 +865,50 @@ describe("a Flowsheet whose Recipes the player edits", () => {
 		expect(show(solveFirst(edited))).toEqual({
 			runs: ["1", { kind: "noLongerMakes" }, "1"],
 			inputs: [
-				[stick, "2"],
-				[log, "1"],
+				[stick, 1, "2"],
+				[log, 1, "1"],
 			],
-			leftovers: [[planks, "1"]],
+			leftovers: [[planks, 1, "1"]],
+		});
+	});
+
+	it("draws an Ingredient added to the Recipe later from the first Stream of its Item", () => {
+		// The Planks come from a second Log Stream, the only one there is.
+		const bundle = bundleOf(woodworking, {
+			...pickaxeFlowsheet,
+			processes: [
+				...pickaxeFlowsheet.processes.slice(0, 2),
+				fills(makePlanks, [planks, 1], [[log, 2]]),
+			],
+		});
+		const edited = replaceRecipe(
+			bundle,
+			makeSticks,
+			crafting(
+				[
+					[planks, 2],
+					[log, 1],
+				],
+				[[stick, 4]],
+			),
+		);
+
+		expect(show(solveFirst(edited))).toEqual({
+			runs: ["1", "1", "2"],
+			inputs: [[log, 2, "3"]],
+			leftovers: [
+				[stick, 1, "2"],
+				[planks, 1, "3"],
+			],
 		});
 	});
 
 	const pickaxeSolution = {
 		runs: ["1", "1", "2"],
-		inputs: [[log, "2"]],
+		inputs: [[log, 1, "2"]],
 		leftovers: [
-			[stick, "2"],
-			[planks, "3"],
+			[stick, 1, "2"],
+			[planks, 1, "3"],
 		],
 	};
 
@@ -839,12 +922,11 @@ describe("a Flowsheet whose Recipes the player edits", () => {
 	it("keeps each Process on its own Recipe when a Recipe listed before it is deleted", () => {
 		const charcoal = crafting([[log, 1]], [["minecraft:charcoal", 1]]);
 		const bundle = bundleOf([charcoal, ...woodworking], {
-			targets: [target(pickaxe, 1)],
-			processes: [
-				{ recipe: 1 + makePickaxe, item: pickaxe },
-				{ recipe: 1 + makeSticks, item: stick },
-				{ recipe: 1 + makePlanks, item: planks },
-			],
+			...pickaxeFlowsheet,
+			processes: pickaxeFlowsheet.processes.map((process) => ({
+				...process,
+				recipe: 1 + process.recipe,
+			})),
 		});
 
 		expect(show(solveFirst(deleteRecipe(bundle, 0)))).toEqual(pickaxeSolution);
@@ -859,14 +941,7 @@ describe("removing a Process", () => {
 		);
 
 	it("removes the Processes that only fed it, and its Item is an Input again", () => {
-		const bundle = bundleOf(woodworking, {
-			targets: [target(pickaxe, 1)],
-			processes: [
-				{ recipe: makePickaxe, item: pickaxe },
-				{ recipe: makeSticks, item: stick },
-				{ recipe: makePlanks, item: planks },
-			],
-		});
+		const bundle = bundleOf(woodworking, pickaxeFlowsheet);
 
 		const removed = removeFirst(bundle, 0);
 
@@ -874,68 +949,113 @@ describe("removing a Process", () => {
 		// Nothing draws from the Stick, Planks, and Log Streams any more.
 		expect(show(solveFirst(removed))).toEqual({
 			runs: [],
-			inputs: [[pickaxe, "1"]],
+			inputs: [[pickaxe, 1, "1"]],
 			leftovers: [],
 		});
 	});
 
 	it("keeps a Process that still leads to a Target, such as Sticks shared by a pickaxe and a sword", () => {
 		const bundle = bundleOf(woodworking, {
-			targets: [target(pickaxe, 1), target(sword, 1)],
+			targets: [target([pickaxe, 1], 1), target([sword, 1], 1)],
 			processes: [
-				{ recipe: makePickaxe, item: pickaxe },
-				{ recipe: makeSword, item: sword },
-				{ recipe: makeSticks, item: stick },
-				{ recipe: makePlanks, item: planks },
+				fills(
+					makePickaxe,
+					[pickaxe, 1],
+					[
+						[planks, 1],
+						[stick, 1],
+					],
+				),
+				fills(
+					makeSword,
+					[sword, 1],
+					[
+						[planks, 1],
+						[stick, 1],
+					],
+				),
+				fills(makeSticks, [stick, 1], [[planks, 1]]),
+				fills(makePlanks, [planks, 1], [[log, 1]]),
 			],
 		});
 
 		const removed = removeFirst(bundle, 0);
 
 		expect(removed.flowsheets[0]?.processes).toEqual([
-			{ recipe: makeSword, item: sword },
-			{ recipe: makeSticks, item: stick },
-			{ recipe: makePlanks, item: planks },
+			fills(
+				makeSword,
+				[sword, 1],
+				[
+					[planks, 1],
+					[stick, 1],
+				],
+			),
+			fills(makeSticks, [stick, 1], [[planks, 1]]),
+			fills(makePlanks, [planks, 1], [[log, 1]]),
 		]);
 		expect(show(solveFirst(removed))).toEqual({
 			runs: ["1", "1", "1"],
 			inputs: [
-				[pickaxe, "1"],
-				[log, "1"],
+				[pickaxe, 1, "1"],
+				[log, 1, "1"],
 			],
-			leftovers: [[stick, "3"]],
+			leftovers: [[stick, 1, "3"]],
 		});
 	});
 
+	it("removes a Stream's Process that only fed it, while another Stream of the same Item keeps its own", () => {
+		const bundle = bundleOf(woodworking, separateSticks);
+
+		// Removing the sword's Process removes Stick 2's, and Stick 1's stays.
+		expect(removeFirst(bundle, 1).flowsheets[0]?.processes).toEqual([
+			fills(
+				makePickaxe,
+				[pickaxe, 1],
+				[
+					[planks, 1],
+					[stick, 1],
+				],
+			),
+			fills(makeSticks, [stick, 1], [[planks, 1]]),
+		]);
+	});
+
 	it("lists what its Stream lacks as an Input, while the Processes it drew from stay for others", () => {
-		const bundle = bundleOf(woodworking, {
-			targets: [target(pickaxe, 1)],
-			processes: [
-				{ recipe: makePickaxe, item: pickaxe },
-				{ recipe: makeSticks, item: stick },
-				{ recipe: makePlanks, item: planks },
-			],
-		});
+		const bundle = bundleOf(woodworking, pickaxeFlowsheet);
 
 		expect(show(solveFirst(removeFirst(bundle, 1)))).toEqual({
 			runs: ["1", "1"],
 			inputs: [
-				[stick, "2"],
-				[log, "1"],
+				[stick, 1, "2"],
+				[log, 1, "1"],
 			],
-			leftovers: [[planks, "1"]],
+			leftovers: [[planks, 1, "1"]],
 		});
 	});
 
 	it("removes every Process no Target needs, also one kept when its Target was removed", () => {
 		const bundle = bundleOf(woodworking, {
 			// The sword was a Target too, and the player removed it.
-			targets: [target(pickaxe, 1)],
+			targets: [target([pickaxe, 1], 1)],
 			processes: [
-				{ recipe: makePickaxe, item: pickaxe },
-				{ recipe: makeSword, item: sword },
-				{ recipe: makeSticks, item: stick },
-				{ recipe: makePlanks, item: planks },
+				fills(
+					makePickaxe,
+					[pickaxe, 1],
+					[
+						[planks, 1],
+						[stick, 1],
+					],
+				),
+				fills(
+					makeSword,
+					[sword, 1],
+					[
+						[planks, 1],
+						[stick, 1],
+					],
+				),
+				fills(makeSticks, [stick, 1], [[planks, 1]]),
+				fills(makePlanks, [planks, 1], [[log, 1]]),
 			],
 		});
 
@@ -945,11 +1065,18 @@ describe("removing a Process", () => {
 	it("names the Processes it removes, for the player to confirm", () => {
 		const flowsheet: Flowsheet = {
 			...emptyFlowsheet,
-			targets: [target(pickaxe, 1)],
+			targets: [target([pickaxe, 1], 1)],
 			processes: [
-				{ recipe: makePickaxe, item: pickaxe },
-				{ recipe: makePlanks, item: planks },
-				{ recipe: makeSticks, item: stick },
+				fills(
+					makePickaxe,
+					[pickaxe, 1],
+					[
+						[planks, 1],
+						[stick, 1],
+					],
+				),
+				fills(makePlanks, [planks, 1], [[log, 1]]),
+				fills(makeSticks, [stick, 1], [[planks, 1]]),
 			],
 		};
 		const recipes = bundleOf(woodworking, flowsheet).recipes;
@@ -962,25 +1089,30 @@ describe("removing a Process", () => {
 describe("a Flowsheet with a Loop", () => {
 	const ingot = "minecraft:iron_ingot";
 	const block = "minecraft:iron_block";
-	const rawIron = "minecraft:raw_iron";
 	const storage = [
 		crafting([[ingot, 9]], [[block, 1]]),
 		crafting([[block, 1]], [[ingot, 9]]),
 	];
+	const ironLoop = {
+		kind: "loop",
+		streams: [
+			{ item: block, stream: 1 },
+			{ item: ingot, stream: 1 },
+		],
+	};
 
-	it("leaves the Loop's Processes out, naming its Items in the direction they flow", () => {
+	it("leaves the Loop's Processes out, naming its Streams in the direction they flow", () => {
 		const bundle = bundleOf(storage, {
-			targets: [target(block, 1)],
+			targets: [target([block, 1], 1)],
 			processes: [
-				{ recipe: 0, item: block },
-				{ recipe: 1, item: ingot },
+				fills(0, [block, 1], [[ingot, 1]]),
+				fills(1, [ingot, 1], [[block, 1]]),
 			],
 		});
-		const loop = { kind: "loop", items: [block, ingot] };
 
 		expect(show(solveFirst(bundle))).toEqual({
-			runs: [loop, loop],
-			inputs: [[block, "1"]],
+			runs: [ironLoop, ironLoop],
+			inputs: [[block, 1, "1"]],
 			leftovers: [],
 		});
 	});
@@ -990,53 +1122,89 @@ describe("a Flowsheet with a Loop", () => {
 		const bundle = bundleOf(
 			[...storage, crafting([[ingot, 1]], [[nugget, 9]])],
 			{
-				targets: [target(nugget, 9)],
+				targets: [target([nugget, 1], 9)],
 				processes: [
-					{ recipe: 2, item: nugget },
-					{ recipe: 0, item: block },
-					{ recipe: 1, item: ingot },
+					fills(2, [nugget, 1], [[ingot, 1]]),
+					fills(0, [block, 1], [[ingot, 1]]),
+					fills(1, [ingot, 1], [[block, 1]]),
 				],
 			},
 		);
-		const loop = { kind: "loop", items: [block, ingot] };
 
 		expect(show(solveFirst(bundle))).toEqual({
-			runs: ["1", loop, loop],
-			inputs: [[ingot, "1"]],
+			runs: ["1", ironLoop, ironLoop],
+			inputs: [[ingot, 1, "1"]],
 			leftovers: [],
 		});
 	});
 
-	it("leaves out a Process that sends a Byproduct into a Stream it draws from", () => {
-		const sapling = "minecraft:oak_sapling";
-		const farm = crafting(
-			[[sapling, 1]],
+	const sapling = "minecraft:oak_sapling";
+	const farm: Recipe = {
+		machine: "Tree Farm",
+		ingredients: [{ item: sapling, amount: 1 }],
+		outputs: [
+			{ item: sapling, amount: 2 },
+			{ item: log, amount: 6 },
+		],
+	};
+
+	it("leaves out a Process that draws from the Stream it fills", () => {
+		const bundle = bundleOf([farm], {
+			targets: [target([sapling, 1], 1)],
+			processes: [fills(0, [sapling, 1], [[sapling, 1]])],
+		});
+
+		expect(show(solveFirst(bundle))).toEqual({
+			runs: [{ kind: "loop", streams: [{ item: sapling, stream: 1 }] }],
+			inputs: [[sapling, 1, "1"]],
+			leftovers: [],
+		});
+	});
+
+	/** The tree farm, filling Oak Log 1 from Sapling 1, its Saplings sent into `saplings`. */
+	const treeFarm = (saplings: StreamTuple) =>
+		bundleOf(
 			[
-				[log, 4],
-				[sapling, 2],
+				crafting(
+					[[sapling, 1]],
+					[
+						[log, 4],
+						[sapling, 2],
+					],
+				),
 			],
-		);
-		const bundle = bundleOf(
-			[farm],
 			sendByproduct(
 				{
 					...emptyFlowsheet,
-					targets: [target(log, 9)],
-					processes: [{ recipe: 0, item: log }],
+					targets: [target([log, 1], 9)],
+					processes: [fills(0, [log, 1], [[sapling, 1]])],
 				},
 				0,
-				sapling,
+				{ item: saplings[0], stream: saplings[1] },
 			),
 		);
 
-		expect(show(solveFirst(bundle))).toEqual({
-			runs: [{ kind: "loop", items: [sapling] }],
-			inputs: [[log, "9"]],
+	it("leaves out a Process that sends a Byproduct into a Stream it draws from", () => {
+		expect(show(solveFirst(treeFarm([sapling, 1])))).toEqual({
+			runs: [{ kind: "loop", streams: [{ item: sapling, stream: 1 }] }],
+			inputs: [[log, 1, "9"]],
 			leftovers: [],
+		});
+	});
+
+	it("has no Loop when a Process sends a Byproduct into another Stream of the Item it draws", () => {
+		expect(show(solveFirst(treeFarm([sapling, 2])))).toEqual({
+			runs: ["3"],
+			inputs: [[sapling, 1, "3"]],
+			leftovers: [
+				[log, 1, "3"],
+				[sapling, 2, "6"],
+			],
 		});
 	});
 
 	it("names a Loop's Streams along the way Byproducts flow", () => {
+		const rawIron = "minecraft:raw_iron";
 		const nugget = "minecraft:iron_nugget";
 		// Smelting Raw Iron gives a Nugget, which goes back into making Raw Iron.
 		const bundle = bundleOf(
@@ -1054,54 +1222,53 @@ describe("a Flowsheet with a Loop", () => {
 			sendByproduct(
 				{
 					...emptyFlowsheet,
-					targets: [target(ingot, 1)],
+					targets: [target([ingot, 1], 1)],
 					processes: [
-						{ recipe: 2, item: ingot },
-						{ recipe: 3, item: rawIron },
+						fills(2, [ingot, 1], [[rawIron, 1]]),
+						fills(3, [rawIron, 1], [[nugget, 1]]),
 					],
 				},
 				0,
-				nugget,
+				{ item: nugget, stream: 1 },
 			),
 		);
-
-		const loop = { kind: "loop", items: [nugget, rawIron] };
+		const loop = {
+			kind: "loop",
+			streams: [
+				{ item: nugget, stream: 1 },
+				{ item: rawIron, stream: 1 },
+			],
+		};
 
 		expect(show(solveFirst(bundle))).toEqual({
 			runs: [loop, loop],
-			inputs: [[ingot, "1"]],
+			inputs: [[ingot, 1, "1"]],
 			leftovers: [],
 		});
 	});
 
-	it("leaves out a Process that draws from the Stream it fills", () => {
-		const sapling = "minecraft:oak_sapling";
-		const farm: Recipe = {
-			machine: "Tree Farm",
-			ingredients: [{ item: sapling, amount: 1 }],
-			outputs: [
-				{ item: sapling, amount: 2 },
-				{ item: log, amount: 6 },
-			],
-		};
+	it("has no Loop when a Process draws from another Stream of its own Item", () => {
 		const bundle = bundleOf([farm], {
-			targets: [target(sapling, 1)],
-			processes: [{ recipe: 0, item: sapling }],
+			targets: [target([sapling, 1], 1)],
+			processes: [fills(0, [sapling, 1], [[sapling, 2]])],
 		});
 
 		expect(show(solveFirst(bundle))).toEqual({
-			runs: [{ kind: "loop", items: [sapling] }],
-			inputs: [[sapling, "1"]],
-			leftovers: [],
+			runs: ["1"],
+			inputs: [[sapling, 2, "1"]],
+			leftovers: [
+				[sapling, 1, "1"],
+				[log, "6"],
+			],
 		});
 	});
 
 	it("is cut by removing one of its Processes, keeping the rest that leads to a Target", () => {
 		const bundle = bundleOf(storage, {
-			targets: [target(ingot, 1)],
+			targets: [target([ingot, 1], 1)],
 			processes: [
-				{ recipe: 1, item: ingot },
-				{ recipe: 0, item: block },
+				fills(1, [ingot, 1], [[block, 1]]),
+				fills(0, [block, 1], [[ingot, 1]]),
 			],
 		});
 		const removeAt = (index: number) =>
@@ -1111,8 +1278,8 @@ describe("a Flowsheet with a Loop", () => {
 
 		expect(show(solveFirst(removeAt(1)))).toEqual({
 			runs: ["1"],
-			inputs: [[block, "1"]],
-			leftovers: [[ingot, "8"]],
+			inputs: [[block, 1, "1"]],
+			leftovers: [[ingot, 1, "8"]],
 		});
 		// The Iron Block Process only fed the Iron Ingot Process.
 		expect(removeAt(0).flowsheets[0]?.processes).toEqual([]);

@@ -4,11 +4,14 @@ import { solve } from "../solver/solve";
 import {
 	bundleOf,
 	crafting,
+	fills,
 	log,
 	pickaxe,
 	pickaxeFlowsheet,
 	planks,
+	separateSticks,
 	stick,
+	sword,
 	target,
 	woodworking,
 } from "../testing/woodworking";
@@ -23,12 +26,13 @@ function graphFor(bundle: Bundle) {
 
 /**
  * The graph of the Bundle's one Flowsheet, written out as the player reads it.
- * A connection along which nothing flows is marked "(left out)".
+ * Each node is named by its kind and the Stream it is of: an Item and its
+ * number. A connection along which nothing flows is marked "(left out)".
  */
 function graphOf(bundle: Bundle) {
 	const graph = graphFor(bundle);
 
-	const name = (node: GraphNode) => `${node.kind} ${node.item}`;
+	const name = (node: GraphNode) => `${node.kind} ${node.item} ${node.stream}`;
 	const byId = new Map(graph.nodes.map((node) => [node.id, node]));
 	const named = (id: string) => {
 		const node = byId.get(id);
@@ -68,47 +72,74 @@ describe("the graph of a Flowsheet", () => {
 
 		const expected = {
 			nodes: [
-				`input ${log}: 2`,
-				`stream ${log}: 2 put in, 0 left over`,
-				`process ${planks}: Recipe 0, 2 Runs`,
-				`stream ${planks}: 8 put in, 3 left over`,
-				`process ${stick}: Recipe 1, 1 Runs`,
-				`stream ${stick}: 4 put in, 2 left over`,
-				`process ${pickaxe}: Recipe 2, 1 Runs`,
-				`stream ${pickaxe}: 1 put in, 0 left over`,
-				`target ${pickaxe}: 1`,
+				`input ${log} 1: 2`,
+				`stream ${log} 1: 2 put in, 0 left over`,
+				`process ${planks} 1: Recipe 0, 2 Runs`,
+				`stream ${planks} 1: 8 put in, 3 left over`,
+				`process ${stick} 1: Recipe 1, 1 Runs`,
+				`stream ${stick} 1: 4 put in, 2 left over`,
+				`process ${pickaxe} 1: Recipe 2, 1 Runs`,
+				`stream ${pickaxe} 1: 1 put in, 0 left over`,
+				`target ${pickaxe} 1: 1`,
 			].sort(),
 			connections: [
-				`input ${log} → stream ${log}`,
-				`stream ${log} → process ${planks}`,
-				`process ${planks} → stream ${planks}`,
-				`stream ${planks} → process ${stick}`,
-				`stream ${planks} → process ${pickaxe}`,
-				`process ${stick} → stream ${stick}`,
-				`stream ${stick} → process ${pickaxe}`,
-				`process ${pickaxe} → stream ${pickaxe}`,
-				`stream ${pickaxe} → target ${pickaxe}`,
+				`input ${log} 1 → stream ${log} 1`,
+				`stream ${log} 1 → process ${planks} 1`,
+				`process ${planks} 1 → stream ${planks} 1`,
+				`stream ${planks} 1 → process ${stick} 1`,
+				`stream ${planks} 1 → process ${pickaxe} 1`,
+				`process ${stick} 1 → stream ${stick} 1`,
+				`stream ${stick} 1 → process ${pickaxe} 1`,
+				`process ${pickaxe} 1 → stream ${pickaxe} 1`,
+				`stream ${pickaxe} 1 → target ${pickaxe} 1`,
 			].sort(),
 		};
 		expect(graphOf(bundle)).toEqual(expected);
 	});
 
-	it("draws each Target, even two of the same Item drawing from its one Stream", () => {
+	it("draws each Stream of an Item apart, connected to what fills it and what draws from it", () => {
+		const bundle = bundleOf(woodworking, separateSticks);
+
+		const { nodes, connections } = graphOf(bundle);
+		expect(nodes).toEqual(
+			expect.arrayContaining([
+				`process ${stick} 1: Recipe 1, 1 Runs`,
+				`process ${stick} 2: Recipe 1, 1 Runs`,
+				// The pickaxe draws 2 Sticks, and the sword 1.
+				`stream ${stick} 1: 4 put in, 2 left over`,
+				`stream ${stick} 2: 4 put in, 3 left over`,
+			]),
+		);
+		expect(connections).toEqual(
+			expect.arrayContaining([
+				`process ${stick} 1 → stream ${stick} 1`,
+				`process ${stick} 2 → stream ${stick} 2`,
+				`stream ${stick} 1 → process ${pickaxe} 1`,
+				`stream ${stick} 2 → process ${sword} 1`,
+				// Both Stick Processes draw from the one Oak Planks Stream.
+				`stream ${planks} 1 → process ${stick} 1`,
+				`stream ${planks} 1 → process ${stick} 2`,
+			]),
+		);
+		expect(connections).not.toContain(`stream ${stick} 1 → process ${sword} 1`);
+	});
+
+	it("draws each Target, even two drawing from one Stream", () => {
 		const bundle = bundleOf(woodworking, {
-			targets: [target(stick, 4), target(stick, 2)],
+			targets: [target([stick, 1], 4), target([stick, 1], 2)],
 		});
 
 		expect(graphOf(bundle)).toEqual({
 			nodes: [
-				`input ${stick}: 6`,
-				`stream ${stick}: 6 put in, 0 left over`,
-				`target ${stick}: 2`,
-				`target ${stick}: 4`,
+				`input ${stick} 1: 6`,
+				`stream ${stick} 1: 6 put in, 0 left over`,
+				`target ${stick} 1: 2`,
+				`target ${stick} 1: 4`,
 			],
 			connections: [
-				`input ${stick} → stream ${stick}`,
-				`stream ${stick} → target ${stick}`,
-				`stream ${stick} → target ${stick}`,
+				`input ${stick} 1 → stream ${stick} 1`,
+				`stream ${stick} 1 → target ${stick} 1`,
+				`stream ${stick} 1 → target ${stick} 1`,
 			],
 		});
 		const { nodes } = graphFor(bundle);
@@ -127,17 +158,17 @@ describe("the graph of a Flowsheet", () => {
 				),
 			],
 			{
-				targets: [target(stick, 4)],
-				processes: [{ recipe: 0, item: stick }],
+				targets: [target([stick, 1], 4)],
+				processes: [fills(0, [stick, 1], [[planks, 1]])],
 			},
 		);
 
 		expect(graphOf(bundle).connections).toEqual(
 			[
-				`input ${planks} → stream ${planks}`,
-				`stream ${planks} → process ${stick}`,
-				`process ${stick} → stream ${stick}`,
-				`stream ${stick} → target ${stick}`,
+				`input ${planks} 1 → stream ${planks} 1`,
+				`stream ${planks} 1 → process ${stick} 1`,
+				`process ${stick} 1 → stream ${stick} 1`,
+				`stream ${stick} 1 → target ${stick} 1`,
 			].sort(),
 		);
 	});
@@ -161,35 +192,38 @@ describe("the graph of a Flowsheet", () => {
 				},
 			],
 			{
-				targets: [target(planks, 12), target(sawdust, 6)],
+				targets: [target([planks, 1], 12), target([sawdust, 1], 6)],
 				processes: [
-					{ recipe: 0, item: planks, sentByproducts: [sawdust] },
-					{ recipe: 1, item: sawdust },
+					{
+						...fills(0, [planks, 1], [[log, 1]]),
+						sentByproducts: { [sawdust]: 1 },
+					},
+					fills(1, [sawdust, 1], [[log, 1]]),
 				],
 			},
 		);
 
 		expect(graphOf(bundle)).toEqual({
 			nodes: [
-				`input ${log}: 3`,
-				`stream ${log}: 3 put in, 0 left over`,
-				`process ${planks}: Recipe 0, 2 Runs`,
-				`stream ${planks}: 12 put in, 0 left over`,
-				`process ${sawdust}: Recipe 1, 1 Runs`,
+				`input ${log} 1: 3`,
+				`stream ${log} 1: 3 put in, 0 left over`,
+				`process ${planks} 1: Recipe 0, 2 Runs`,
+				`stream ${planks} 1: 12 put in, 0 left over`,
+				`process ${sawdust} 1: Recipe 1, 1 Runs`,
 				// 2 from sawing, and 4 from crushing.
-				`stream ${sawdust}: 6 put in, 0 left over`,
-				`target ${planks}: 12`,
-				`target ${sawdust}: 6`,
+				`stream ${sawdust} 1: 6 put in, 0 left over`,
+				`target ${planks} 1: 12`,
+				`target ${sawdust} 1: 6`,
 			].sort(),
 			connections: [
-				`input ${log} → stream ${log}`,
-				`stream ${log} → process ${planks}`,
-				`stream ${log} → process ${sawdust}`,
-				`process ${planks} → stream ${planks}`,
-				`process ${planks} → stream ${sawdust}`,
-				`process ${sawdust} → stream ${sawdust}`,
-				`stream ${planks} → target ${planks}`,
-				`stream ${sawdust} → target ${sawdust}`,
+				`input ${log} 1 → stream ${log} 1`,
+				`stream ${log} 1 → process ${planks} 1`,
+				`stream ${log} 1 → process ${sawdust} 1`,
+				`process ${planks} 1 → stream ${planks} 1`,
+				`process ${planks} 1 → stream ${sawdust} 1`,
+				`process ${sawdust} 1 → stream ${sawdust} 1`,
+				`stream ${planks} 1 → target ${planks} 1`,
+				`stream ${sawdust} 1 → target ${sawdust} 1`,
 			].sort(),
 		});
 	});
@@ -203,10 +237,10 @@ describe("the graph of a Flowsheet", () => {
 				crafting([[ingot, 9]], [[block, 1]]),
 			],
 			{
-				targets: [target(ingot, 64)],
+				targets: [target([ingot, 1], 64)],
 				processes: [
-					{ recipe: 0, item: ingot },
-					{ recipe: 1, item: block },
+					fills(0, [ingot, 1], [[block, 1]]),
+					fills(1, [block, 1], [[ingot, 1]]),
 				],
 			},
 		);
@@ -214,20 +248,20 @@ describe("the graph of a Flowsheet", () => {
 		expect(graphOf(bundle)).toEqual({
 			nodes: [
 				// The Processes are left out, so an Input covers the Target.
-				`input ${ingot}: 64`,
-				`stream ${ingot}: 64 put in, 0 left over`,
-				`process ${ingot}: Recipe 0, left out: loop`,
-				`process ${block}: Recipe 1, left out: loop`,
-				`stream ${block}: 0 put in, 0 left over`,
-				`target ${ingot}: 64`,
+				`input ${ingot} 1: 64`,
+				`stream ${ingot} 1: 64 put in, 0 left over`,
+				`process ${ingot} 1: Recipe 0, left out: loop`,
+				`process ${block} 1: Recipe 1, left out: loop`,
+				`stream ${block} 1: 0 put in, 0 left over`,
+				`target ${ingot} 1: 64`,
 			].sort(),
 			connections: [
-				`input ${ingot} → stream ${ingot}`,
-				`stream ${ingot} → target ${ingot}`,
-				`stream ${ingot} → process ${block} (left out)`,
-				`process ${block} → stream ${block} (left out)`,
-				`stream ${block} → process ${ingot} (left out)`,
-				`process ${ingot} → stream ${ingot} (left out)`,
+				`input ${ingot} 1 → stream ${ingot} 1`,
+				`stream ${ingot} 1 → target ${ingot} 1`,
+				`stream ${ingot} 1 → process ${block} 1 (left out)`,
+				`process ${block} 1 → stream ${block} 1 (left out)`,
+				`stream ${block} 1 → process ${ingot} 1 (left out)`,
+				`process ${ingot} 1 → stream ${ingot} 1 (left out)`,
 			].sort(),
 		});
 	});

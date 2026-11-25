@@ -23,7 +23,9 @@ const brass: Bundle = {
 	flowsheets: [
 		{
 			...emptyFlowsheet,
-			targets: [{ item: "create:brass_ingot", amount: Fraction.of(64) }],
+			targets: [
+				{ item: "create:brass_ingot", amount: Fraction.of(64), stream: 1 },
+			],
 			processes: [],
 		},
 	],
@@ -44,7 +46,9 @@ describe("an entry's description in the Recent Bundles", () => {
 					...emptyFlowsheet,
 					mode: "rate",
 					rateUnit: "minute",
-					targets: [{ item: "create:brass_ingot", amount: Fraction.of(30) }],
+					targets: [
+						{ item: "create:brass_ingot", amount: Fraction.of(30), stream: 1 },
+					],
 					processes: [],
 				},
 			],
@@ -62,7 +66,9 @@ describe("an entry's description in the Recent Bundles", () => {
 			flowsheets: [
 				{
 					...emptyFlowsheet,
-					targets: [{ item: "minecraft:milk", amount: Fraction.of(1000) }],
+					targets: [
+						{ item: "minecraft:milk", amount: Fraction.of(1000), stream: 1 },
+					],
 					processes: [],
 				},
 			],
@@ -78,11 +84,15 @@ describe("an entry's description in the Recent Bundles", () => {
 				{
 					...emptyFlowsheet,
 					targets: [
-						{ item: "create:brass_ingot", amount: Fraction.of(64) },
-						{ item: "create:zinc_ingot", amount: Fraction.of(16) },
-						{ item: "minecraft:copper_ingot", amount: Fraction.of(8) },
-						{ item: "create:brass_ingot", amount: Fraction.of(4) },
-						{ item: "create:zinc_ingot", amount: Fraction.of(2) },
+						{ item: "create:brass_ingot", amount: Fraction.of(64), stream: 1 },
+						{ item: "create:zinc_ingot", amount: Fraction.of(16), stream: 1 },
+						{
+							item: "minecraft:copper_ingot",
+							amount: Fraction.of(8),
+							stream: 1,
+						},
+						{ item: "create:brass_ingot", amount: Fraction.of(4), stream: 1 },
+						{ item: "create:zinc_ingot", amount: Fraction.of(2), stream: 1 },
 					],
 					processes: [],
 				},
@@ -117,10 +127,14 @@ describe("an entry's description in the Recent Bundles", () => {
 				{
 					...emptyFlowsheet,
 					targets: [
-						{ item: "create:brass_ingot", amount: Fraction.of(64) },
-						{ item: "create:zinc_ingot", amount: Fraction.of(16) },
-						{ item: "minecraft:copper_ingot", amount: Fraction.of(8) },
-						{ item: "create:brass_ingot", amount: Fraction.of(4) },
+						{ item: "create:brass_ingot", amount: Fraction.of(64), stream: 1 },
+						{ item: "create:zinc_ingot", amount: Fraction.of(16), stream: 1 },
+						{
+							item: "minecraft:copper_ingot",
+							amount: Fraction.of(8),
+							stream: 1,
+						},
+						{ item: "create:brass_ingot", amount: Fraction.of(4), stream: 1 },
 					],
 					processes: [],
 				},

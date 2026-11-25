@@ -14,7 +14,11 @@ import {
 	Position,
 	ReactFlow,
 	ReactFlowProvider,
+	useInternalNode,
+	useNodeId,
 	useReactFlow,
+	useShallow,
+	useViewportStore,
 } from "@xyflow/react";
 import {
 	createContext,
@@ -166,9 +170,9 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	// A node expanded or removed gives way to others, which may take its ID.
 	const nodeActions: ResultActions = {
 		...actions,
-		expand: (item, recipe) => {
+		expand: (stream, recipe, draws) => {
 			setSelected(null);
-			actions.expand(item, recipe);
+			actions.expand(stream, recipe, draws);
 		},
 		remove: (index) => {
 			const removed = actions.remove(index);
@@ -351,13 +355,13 @@ function InputBox({ node, selected, bundle, flowsheet }: BoxProps<"input">) {
 			>
 				<KindAndAmount node={node} bundle={bundle} flowsheet={flowsheet} />
 			</Frame>
-			{!isFilled(flowsheet, node.item) && (
-				<Offer>
+			{!isFilled(flowsheet, node) && (
+				<Offer selected={selected}>
 					{recipesMaking(bundle, node.item).length > 0 ? (
 						<MakeInput
 							bundle={bundle}
 							flowsheet={flowsheet}
-							item={node.item}
+							input={node}
 							onExpand={actions.expand}
 						/>
 					) : (
@@ -372,9 +376,9 @@ function InputBox({ node, selected, bundle, flowsheet }: BoxProps<"input">) {
 /** A Stream: everything put into it, and how much of that is left over. */
 function StreamBox({ node, selected, bundle, flowsheet }: BoxProps<"stream">) {
 	const { t } = useTranslation();
-	const { nameOf, unitOf } = useItemText(bundle.items);
+	const { streamName, unitOf } = useItemText(bundle.items);
 	const { per } = useResultText(bundle, flowsheet);
-	const name = nameOf(node.item);
+	const name = streamName(node);
 	/** An amount of the Stream's Item, in its unit, such as `8` or `250 mB`. */
 	const quantity = (amount: Fraction) =>
 		unitOf(node.item) === "mB"
@@ -420,7 +424,7 @@ function ProcessBox({
 }: BoxProps<"process">) {
 	const { t } = useTranslation();
 	const actions = useActions();
-	const { nameOf, recipeText } = useItemText(bundle.items);
+	const { recipeText, streamName } = useItemText(bundle.items);
 	const { per, runsText, machinesText, problemText } = useResultText(
 		bundle,
 		flowsheet,
@@ -428,7 +432,8 @@ function ProcessBox({
 	const { index, item, recipe, result } = node;
 	const process = flowsheet.processes[index];
 	if (!process) throw new Error(`No Process ${index}`);
-	const name = nameOf(item);
+	// Named by the Stream it fills, as in the list of Processes.
+	const name = streamName(node);
 	const problem = result.kind === "runs" ? null : result;
 	const amounts =
 		result.kind === "runs"
@@ -462,14 +467,15 @@ function ProcessBox({
 					</span>
 				)}
 			</Frame>
-			<Offer>
+			<Offer selected={selected}>
 				<div className="space-y-2">
 					<p>{recipeText(recipe)}</p>
 					{problem && (
-						<p className={problemClass}>{problemText(problem, item)}</p>
+						<p className={problemClass}>{problemText(problem, node)}</p>
 					)}
 					<ByproductChoices
 						bundle={bundle}
+						flowsheet={flowsheet}
 						process={process}
 						index={index}
 						onChoose={actions.chooseByproduct}
@@ -514,7 +520,7 @@ function KindAndAmount({
 }: { node: NodeOf<"input" | "target"> } & Drawn) {
 	const { t } = useTranslation();
 	const { resultText } = useResultText(bundle, flowsheet);
-	const text = resultText(node.amount, node.item);
+	const text = resultText(node);
 	return (
 		<>
 			<span className="text-xs text-gray-700">{t(`graph.${node.kind}`)}</span>
@@ -548,12 +554,67 @@ function Frame({
 	);
 }
 
-/** What selecting a node offers, shown just above it while it is selected. */
-function Offer({ children }: { children: ReactNode }) {
+/** The space between what selecting a node offers and the node, or the graph's edge, in pixels. */
+const offerGap = 8;
+
+/** The widest that what selecting a node offers gets, in pixels: Tailwind's max-w-sm. */
+const offerWidth = 384;
+
+/**
+ * What selecting a node offers, shown next to the node while it is selected.
+ * It goes above or below the node, and starts from its left or its right
+ * edge, wherever the graph has more room, and it scrolls when it is taller
+ * than that room. The graph clips anything outside it, so an offer that
+ * stuck out would lose its buttons.
+ */
+function Offer({
+	selected,
+	children,
+}: {
+	selected: boolean;
+	children: ReactNode;
+}) {
+	// Only a selected node follows the viewport, so panning redraws one box.
+	return selected ? <PlacedOffer>{children}</PlacedOffer> : null;
+}
+
+function PlacedOffer({ children }: { children: ReactNode }) {
+	const node = useInternalNode(useNodeId() ?? "");
+	const {
+		transform: [panX, panY, zoom],
+		width,
+		height,
+	} = useViewportStore(
+		useShallow(({ transform, width, height }) => ({
+			transform,
+			width,
+			height,
+		})),
+	);
+	if (!node) return null;
+	// Where the node is on screen, within the graph.
+	const left = panX + node.internals.positionAbsolute.x * zoom;
+	const top = panY + node.internals.positionAbsolute.y * zoom;
+	const right = left + (node.measured.width ?? 0) * zoom;
+	const bottom = top + (node.measured.height ?? 0) * zoom;
+	const above = top - 2 * offerGap;
+	const below = height - bottom - 2 * offerGap;
+	const onTop = above >= below;
+	const fromLeft = width - left >= right;
+
 	return (
 		<NodeToolbar
-			position={Position.Top}
-			className="max-w-sm rounded-md border border-gray-300 bg-white p-2 text-sm shadow-md"
+			position={onTop ? Position.Top : Position.Bottom}
+			align={fromLeft ? "start" : "end"}
+			offset={offerGap}
+			style={{
+				maxHeight: Math.max(onTop ? above : below, 0),
+				maxWidth: Math.min(
+					offerWidth,
+					(fromLeft ? width - left : right) - offerGap,
+				),
+			}}
+			className="overflow-y-auto rounded-md border border-gray-300 bg-white p-2 text-sm shadow-md"
 		>
 			{children}
 		</NodeToolbar>
