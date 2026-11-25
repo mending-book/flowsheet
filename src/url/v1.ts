@@ -5,14 +5,17 @@ import { deflateRaw, fromBase64Url, inflateRaw, toBase64Url } from "./bytes";
  * URL format version 1 (not frozen yet): the compact JSON form below,
  * compressed with raw DEFLATE (ADR-0005), written as base64url.
  *
- * Each Item ID is listed once, and Recipes refer to Items by their index in
- * that list.
+ * Each Item ID is listed once, and Recipes and Flowsheets refer to Items by
+ * their index in that list. Processes refer to Recipes by their index in
+ * `recipes`.
  */
 type Compact = {
 	/** [Item ID, display name] */
 	items: [ItemId, string][];
 	/** [Machine, Ingredients, Outputs], each Ingredient and Output [Item index, amount] */
 	recipes: [string, [number, number][], [number, number][]][];
+	/** [Targets, Processes], each Target [Item index, amount], each Process [Recipe index, Item index] */
+	flowsheets: [[number, number][], [number, number][]][];
 };
 
 /** Writes `bundle` in format version 1, without the version. */
@@ -29,6 +32,10 @@ export async function encodeV1(bundle: Bundle): Promise<string> {
 			recipe.machine,
 			recipe.ingredients.map(({ item, amount }) => [indexOf(item), amount]),
 			recipe.outputs.map(({ item, amount }) => [indexOf(item), amount]),
+		]),
+		flowsheets: bundle.flowsheets.map((flowsheet) => [
+			flowsheet.targets.map(({ item, amount }) => [indexOf(item), amount]),
+			flowsheet.processes.map(({ recipe, item }) => [recipe, indexOf(item)]),
 		]),
 	};
 	const json = new TextEncoder().encode(JSON.stringify(compact));
@@ -67,7 +74,30 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 		};
 	});
 
-	return { items, recipes };
+	const flowsheets = asList(compact.flowsheets).map((entry) => {
+		const [targets, processes] = asList(entry);
+		const flowsheet = {
+			targets: asList(targets).map((target) => {
+				const [item, amount] = asList(target);
+				return { item: asListedItem(ids, item), amount: asAmount(amount) };
+			}),
+			processes: asList(processes).map((process) => {
+				const [recipe, item] = asList(process);
+				return {
+					recipe: asListedRecipe(recipes, recipe),
+					item: asListedItem(ids, item),
+				};
+			}),
+		};
+		// Each Item has one Stream for now, and one Process at most fills it.
+		const expanded = flowsheet.processes.map((process) => process.item);
+		if (new Set(expanded).size !== expanded.length) {
+			fail("A Flowsheet expands an Item twice");
+		}
+		return flowsheet;
+	});
+
+	return { items, recipes, flowsheets };
 }
 
 function fail(reason: string): never {
@@ -109,4 +139,17 @@ function asListedItem(ids: ItemId[], index: unknown): ItemId {
 	const id = typeof index === "number" ? ids[index] : undefined;
 	if (id === undefined) fail("Expected the index of a listed Item");
 	return id;
+}
+
+/** `index`, when it is the index of a Recipe in `recipes`. */
+function asListedRecipe(recipes: unknown[], index: unknown): number {
+	if (
+		typeof index !== "number" ||
+		!Number.isInteger(index) ||
+		index < 0 ||
+		index >= recipes.length
+	) {
+		fail("Expected the index of a listed Recipe");
+	}
+	return index;
 }

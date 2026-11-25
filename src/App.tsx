@@ -1,13 +1,34 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { DesignScreen } from "./design/DesignScreen";
 import { RecipeScreen } from "./recipes/RecipeScreen";
 import { useBundleInUrl } from "./url/useBundleInUrl";
+
+/** Which screen is open. It is app state, not part of the URL format. */
+type Screen = "recipes" | "design";
 
 export function App() {
 	const { t } = useTranslation();
 	const [state, edit] = useBundleInUrl();
+	const [screen, setScreen] = useState<Screen>("recipes");
+
+	const tab = (to: Screen, label: string) => (
+		<button
+			type="button"
+			onClick={() => setScreen(to)}
+			aria-current={screen === to ? "page" : undefined}
+			className={`-mb-px border-b-2 px-3 py-2 font-medium ${
+				screen === to
+					? "border-blue-600 text-blue-700"
+					: "border-transparent text-gray-600 hover:text-gray-900"
+			}`}
+		>
+			{label}
+		</button>
+	);
 
 	return (
-		<main className="mx-auto max-w-3xl space-y-8 p-4 sm:p-8">
+		<main className="mx-auto max-w-3xl space-y-8 p-4 break-keep sm:p-8">
 			<h1 className="text-3xl font-bold">{t("app.title")}</h1>
 			{state.status === "undecodable" && (
 				<div
@@ -28,7 +49,20 @@ export function App() {
 				</div>
 			)}
 			{state.status === "open" && (
-				<RecipeScreen bundle={state.bundle} edit={edit} />
+				<>
+					<nav
+						aria-label={t("app.screens")}
+						className="flex gap-2 border-b border-gray-300"
+					>
+						{tab("recipes", t("app.recipes"))}
+						{tab("design", t("app.design"))}
+					</nav>
+					{screen === "recipes" ? (
+						<RecipeScreen bundle={state.bundle} edit={edit} />
+					) : (
+						<DesignScreen bundle={state.bundle} edit={edit} />
+					)}
+				</>
 			)}
 		</main>
 	);

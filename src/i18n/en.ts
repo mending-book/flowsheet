@@ -1,6 +1,9 @@
 export const en = {
 	app: {
 		title: "Flowsheet",
+		screens: "Screens",
+		recipes: "Recipes",
+		design: "Design",
 	},
 	url: {
 		undecodable:
@@ -14,6 +17,8 @@ export const en = {
 		edit: "Edit",
 		delete: "Delete",
 		confirmDelete: "Delete the {{machine}} Recipe?",
+		inUse:
+			"A Process in the Flowsheet uses this Recipe, so it can't be deleted.",
 	},
 	recipe: {
 		machine: "Machine",
@@ -37,7 +42,7 @@ export const en = {
 		heading: "Items",
 		empty:
 			"No Items yet. The Items your Recipes use are listed here, and you can add more.",
-		hint: "An empty display name shows the ID. An Item a Recipe uses can't be deleted.",
+		hint: "An empty display name shows the ID. An Item a Recipe or the Flowsheet uses can't be deleted.",
 		id: "ID",
 		name: "Display name",
 		nameOf: "Display name of {{id}}",
@@ -45,6 +50,36 @@ export const en = {
 		alreadyListed: "This Item is already in the list.",
 		delete: "Delete",
 		deleteOf: "Delete {{id}}",
+	},
+	design: {
+		noItems:
+			"No Items yet. Add the Recipes you use on the Recipe screen first.",
+		recipe: "{{machine}}: {{ingredients}} → {{outputs}}",
+		targets: "Targets",
+		targetsHint: "What the Flowsheet is meant to make, in total.",
+		noTargets: "No Targets yet. Add an Item and how many of it you want.",
+		item: "Item",
+		chooseItem: "Choose an Item",
+		needsItem: "Choose an Item.",
+		amount: "Amount",
+		addTarget: "Add Target",
+		remove: "Remove",
+		removeTargetOf: "Remove the {{item}} Target",
+		itemOf: "Item of Target {{number}}",
+		amountOf: "Amount of Target {{number}}",
+		processes: "Processes",
+		noProcesses: "No Processes yet. Make an Input with a Recipe to add one.",
+		runs: "Runs: {{runs}}",
+		inputs: "Inputs",
+		inputsHint:
+			"What you have to gather. Make an Input with a Recipe to stop gathering it.",
+		makeWith: "Make with a Recipe…",
+		makeWithOf: "Make {{item}} with a Recipe",
+		leftovers: "Leftovers",
+		noLeftovers: "Nothing is left over.",
+		loop: "This Flowsheet has a Loop: {{loop}}. Loops aren't supported yet.",
+		noLongerMakes:
+			"The '{{recipe}}' Process no longer makes {{item}}. Fix its Recipe on the Recipe screen.",
 	},
 };
 
