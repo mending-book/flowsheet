@@ -58,6 +58,7 @@ _Avoid_: Goal, Product
 
 **Stream**:
 A flow of one Item inside a Flowsheet, such as "Iron Ingot 1". Processes put their Outputs into it, and Ingredients and Targets draw from it. Two Streams of the same Item never mix.
+Each Stream of an Item has a number, from 1, that never changes. A Stream is named by its Item's display name and that number, even when it is the Item's only Stream. When a new Target or Ingredient needs an Item that already has a Stream, it draws from the Item's first Stream by default; the player can pick another of its Streams or start a new one. The player chooses when adding the Target or expanding the Item into a Process, and can't change it afterwards.
 _Avoid_: Line, Pool, Bus, Belt (Create's belts are physical)
 
 **Process**:
@@ -77,5 +78,5 @@ An amount of an Item that enters a Flowsheet from outside because no Process fil
 _Avoid_: Raw material, Feed, Ingredient (that is a Recipe term)
 
 **Leftover**:
-An amount of an Item a Flowsheet makes beyond what it uses, for example because Recipes run in whole numbers or because a Byproduct goes unused.
+An amount of an Item a Flowsheet makes beyond what it uses, for example because Recipes run in whole numbers or because a Byproduct goes unused. Leftovers are counted by Stream, so Stick 1 and Stick 2 each show their own; an unused Byproduct, which is in no Stream, is counted by Item.
 _Avoid_: Surplus, Excess, Waste

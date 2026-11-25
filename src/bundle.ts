@@ -24,30 +24,48 @@ export interface Recipe {
 	outputs: Output[];
 }
 
-/** An Item, and how much of it a Flowsheet is meant to produce in total. */
-export interface Target {
+/**
+ * A flow of one Item in a Flowsheet. An Item can have several Streams, told
+ * apart by their numbers, from 1. The player sees a Stream named by its Item's
+ * display name and its number: Iron Ingot 1, Iron Ingot 2. A number never
+ * changes, so when a Stream goes, the numbers of the others stay.
+ */
+export interface Stream {
 	item: ItemId;
+	/** The Stream's number among the Streams of `item`. */
+	stream: number;
+}
+
+/**
+ * An Item, and how much of it a Flowsheet is meant to produce in total, drawn
+ * from the Stream of `item` numbered `stream`.
+ */
+export interface Target extends Stream {
 	amount: number;
 }
 
 /**
- * One use of a Recipe, added to fill the Stream of `item`, which is one of
- * the Recipe's Outputs. Its other Outputs are Byproducts.
+ * One use of a Recipe, added to fill the Stream of `item` numbered `stream`.
+ * `item` is one of the Recipe's Outputs; its other Outputs are Byproducts.
  */
-export interface Process {
+export interface Process extends Stream {
 	/**
 	 * The index of its Recipe in the Bundle's `recipes`. The Recipe stays live:
 	 * editing it changes every Process that uses it.
 	 */
 	recipe: number;
-	item: ItemId;
+	/**
+	 * The number of the Stream each Ingredient draws from, by the Ingredient's
+	 * Item. An Ingredient the player added to the Recipe later has none here,
+	 * and draws from the first Stream of its Item (see `drawnStream`).
+	 */
+	draws: Record<ItemId, number>;
 }
 
 /**
- * A production plan in total mode. For now every Item has one Stream, shared
- * by all its uses, so a Stream is named by its Item: each Target and each
- * Ingredient draws from the Stream of its Item, and at most one Process fills
- * each Stream.
+ * A production plan in total mode. Each Target and each Ingredient draws from
+ * one Stream, and at most one Process fills each Stream. Two Streams of the
+ * same Item never pass Items to each other.
  */
 export interface Flowsheet {
 	targets: Target[];
@@ -154,10 +172,25 @@ export function renameItem(bundle: Bundle, id: ItemId, name: string): Bundle {
 	};
 }
 
-/** Removes an Item, unless a Recipe or a Flowsheet uses it. */
+/**
+ * Removes an Item, unless a Recipe or a Flowsheet uses it. A Process whose
+ * Recipe used the Item as an Ingredient before the player edited it forgets
+ * the Stream it drew the Item from.
+ */
 export function deleteItem(bundle: Bundle, id: ItemId): Bundle {
 	if (itemsInUse(bundle).has(id)) return bundle;
-	return { ...bundle, items: bundle.items.filter((item) => item.id !== id) };
+	return {
+		...bundle,
+		items: bundle.items.filter((item) => item.id !== id),
+		flowsheets: bundle.flowsheets.map((flowsheet) => ({
+			...flowsheet,
+			processes: flowsheet.processes.map((process) => {
+				if (!(id in process.draws)) return process;
+				const { [id]: _, ...draws } = process.draws;
+				return { ...process, draws };
+			}),
+		})),
+	};
 }
 
 /**
@@ -224,21 +257,91 @@ export function removeTarget(flowsheet: Flowsheet, index: number): Flowsheet {
 }
 
 /**
- * Expands `item` into a Process that fills its Stream with the Recipe at
- * index `recipe`, unless a Process fills that Stream already.
+ * Expands the Item of `stream` into a Process that fills that Stream with the
+ * Recipe at index `recipe`, its Ingredients drawing from the Streams numbered
+ * in `draws`, unless a Process fills that Stream already.
  */
 export function expandItem(
 	flowsheet: Flowsheet,
-	item: ItemId,
+	{ item, stream }: Stream,
 	recipe: number,
+	draws: Record<ItemId, number>,
 ): Flowsheet {
-	if (flowsheet.processes.some((process) => process.item === item)) {
+	const key = streamKey({ item, stream });
+	if (flowsheet.processes.some((process) => streamKey(process) === key)) {
 		return flowsheet;
 	}
 	return {
 		...flowsheet,
-		processes: [...flowsheet.processes, { recipe, item }],
+		processes: [...flowsheet.processes, { recipe, item, stream, draws }],
 	};
+}
+
+/** Names a Stream in text, unlike any other Stream: `minecraft:stick#2`. */
+export function streamKey({ item, stream }: Stream): string {
+	return `${item}#${stream}`;
+}
+
+/**
+ * The Streams of a Flowsheet: each Stream a Target or an Ingredient draws
+ * from, or a Process fills. Each Item's Streams come together, by number, and
+ * the Items in the order they first appear.
+ */
+export function streamsOf(bundle: Bundle, flowsheet: Flowsheet): Stream[] {
+	const numbers = new Map<ItemId, Set<number>>();
+	const add = (item: ItemId, stream: number) => {
+		const set = numbers.get(item) ?? new Set<number>();
+		numbers.set(item, set.add(stream));
+	};
+	for (const { item, stream } of flowsheet.targets) add(item, stream);
+	/** Ingredients with no Stream chosen, which draw from their Item's first Stream. */
+	const unchosen: ItemId[] = [];
+	for (const process of flowsheet.processes) {
+		add(process.item, process.stream);
+		const ingredients = bundle.recipes[process.recipe]?.ingredients ?? [];
+		for (const { item } of ingredients) {
+			const stream = process.draws[item];
+			if (stream === undefined) unchosen.push(item);
+			else add(item, stream);
+		}
+	}
+	for (const item of unchosen) if (!numbers.has(item)) add(item, 1);
+	return [...numbers].flatMap(([item, set]) =>
+		[...set].sort((a, b) => a - b).map((stream) => ({ item, stream })),
+	);
+}
+
+/** The Streams of `item` in `streams`. */
+export function streamsOfItem(streams: Stream[], item: ItemId): Stream[] {
+	return streams.filter((stream) => stream.item === item);
+}
+
+/**
+ * The number of the Stream of `item` that an Ingredient of `process` draws
+ * from, in a Flowsheet whose Streams are `streams`: the Stream chosen for it,
+ * or else the first Stream of `item`.
+ */
+export function drawnStream(
+	process: Process,
+	item: ItemId,
+	streams: Stream[],
+): number {
+	return process.draws[item] ?? firstStream(streams, item);
+}
+
+/**
+ * The number of the first of the Streams of `item` in `streams`, or 1 when
+ * there are none: the Stream a new use of the Item draws from, unless the
+ * player starts a new one.
+ */
+export function firstStream(streams: Stream[], item: ItemId): number {
+	return streamsOfItem(streams, item)[0]?.stream ?? 1;
+}
+
+/** The number a new Stream of `item` gets: one above every number its Streams have. */
+export function newStream(streams: Stream[], item: ItemId): number {
+	const numbers = streamsOfItem(streams, item).map(({ stream }) => stream);
+	return Math.max(0, ...numbers) + 1;
 }
 
 /**

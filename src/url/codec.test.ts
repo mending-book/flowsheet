@@ -88,20 +88,61 @@ describe("URL fragment", () => {
 			flowsheets: [
 				{
 					targets: [
-						{ item: "create:brass_ingot", amount: 64 },
-						{ item: "create:zinc_ingot", amount: 3 },
+						{ item: "create:brass_ingot", amount: 64, stream: 1 },
+						{ item: "create:zinc_ingot", amount: 3, stream: 1 },
 					],
-					processes: [{ recipe: 0, item: "create:brass_ingot" }],
+					processes: [
+						{
+							recipe: 0,
+							item: "create:brass_ingot",
+							stream: 1,
+							draws: { "minecraft:copper_ingot": 1, "create:zinc_ingot": 1 },
+						},
+					],
 				},
 			],
 		};
 		expect(await roundTrip(planned)).toEqual(planned);
 	});
 
-	it("keeps the Items a Flowsheet uses, which the player can't delete", async () => {
+	it("keeps separate Streams of the same Item", async () => {
+		const separate: Bundle = {
+			...brass,
+			flowsheets: [
+				{
+					targets: [
+						{ item: "create:brass_ingot", amount: 64, stream: 1 },
+						{ item: "create:brass_ingot", amount: 32, stream: 2 },
+					],
+					processes: [
+						{
+							recipe: 0,
+							item: "create:brass_ingot",
+							stream: 1,
+							draws: { "minecraft:copper_ingot": 1, "create:zinc_ingot": 1 },
+						},
+						{
+							recipe: 0,
+							item: "create:brass_ingot",
+							stream: 2,
+							draws: { "minecraft:copper_ingot": 1, "create:zinc_ingot": 2 },
+						},
+					],
+				},
+			],
+		};
+		expect(await roundTrip(separate)).toEqual(separate);
+	});
+
+	describe("after the player edits a Recipe a Process uses", () => {
+		// The Recipe used to turn Andesite Alloy and Zinc Ingots into Brass
+		// Ingots. Now it makes Copper Ingots from Zinc Ingots only.
 		const planned: Bundle = {
-			items: [...brass.items, { id: "minecraft:diamond", name: "" }],
-			// The player edited the Recipe, so it no longer makes Brass Ingots.
+			items: [
+				...brass.items,
+				{ id: "minecraft:diamond", name: "" },
+				{ id: "create:andesite_alloy", name: "" },
+			],
 			recipes: [
 				{
 					machine: "Mixing (Heated)",
@@ -111,17 +152,49 @@ describe("URL fragment", () => {
 			],
 			flowsheets: [
 				{
-					targets: [{ item: "minecraft:diamond", amount: 1 }],
-					processes: [{ recipe: 0, item: "create:brass_ingot" }],
+					targets: [{ item: "minecraft:diamond", amount: 1, stream: 1 }],
+					processes: [
+						{
+							recipe: 0,
+							item: "create:brass_ingot",
+							stream: 1,
+							draws: { "create:andesite_alloy": 2, "create:zinc_ingot": 1 },
+						},
+					],
 				},
 			],
 		};
-		const deleted = deleteItem(
-			deleteItem(planned, "minecraft:diamond"),
-			"create:brass_ingot",
-		);
 
-		expect(await roundTrip(deleted)).toEqual(planned);
+		it("keeps the Items a Flowsheet uses, which the player can't delete", async () => {
+			const deleted = deleteItem(
+				deleteItem(planned, "minecraft:diamond"),
+				"create:brass_ingot",
+			);
+
+			expect(await roundTrip(deleted)).toEqual(planned);
+		});
+
+		it("lets the player delete an Item the Recipe no longer uses, and forgets the Stream a Process drew it from", async () => {
+			const deleted = deleteItem(planned, "create:andesite_alloy");
+
+			expect(await roundTrip(deleted)).toEqual({
+				...planned,
+				items: planned.items.filter(({ id }) => id !== "create:andesite_alloy"),
+				flowsheets: [
+					{
+						targets: [{ item: "minecraft:diamond", amount: 1, stream: 1 }],
+						processes: [
+							{
+								recipe: 0,
+								item: "create:brass_ingot",
+								stream: 1,
+								draws: { "create:zinc_ingot": 1 },
+							},
+						],
+					},
+				],
+			});
+		});
 	});
 
 	it("starts with the format version, followed by URL-safe text", async () => {
@@ -195,21 +268,39 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 	});
 
 	it("opens a well-formed version-1 Flowsheet", async () => {
-		const fragment = await version1(flowsheet([[1, 8]], [[0, 1]]));
+		const fragment = await version1(
+			flowsheet(
+				[
+					[1, 8, 1],
+					[1, 4, 2],
+				],
+				[[0, 1, 2, [[0, 3]]]],
+			),
+		);
 		expect((await decodeBundle(fragment)).flowsheets).toEqual([
 			{
-				targets: [{ item: "minecraft:planks", amount: 8 }],
-				processes: [{ recipe: 0, item: "minecraft:planks" }],
+				targets: [
+					{ item: "minecraft:planks", amount: 8, stream: 1 },
+					{ item: "minecraft:planks", amount: 4, stream: 2 },
+				],
+				processes: [
+					{
+						recipe: 0,
+						item: "minecraft:planks",
+						stream: 2,
+						draws: { "minecraft:log": 3 },
+					},
+				],
 			},
 		]);
 	});
 
 	it("opens a Process whose Recipe no longer makes its Item", async () => {
-		const fragment = await version1(flowsheet([[0, 8]], [[0, 0]]));
+		const fragment = await version1(flowsheet([[0, 8, 1]], [[0, 0, 1, []]]));
 		expect((await decodeBundle(fragment)).flowsheets).toEqual([
 			{
-				targets: [{ item: "minecraft:log", amount: 8 }],
-				processes: [{ recipe: 0, item: "minecraft:log" }],
+				targets: [{ item: "minecraft:log", amount: 8, stream: 1 }],
+				processes: [{ recipe: 0, item: "minecraft:log", stream: 1, draws: {} }],
 			},
 		]);
 	});
@@ -217,17 +308,41 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 	it.each([
 		["JSON that isn't a Bundle", { hello: "world" }],
 		["a Bundle without Flowsheets", { items, recipes: [] }],
-		["a Target of an Item not listed", flowsheet([[2, 8]], [])],
-		["a Target amount of 0", flowsheet([[1, 0]], [])],
-		["a Process of a Recipe not listed", flowsheet([], [[1, 1]])],
-		["a Process of an Item not listed", flowsheet([], [[0, 2]])],
+		["a Target of an Item not listed", flowsheet([[2, 8, 1]], [])],
+		["a Target amount of 0", flowsheet([[1, 0, 1]], [])],
+		["a Target without a Stream", flowsheet([[1, 8]], [])],
+		["a Target of Stream 0", flowsheet([[1, 8, 0]], [])],
+		["a Stream number that isn't whole", flowsheet([[1, 8, 1.5]], [])],
+		["a Process of a Recipe not listed", flowsheet([], [[1, 1, 1, []]])],
+		["a Process of an Item not listed", flowsheet([], [[0, 2, 1, []]])],
+		["a Process without a Stream", flowsheet([], [[0, 1]])],
+		["a Process without draws", flowsheet([], [[0, 1, 1]])],
+		["a draw of an Item not listed", flowsheet([], [[0, 1, 1, [[2, 1]]]])],
+		["a draw of Stream 0", flowsheet([], [[0, 1, 1, [[0, 0]]]])],
 		[
-			"an Item expanded twice in one Flowsheet",
+			"a Process drawing an Item from two Streams",
 			flowsheet(
 				[],
 				[
-					[0, 1],
-					[0, 1],
+					[
+						0,
+						1,
+						1,
+						[
+							[0, 1],
+							[0, 2],
+						],
+					],
+				],
+			),
+		],
+		[
+			"a Stream two Processes fill",
+			flowsheet(
+				[],
+				[
+					[0, 1, 1, []],
+					[0, 1, 1, []],
 				],
 			),
 		],

@@ -8,19 +8,30 @@ import {
 	emptyFlowsheet,
 	expandItem,
 	type Flowsheet,
+	firstStream,
 	type Ingredient,
 	type Item,
 	type ItemId,
 	isAmount,
+	newStream,
 	type Output,
 	parseAmount,
 	type Recipe,
 	recipesMaking,
 	removeTarget,
 	replaceTarget,
+	type Stream,
+	streamKey,
+	streamsOf,
+	streamsOfItem,
 	type Target,
 } from "../bundle";
-import { type Amount, type SolveError, solve } from "../solver/solve";
+import {
+	type Amount,
+	type SolveError,
+	type StreamAmount,
+	solve,
+} from "../solver/solve";
 import {
 	buttonClass,
 	fieldClass,
@@ -40,6 +51,7 @@ const openFlowsheet = 0;
 export function DesignScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 	const { t } = useTranslation();
 	const flowsheet = bundle.flowsheets[openFlowsheet] ?? emptyFlowsheet;
+	const streams = streamsOf(bundle, flowsheet);
 	const change = (change: (flowsheet: Flowsheet) => Flowsheet) =>
 		edit((bundle) => changeFlowsheet(bundle, openFlowsheet, change));
 
@@ -52,6 +64,7 @@ export function DesignScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 			<Targets
 				targets={flowsheet.targets}
 				items={bundle.items}
+				streams={streams}
 				onAdd={(target) => change((flowsheet) => addTarget(flowsheet, target))}
 				onChange={(index, target) =>
 					change((flowsheet) => replaceTarget(flowsheet, index, target))
@@ -64,8 +77,9 @@ export function DesignScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 				<Results
 					bundle={bundle}
 					flowsheet={flowsheet}
-					onExpand={(item, recipe) =>
-						change((flowsheet) => expandItem(flowsheet, item, recipe))
+					streams={streams}
+					onExpand={(stream, recipe, draws) =>
+						change((flowsheet) => expandItem(flowsheet, stream, recipe, draws))
 					}
 				/>
 			)}
@@ -92,18 +106,88 @@ function useNames(items: Item[]) {
 			outputs: list(recipe.outputs),
 		});
 	};
-	return { nameOf, amountText, recipeText };
+	/** A Stream, named by its Item and its number: Iron Ingot 2. */
+	const streamName = ({ item, stream }: Stream) =>
+		t("design.streamName", { item: nameOf(item), number: stream });
+	/** An amount in a Stream, or in no Stream when it is a Byproduct's Leftover. */
+	const streamAmountText = ({
+		item,
+		stream,
+		amount,
+	}: Amount & { stream?: number }) =>
+		t("recipe.amountOf", {
+			amount: amount.toString(),
+			item: stream === undefined ? nameOf(item) : streamName({ item, stream }),
+		});
+	return { nameOf, recipeText, streamName, streamAmountText };
+}
+
+/**
+ * Which Stream of an Item a new use of it draws from: one of the Item's
+ * Streams, by its number, or a new Stream.
+ */
+type StreamChoice = number | "new";
+
+/** The number of the Stream of `item` that `choice` picks, among `streams`. */
+function chosenStream(
+	choice: StreamChoice,
+	streams: Stream[],
+	item: ItemId,
+): number {
+	return choice === "new" ? newStream(streams, item) : choice;
+}
+
+/** Picks one of the Streams of `item` in `streams`, or a new Stream of it. */
+function StreamSelect({
+	id,
+	item,
+	items,
+	streams,
+	value,
+	onChange,
+	className,
+}: {
+	id: string;
+	item: ItemId;
+	items: Item[];
+	streams: Stream[];
+	value: StreamChoice;
+	onChange: (choice: StreamChoice) => void;
+	className: string;
+}) {
+	const { t } = useTranslation();
+	const { streamName } = useNames(items);
+
+	return (
+		<select
+			id={id}
+			value={String(value)}
+			onChange={({ target }) =>
+				onChange(target.value === "new" ? "new" : Number(target.value))
+			}
+			className={className}
+		>
+			{streamsOfItem(streams, item).map((stream) => (
+				<option key={stream.stream} value={stream.stream}>
+					{streamName(stream)}
+				</option>
+			))}
+			<option value="new">{t("design.newStream")}</option>
+		</select>
+	);
 }
 
 function Targets({
 	targets,
 	items,
+	streams,
 	onAdd,
 	onChange,
 	onRemove,
 }: {
 	targets: Target[];
 	items: Item[];
+	streams: Stream[];
 	onAdd: (target: Target) => void;
 	onChange: (index: number, target: Target) => void;
 	onRemove: (index: number) => void;
@@ -130,6 +214,7 @@ function Targets({
 								number={index + 1}
 								target={target}
 								items={items}
+								streams={streams}
 								onChange={(target) => onChange(index, target)}
 								onRemove={() => onRemove(index)}
 								removeLabel={t("design.removeTargetOf", {
@@ -140,7 +225,7 @@ function Targets({
 					))}
 				</ul>
 			)}
-			<NewTarget items={items} onAdd={onAdd} />
+			<NewTarget items={items} streams={streams} onAdd={onAdd} />
 		</section>
 	);
 }
@@ -172,12 +257,15 @@ function ItemOptions({
 /**
  * A Target the player can change. A change applies as soon as it is valid; an
  * amount that isn't is shown with its problem until the field loses focus, and
- * then goes back to the Target's amount.
+ * then goes back to the Target's amount. A Target changed to another Item
+ * draws from that Item's first Stream. When its Item has several Streams, the
+ * row names the one it draws from.
  */
 function TargetRow({
 	number,
 	target,
 	items,
+	streams,
 	onChange,
 	onRemove,
 	removeLabel,
@@ -185,22 +273,25 @@ function TargetRow({
 	number: number;
 	target: Target;
 	items: Item[];
+	streams: Stream[];
 	onChange: (target: Target) => void;
 	onRemove: () => void;
 	removeLabel: string;
 }) {
 	const { t } = useTranslation();
+	const { streamName } = useNames(items);
 	const id = useId();
 	const [typed, setTyped] = useState<string | null>(null);
 	const problem = typed !== null && !isAmount(parseAmount(typed));
+	const separate = streamsOfItem(streams, target.item).length > 1;
 
 	return (
 		<div>
 			<div className="flex flex-wrap items-center gap-2">
 				<select
 					value={target.item}
-					onChange={(event) =>
-						onChange({ ...target, item: event.target.value })
+					onChange={({ target: { value: item } }) =>
+						onChange({ ...target, item, stream: firstStream(streams, item) })
 					}
 					aria-label={t("design.itemOf", { number })}
 					className={`${fieldClass()} w-64`}
@@ -224,6 +315,13 @@ function TargetRow({
 					aria-describedby={problem ? `${id}-problem` : undefined}
 					className={`${fieldClass(problem)} w-24`}
 				/>
+				{separate && (
+					<span className="text-sm text-gray-600">
+						{t("design.drawsFrom", {
+							stream: streamName(target),
+						})}
+					</span>
+				)}
 				<button
 					type="button"
 					onClick={onRemove}
@@ -242,22 +340,32 @@ function TargetRow({
 	);
 }
 
-/** A form that adds a Target. */
+/**
+ * A form that adds a Target. When its Item already has a Stream, the Target
+ * draws from that Stream, or from another the player picks, which can be a new
+ * one.
+ */
 function NewTarget({
 	items,
+	streams,
 	onAdd,
 }: {
 	items: Item[];
+	streams: Stream[];
 	onAdd: (target: Target) => void;
 }) {
 	const { t } = useTranslation();
 	const id = useId();
 	const [item, setItem] = useState("");
 	const [amount, setAmount] = useState("1");
+	/** The Stream the player picked, or null for the Item's first Stream. */
+	const [stream, setStream] = useState<StreamChoice | null>(null);
 	const [showProblems, setShowProblems] = useState(false);
 
 	const itemProblem = showProblems && item === "";
 	const amountProblem = showProblems && !isAmount(parseAmount(amount));
+	const hasStream = streamsOfItem(streams, item).length > 0;
+	const choice = stream ?? firstStream(streams, item);
 
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
@@ -266,9 +374,14 @@ function NewTarget({
 			setShowProblems(true);
 			return;
 		}
-		onAdd({ item, amount: parsed });
+		onAdd({
+			item,
+			amount: parsed,
+			stream: chosenStream(choice, streams, item),
+		});
 		setItem("");
 		setAmount("1");
+		setStream(null);
 		setShowProblems(false);
 	};
 
@@ -282,7 +395,10 @@ function NewTarget({
 					<select
 						id={`${id}-item`}
 						value={item}
-						onChange={(event) => setItem(event.target.value)}
+						onChange={(event) => {
+							setItem(event.target.value);
+							setStream(null);
+						}}
 						aria-invalid={itemProblem}
 						className={`${fieldClass(itemProblem)} mt-1 w-64`}
 					>
@@ -305,6 +421,25 @@ function NewTarget({
 						className={`${fieldClass(amountProblem)} mt-1 w-24`}
 					/>
 				</div>
+				{hasStream && (
+					<div>
+						<label
+							htmlFor={`${id}-stream`}
+							className="block text-sm font-medium"
+						>
+							{t("design.stream")}
+						</label>
+						<StreamSelect
+							id={`${id}-stream`}
+							item={item}
+							items={items}
+							streams={streams}
+							value={choice}
+							onChange={setStream}
+							className={`${fieldClass()} mt-1 w-48`}
+						/>
+					</div>
+				)}
 				<button type="submit" className={primaryButtonClass}>
 					{t("design.addTarget")}
 				</button>
@@ -321,14 +456,22 @@ function NewTarget({
 function Results({
 	bundle,
 	flowsheet,
+	streams,
 	onExpand,
 }: {
 	bundle: Bundle;
 	flowsheet: Flowsheet;
-	onExpand: (item: ItemId, recipe: number) => void;
+	streams: Stream[];
+	onExpand: (
+		stream: Stream,
+		recipe: number,
+		draws: Record<ItemId, number>,
+	) => void;
 }) {
 	const { t } = useTranslation();
-	const { nameOf, amountText, recipeText } = useNames(bundle.items);
+	const { nameOf, recipeText, streamName, streamAmountText } = useNames(
+		bundle.items,
+	);
 	const solution = solve(bundle, flowsheet);
 	/** The Recipe at `index` in the Bundle, written out. */
 	const recipeTextAt = (index: number) => {
@@ -340,8 +483,8 @@ function Results({
 	const describe = (error: SolveError): string => {
 		switch (error.kind) {
 			case "loop": {
-				// The last Item flows back into the first, so the first is named again.
-				const names = error.items.map(nameOf);
+				// The last Stream flows back into the first, so the first is named again.
+				const names = error.streams.map(streamName);
 				return t("design.loop", { loop: [...names, names[0]].join(" → ") });
 			}
 			case "noLongerMakes": {
@@ -366,19 +509,6 @@ function Results({
 		);
 	}
 
-	const amounts = (list: Amount[], empty: string) =>
-		list.length === 0 ? (
-			<p className="text-gray-600">{empty}</p>
-		) : (
-			<ul className="space-y-1">
-				{list.map(({ item, amount }) => (
-					<li key={item} title={item}>
-						{amountText(amount, item)}
-					</li>
-				))}
-			</ul>
-		);
-
 	return (
 		<>
 			<section aria-labelledby="processes-heading" className="space-y-3">
@@ -391,13 +521,13 @@ function Results({
 					<ul className="space-y-2">
 						{flowsheet.processes.map((process, index) => (
 							<li
-								key={process.item}
+								key={streamKey(process)}
 								className="flex flex-wrap items-start justify-between gap-x-4 rounded-lg border border-gray-300 px-4 py-2"
 							>
-								{/* Two Processes can use the same Recipe, so each is named by the Item it was added for. */}
+								{/* Two Processes can use the same Recipe, so each is named by the Stream it fills. */}
 								<div>
 									<h3 className="font-semibold" title={process.item}>
-										{nameOf(process.item)}
+										{streamName(process)}
 									</h3>
 									<p className="text-sm text-gray-600">
 										{recipeTextAt(process.recipe)}
@@ -420,36 +550,16 @@ function Results({
 				</h2>
 				<p className="text-sm text-gray-600">{t("design.inputsHint")}</p>
 				<ul className="space-y-2">
-					{solution.inputs.map(({ item, amount }) => {
-						const recipes = recipesMaking(bundle, item);
-						return (
-							<li
-								key={item}
-								className="flex flex-wrap items-center justify-between gap-2"
-							>
-								<span title={item}>{amountText(amount, item)}</span>
-								{recipes.length > 0 && (
-									<select
-										value=""
-										onChange={(event) =>
-											onExpand(item, Number(event.target.value))
-										}
-										aria-label={t("design.makeWithOf", { item: nameOf(item) })}
-										className={`${fieldClass()} max-w-full text-sm`}
-									>
-										<option value="" disabled>
-											{t("design.makeWith")}
-										</option>
-										{recipes.map((index) => (
-											<option key={index} value={index}>
-												{recipeTextAt(index)}
-											</option>
-										))}
-									</select>
-								)}
-							</li>
-						);
-					})}
+					{solution.inputs.map((input) => (
+						<InputRow
+							key={streamKey(input)}
+							input={input}
+							bundle={bundle}
+							streams={streams}
+							recipeTextAt={recipeTextAt}
+							onExpand={(recipe, draws) => onExpand(input, recipe, draws)}
+						/>
+					))}
 				</ul>
 			</section>
 
@@ -457,8 +567,146 @@ function Results({
 				<h2 id="leftovers-heading" className="text-xl font-semibold">
 					{t("design.leftovers")}
 				</h2>
-				{amounts(solution.leftovers, t("design.noLeftovers"))}
+				{solution.leftovers.length === 0 ? (
+					<p className="text-gray-600">{t("design.noLeftovers")}</p>
+				) : (
+					<ul className="space-y-1">
+						{solution.leftovers.map((leftover) => (
+							<li
+								key={
+									leftover.stream === undefined
+										? leftover.item
+										: streamKey({ ...leftover, stream: leftover.stream })
+								}
+								title={leftover.item}
+							>
+								{streamAmountText(leftover)}
+							</li>
+						))}
+					</ul>
+				)}
 			</section>
 		</>
+	);
+}
+
+/**
+ * An Input, which the player can make with a Recipe that makes its Item. When
+ * some of the Recipe's Ingredients need an Item that already has a Stream, the
+ * player first picks the Stream each of them draws from: by default the
+ * Item's first Stream, or a new one. Every other Ingredient draws from a new
+ * Stream.
+ */
+function InputRow({
+	input,
+	bundle,
+	streams,
+	recipeTextAt,
+	onExpand,
+}: {
+	input: StreamAmount;
+	bundle: Bundle;
+	streams: Stream[];
+	recipeTextAt: (index: number) => string;
+	onExpand: (recipe: number, draws: Record<ItemId, number>) => void;
+}) {
+	const { t } = useTranslation();
+	const { nameOf, streamAmountText, streamName } = useNames(bundle.items);
+	const id = useId();
+	/** The Recipe picked, and the Stream picked for each Ingredient whose Item has a Stream. */
+	const [picked, setPicked] = useState<{
+		recipe: number;
+		choices: Map<ItemId, StreamChoice>;
+	} | null>(null);
+	const recipes = recipesMaking(bundle, input.item);
+
+	/** The Items the Recipe at `recipe` has as Ingredients. */
+	const ingredientItems = (recipe: number) => [
+		...new Set(bundle.recipes[recipe]?.ingredients.map(({ item }) => item)),
+	];
+	const make = (recipe: number, choices: Map<ItemId, StreamChoice>) => {
+		const draws = ingredientItems(recipe).map((item) => {
+			const choice = choices.get(item) ?? firstStream(streams, item);
+			return [item, chosenStream(choice, streams, item)];
+		});
+		setPicked(null);
+		onExpand(recipe, Object.fromEntries(draws));
+	};
+	const pick = (recipe: number) => {
+		const choices = new Map<ItemId, StreamChoice>(
+			ingredientItems(recipe)
+				.filter((item) => streamsOfItem(streams, item).length > 0)
+				.map((item) => [item, firstStream(streams, item)]),
+		);
+		if (choices.size === 0) make(recipe, choices);
+		else setPicked({ recipe, choices });
+	};
+	const name = streamName(input);
+
+	return (
+		<li className="flex flex-wrap items-center justify-between gap-2">
+			<span title={input.item}>{streamAmountText(input)}</span>
+			{recipes.length > 0 && (
+				<select
+					value={picked === null ? "" : String(picked.recipe)}
+					onChange={(event) => pick(Number(event.target.value))}
+					aria-label={t("design.makeWithOf", { item: name })}
+					className={`${fieldClass()} max-w-full text-sm`}
+				>
+					<option value="" disabled>
+						{t("design.makeWith")}
+					</option>
+					{recipes.map((index) => (
+						<option key={index} value={index}>
+							{recipeTextAt(index)}
+						</option>
+					))}
+				</select>
+			)}
+			{picked !== null && (
+				<fieldset className="w-full space-y-2 rounded-lg border border-gray-300 p-3">
+					<legend className="px-1 text-sm font-medium">
+						{t("design.chooseStreams")}
+					</legend>
+					{[...picked.choices].map(([item, choice]) => (
+						<div key={item} className="flex flex-wrap items-center gap-2">
+							<label htmlFor={`${id}-${item}`} className="w-40 text-sm">
+								{nameOf(item)}
+							</label>
+							<StreamSelect
+								id={`${id}-${item}`}
+								item={item}
+								items={bundle.items}
+								streams={streams}
+								value={choice}
+								onChange={(choice) =>
+									setPicked({
+										...picked,
+										choices: new Map(picked.choices).set(item, choice),
+									})
+								}
+								className={`${fieldClass()} w-48 text-sm`}
+							/>
+						</div>
+					))}
+					<div className="flex gap-2">
+						<button
+							type="button"
+							onClick={() => make(picked.recipe, picked.choices)}
+							className={primaryButtonClass}
+						>
+							{t("design.make")}
+						</button>
+						<button
+							type="button"
+							onClick={() => setPicked(null)}
+							className={buttonClass}
+						>
+							{t("design.cancel")}
+						</button>
+					</div>
+				</fieldset>
+			)}
+		</li>
 	);
 }

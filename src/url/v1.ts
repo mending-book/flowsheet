@@ -1,4 +1,10 @@
-import { type Bundle, type ItemId, isAmount, isItemId } from "../bundle";
+import {
+	type Bundle,
+	type ItemId,
+	isAmount,
+	isItemId,
+	streamKey,
+} from "../bundle";
 import { deflateRaw, fromBase64Url, inflateRaw, toBase64Url } from "./bytes";
 
 /**
@@ -14,8 +20,16 @@ type Compact = {
 	items: [ItemId, string][];
 	/** [Machine, Ingredients, Outputs], each Ingredient and Output [Item index, amount] */
 	recipes: [string, [number, number][], [number, number][]][];
-	/** [Targets, Processes], each Target [Item index, amount], each Process [Recipe index, Item index] */
-	flowsheets: [[number, number][], [number, number][]][];
+	/**
+	 * [Targets, Processes], each Target [Item index, amount, Stream number],
+	 * each Process [Recipe index, Item index, Stream number, draws], and its
+	 * draws [Item index, Stream number], the Stream chosen for each Ingredient's
+	 * Item
+	 */
+	flowsheets: [
+		[number, number, number][],
+		[number, number, number, [number, number][]][],
+	][];
 };
 
 /** Writes `bundle` in format version 1, without the version. */
@@ -34,8 +48,17 @@ export async function encodeV1(bundle: Bundle): Promise<string> {
 			recipe.outputs.map(({ item, amount }) => [indexOf(item), amount]),
 		]),
 		flowsheets: bundle.flowsheets.map((flowsheet) => [
-			flowsheet.targets.map(({ item, amount }) => [indexOf(item), amount]),
-			flowsheet.processes.map(({ recipe, item }) => [recipe, indexOf(item)]),
+			flowsheet.targets.map(({ item, amount, stream }) => [
+				indexOf(item),
+				amount,
+				stream,
+			]),
+			flowsheet.processes.map(({ recipe, item, stream, draws }) => [
+				recipe,
+				indexOf(item),
+				stream,
+				Object.entries(draws).map(([item, stream]) => [indexOf(item), stream]),
+			]),
 		]),
 	};
 	const json = new TextEncoder().encode(JSON.stringify(compact));
@@ -78,21 +101,27 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 		const [targets, processes] = asList(entry);
 		const flowsheet = {
 			targets: asList(targets).map((target) => {
-				const [item, amount] = asList(target);
-				return { item: asListedItem(ids, item), amount: asAmount(amount) };
+				const [item, amount, stream] = asList(target);
+				return {
+					item: asListedItem(ids, item),
+					amount: asAmount(amount),
+					stream: asStreamNumber(stream),
+				};
 			}),
 			processes: asList(processes).map((process) => {
-				const [recipe, item] = asList(process);
+				const [recipe, item, stream, draws] = asList(process);
 				return {
 					recipe: asListedRecipe(recipes, recipe),
 					item: asListedItem(ids, item),
+					stream: asStreamNumber(stream),
+					draws: asDraws(ids, draws),
 				};
 			}),
 		};
-		// Each Item has one Stream for now, and one Process at most fills it.
-		const expanded = flowsheet.processes.map((process) => process.item);
-		if (new Set(expanded).size !== expanded.length) {
-			fail("A Flowsheet expands an Item twice");
+		// One Process at most fills each Stream.
+		const filled = flowsheet.processes.map(streamKey);
+		if (new Set(filled).size !== filled.length) {
+			fail("Two Processes fill one Stream");
 		}
 		return flowsheet;
 	});
@@ -132,6 +161,26 @@ function asAmount(value: unknown): number {
 		fail("Expected a whole number above 0");
 	}
 	return value;
+}
+
+/** The number of a Stream: a whole number above 0. */
+function asStreamNumber(value: unknown): number {
+	if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
+		fail("Expected a Stream number");
+	}
+	return value;
+}
+
+/** The Stream each Ingredient of a Process draws from: [Item index, Stream number], each Item once. */
+function asDraws(ids: ItemId[], value: unknown): Record<ItemId, number> {
+	const draws: Record<ItemId, number> = {};
+	for (const entry of asList(value)) {
+		const [index, stream] = asList(entry);
+		const item = asListedItem(ids, index);
+		if (item in draws) fail("A Process draws an Item from two Streams");
+		draws[item] = asStreamNumber(stream);
+	}
+	return draws;
 }
 
 /** The ID of the Item at `index` in `ids`. */

@@ -69,6 +69,8 @@ export const ko: PartialMessages = {
 		removeTargetOf: "{{item}} 목표 빼기",
 		itemOf: "목표 {{number}}의 아이템",
 		amountOf: "목표 {{number}}의 수량",
+		// The Korean word for Stream isn't chosen yet, so the text added with
+		// separate Streams shows in English, the buttons of its forms included.
 		processes: "공정",
 		noProcesses:
 			"아직 공정이 없습니다. 투입을 레시피로 만들면 공정이 생깁니다.",
