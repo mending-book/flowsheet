@@ -4,6 +4,7 @@ import {
 	addItem,
 	addRecipe,
 	type Bundle,
+	choosableOutputs,
 	deleteItem,
 	deleteRecipe,
 	flowsheetsUsing,
@@ -13,6 +14,7 @@ import {
 	type Recipe,
 	renameItem,
 	replaceRecipe,
+	setDefaultRecipe,
 	setItemUnit,
 } from "../bundle";
 import { buttonClass, primaryButtonClass } from "../styles";
@@ -30,6 +32,13 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 	const { t } = useTranslation();
 	const [editing, setEditing] = useState<Editing>(null);
 	const { flowsheetName } = useFlowsheetNames();
+	/** The Recipe whose card asks which Item to make it the Default Recipe for. */
+	const [choosingDefault, setChoosingDefault] = useState<number | null>(null);
+
+	const setDefault = (index: number, item: ItemId) => {
+		edit((bundle) => setDefaultRecipe(bundle, item, index));
+		setChoosingDefault(null);
+	};
 
 	const save = (recipe: Recipe) => {
 		const at = editing;
@@ -47,6 +56,8 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 			window.confirm(t("recipes.confirmDelete", { machine: recipe.machine }))
 		) {
 			edit((bundle) => deleteRecipe(bundle, index));
+			// The Recipes after it move up, so a card asking which Item would ask about another Recipe.
+			setChoosingDefault(null);
 		}
 	};
 
@@ -84,8 +95,17 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 									usedBy={flowsheetsUsing(bundle, index).map((flowsheetIndex) =>
 										flowsheetName(bundle, flowsheetIndex),
 									)}
-									onEdit={() => setEditing(index)}
+									{...choosableOutputs(bundle, index)}
+									choosingDefault={choosingDefault === index}
+									onEdit={() => {
+										setEditing(index);
+										setChoosingDefault(null);
+									}}
 									onDelete={() => remove(index, recipe)}
+									onChooseDefault={(choosing) =>
+										setChoosingDefault(choosing ? index : null)
+									}
+									onSetDefault={(item) => setDefault(index, item)}
 								/>
 							)}
 						</li>
@@ -124,21 +144,43 @@ function RecipeCard({
 	items,
 	disabled,
 	usedBy,
+	defaultFor,
+	notDefaultFor,
+	choosingDefault,
 	onEdit,
 	onDelete,
+	onChooseDefault,
+	onSetDefault,
 }: {
 	recipe: Recipe;
 	items: Item[];
 	disabled: boolean;
 	/** The names of the Flowsheets that use the Recipe, which keep it from being deleted. */
 	usedBy: string[];
+	/** The Output Items, each made by more than one Recipe, that this Recipe is the Default Recipe for. */
+	defaultFor: ItemId[];
+	/** The Output Items, each made by more than one Recipe, that this Recipe could be the Default Recipe for. */
+	notDefaultFor: ItemId[];
+	/** Whether the card asks which of `notDefaultFor` to make it the Default Recipe for. */
+	choosingDefault: boolean;
 	onEdit: () => void;
 	onDelete: () => void;
+	onChooseDefault: (choosing: boolean) => void;
+	onSetDefault: (item: ItemId) => void;
 }) {
 	const { t } = useTranslation();
 	const inUseId = useId();
 	const inUse = usedBy.length > 0;
-	const { amountText, outputText } = useItemText(items);
+	const { nameOf, amountText, outputText } = useItemText(items);
+
+	/** Whether the player picks which Item to make the Recipe the Default Recipe for. */
+	const picksItem = notDefaultFor.length > 1;
+	/** Sets the Recipe as default at once when there is one Item to set it for, and asks which Item otherwise. */
+	const setAsDefault = () => {
+		const [only] = notDefaultFor;
+		if (picksItem) onChooseDefault(!choosingDefault);
+		else if (only !== undefined) onSetDefault(only);
+	};
 
 	const list = (label: string, entries: { item: ItemId; text: string }[]) => (
 		<ul aria-label={label} className="space-y-0.5">
@@ -155,7 +197,18 @@ function RecipeCard({
 		<article className="rounded-lg border border-gray-300 p-4">
 			<div className="flex flex-wrap items-start justify-between gap-2">
 				<h3 className="font-semibold">{recipe.machine}</h3>
-				<div className="flex gap-2">
+				<div className="flex flex-wrap gap-2">
+					{notDefaultFor.length > 0 && (
+						<button
+							type="button"
+							onClick={setAsDefault}
+							disabled={disabled}
+							aria-expanded={picksItem ? choosingDefault : undefined}
+							className={buttonClass}
+						>
+							{t("recipes.setAsDefault")}
+						</button>
+					)}
 					<button
 						type="button"
 						onClick={onEdit}
@@ -203,6 +256,37 @@ function RecipeCard({
 					})),
 				)}
 			</div>
+			{choosingDefault && notDefaultFor.length > 0 && (
+				<fieldset className="mt-2 space-y-1">
+					<legend className="text-sm">{t("recipes.chooseDefaultFor")}</legend>
+					<div className="flex flex-wrap gap-2">
+						{notDefaultFor.map((item) => (
+							<button
+								key={item}
+								type="button"
+								onClick={() => onSetDefault(item)}
+								disabled={disabled}
+								title={item}
+								className={buttonClass}
+							>
+								{nameOf(item)}
+							</button>
+						))}
+						<button
+							type="button"
+							onClick={() => onChooseDefault(false)}
+							className={buttonClass}
+						>
+							{t("recipe.cancel")}
+						</button>
+					</div>
+				</fieldset>
+			)}
+			{defaultFor.length > 0 && (
+				<p className="mt-2 text-sm text-gray-600">
+					{t("recipes.defaultFor", { items: defaultFor.map(nameOf) })}
+				</p>
+			)}
 			{inUse && (
 				<div id={inUseId} className="mt-2 text-sm text-gray-600">
 					<p>{t("recipes.usedBy", { flowsheets: usedBy.join(", ") })}</p>
