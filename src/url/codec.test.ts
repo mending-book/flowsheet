@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	addRecipe,
 	type Bundle,
 	deleteItem,
 	emptyBundle,
@@ -8,6 +9,8 @@ import {
 	type Process,
 	type RateUnit,
 	type Recipe,
+	setDefaultRecipe,
+	setItemUnit,
 } from "../bundle";
 import { Fraction } from "../fraction";
 import { DecodeError, decodeBundle, encodeBundle } from "./codec";
@@ -178,6 +181,48 @@ describe("URL fragment", () => {
 			],
 		};
 		expect(await roundTrip(planned)).toEqual(planned);
+	});
+
+	/** `brass` with a second way to make Brass Ingots and a way to melt them, each the Default Recipe of what it makes. */
+	const chosenRecipes = () => {
+		const alloying: Recipe = {
+			machine: "Alloy Smelter",
+			ingredients: [
+				{ item: "minecraft:copper_ingot", amount: 3 },
+				{ item: "create:zinc_ingot", amount: 1 },
+			],
+			outputs: [{ item: "create:brass_ingot", amount: 4 }],
+		};
+		const melting: Recipe = {
+			machine: "Melter",
+			ingredients: [{ item: "create:brass_ingot", amount: 1 }],
+			outputs: [{ item: "tconstruct:molten_brass", amount: 90 }],
+		};
+		const added = setItemUnit(
+			addRecipe(addRecipe(brass, alloying), melting),
+			"tconstruct:molten_brass",
+			"mB",
+		);
+		return setDefaultRecipe(
+			setDefaultRecipe(added, "create:brass_ingot", 1),
+			"tconstruct:molten_brass",
+			2,
+		);
+	};
+
+	it("keeps the Default Recipes the player chose, for Items in pieces and in mB", async () => {
+		const chosen = chosenRecipes();
+		expect(await roundTrip(chosen)).toEqual(chosen);
+	});
+
+	it("writes an Item's Default Recipe after its unit, with null for pieces", async () => {
+		const json = await readVersion1(await encodeBundle(chosenRecipes()));
+		expect(JSON.parse(json).items).toEqual([
+			["minecraft:copper_ingot", "Copper Ingot"],
+			["create:zinc_ingot", ""],
+			["create:brass_ingot", "Brass Ingot", null, 1],
+			["tconstruct:molten_brass", "", "mB", 2],
+		]);
 	});
 
 	it("keeps Chance Outputs and the Items counted in mB", async () => {
@@ -539,8 +584,47 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		]);
 	});
 
+	/** The Bundle of `recipe`, in which the Item at `item` lists `chosenRecipe` as its Default Recipe. */
+	const chosen = (
+		item: number,
+		chosenRecipe: unknown,
+		unit: string | null = null,
+	) => ({
+		...recipe([[0, 1]], [[1, 4]]),
+		items: items.map((entry, i) =>
+			i === item ? [...entry, unit, chosenRecipe] : entry,
+		),
+	});
+
+	it("opens a well-formed version-1 Default Recipe", async () => {
+		const fragment = await version1(chosen(1, 0));
+		expect((await decodeBundle(fragment)).items).toEqual([
+			{ id: "minecraft:log", name: "", unit: "pieces" },
+			{ id: "minecraft:planks", name: "", unit: "pieces", chosenRecipe: 0 },
+		]);
+	});
+
+	it("opens a version-1 Default Recipe of an Item counted in mB", async () => {
+		const fragment = await version1(chosen(1, 0, "mB"));
+		expect((await decodeBundle(fragment)).items).toEqual([
+			{ id: "minecraft:log", name: "", unit: "pieces" },
+			{ id: "minecraft:planks", name: "", unit: "mB", chosenRecipe: 0 },
+		]);
+	});
+
+	it("opens an Item whose Default Recipe doesn't make it, forgetting the choice as an edit of the Recipe would", async () => {
+		// Recipe 0 makes Planks, not Logs.
+		const fragment = await version1(chosen(0, 0));
+		expect((await decodeBundle(fragment)).items).toEqual([
+			{ id: "minecraft:log", name: "", unit: "pieces" },
+			{ id: "minecraft:planks", name: "", unit: "pieces" },
+		]);
+	});
+
 	it.each([
 		["JSON that isn't a Bundle", { hello: "world" }],
+		["a Default Recipe not listed", chosen(1, 1)],
+		["a Default Recipe that isn't an index", chosen(1, "0")],
 		["a Bundle without Flowsheets", { items, recipes: [] }],
 		["a Target of an Item not listed", flowsheet([[2, "8"]], [])],
 		["a Target amount of 0", flowsheet([[1, "0"]], [])],
