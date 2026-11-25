@@ -7,6 +7,7 @@ import {
 	type ItemId,
 	type Output,
 	type Recipe,
+	type Stream,
 	type Unit,
 } from "./bundle";
 import { formatAmount } from "./format";
@@ -31,16 +32,43 @@ export function itemText(items: Item[], t: TFunction) {
 	const unitOf = (id: ItemId): Unit => byId.get(id)?.unit ?? "pieces";
 
 	/** An amount of an Item, in its unit, such as `3 × Stick` or `250 mB × Milk`. */
-	const amountText = (amount: number | Fraction, id: ItemId) => {
+	const amountText = (amount: number | Fraction, id: ItemId) =>
+		amountNamed(amount, id, nameOf(id));
+
+	/** A Stream, named by its Item and its number: Iron Ingot 2. */
+	const streamName = ({ item, stream }: Stream) =>
+		t("design.streamName", { item: nameOf(item), number: stream });
+
+	/**
+	 * An amount in a Stream, such as `3 × Stick 2`, or, with no `stream`, of
+	 * an Item in no Stream, such as a Byproduct left over: `3 × Sawdust`.
+	 */
+	const streamAmountText = ({
+		item,
+		stream,
+		amount,
+	}: {
+		item: ItemId;
+		stream?: number;
+		amount: Fraction;
+	}) =>
+		amountNamed(
+			amount,
+			item,
+			stream === undefined ? nameOf(item) : streamName({ item, stream }),
+		);
+
+	/** An amount of the Item `id`, in its unit, with `name` for what it is in. */
+	function amountNamed(amount: number | Fraction, id: ItemId, name: string) {
 		const values = {
 			amount:
 				typeof amount === "number" ? String(amount) : formatAmount(amount),
-			item: nameOf(id),
+			item: name,
 		};
 		return unitOf(id) === "mB"
 			? t("recipe.fluidAmountOf", values)
 			: t("recipe.amountOf", values);
-	};
+	}
 
 	/** An Output, with its chance when it is a Chance Output, such as `1 × Flint (25%)`. */
 	const outputText = ({ item, amount, chance }: Output) =>
@@ -61,5 +89,13 @@ export function itemText(items: Item[], t: TFunction) {
 		});
 	};
 
-	return { nameOf, unitOf, amountText, outputText, recipeText };
+	return {
+		nameOf,
+		unitOf,
+		amountText,
+		outputText,
+		recipeText,
+		streamName,
+		streamAmountText,
+	};
 }
