@@ -5,6 +5,7 @@ import {
 	type Bundle,
 	byproductsOf,
 	changeFlowsheet,
+	defaultRecipe,
 	displayName,
 	emptyFlowsheet,
 	expandItem,
@@ -81,7 +82,9 @@ export function DesignScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 					flowsheet={flowsheet}
 					streams={streams}
 					onExpand={(stream, recipe, draws) =>
-						change((flowsheet) => expandItem(flowsheet, stream, recipe, draws))
+						edit((bundle) =>
+							expandItem(bundle, openFlowsheet, stream, recipe, draws),
+						)
 					}
 					onChooseByproduct={(process, item, destination) =>
 						change((flowsheet) =>
@@ -602,7 +605,7 @@ function Results({
 					{t("design.inputs")}
 				</h2>
 				<p className="text-sm text-gray-600">{t("design.inputsHint")}</p>
-				<ul className="space-y-2">
+				<ul className="space-y-3">
 					{solution.inputs.map((input) => (
 						<InputRow
 							key={streamKey(input)}
@@ -611,10 +614,10 @@ function Results({
 							streams={streams}
 							// A Process left out of the results still fills its Stream, so
 							// the player fixes or removes it instead of adding another.
-							recipes={
+							chosen={
 								isFilled(flowsheet, input)
-									? []
-									: recipesMaking(bundle, input.item)
+									? undefined
+									: defaultRecipe(bundle, input.item)
 							}
 							recipeTextAt={recipeTextAt}
 							onExpand={(recipe, draws) => onExpand(input, recipe, draws)}
@@ -650,25 +653,94 @@ function Results({
 	);
 }
 
+/** A Recipe in the Bundle, at `index`, written out as `text`. */
+interface RecipeChoice {
+	index: number;
+	text: string;
+}
+
 /**
- * An Input, which the player can make with one of `recipes`, which make its
- * Item. When some of the Recipe's Ingredients need an Item that already has a
- * Stream, the player first picks the Stream each of them draws from: by
- * default the Item's first Stream, or a new one. Every other Ingredient draws
- * from a new Stream.
+ * Expands an Input into a Process: with its Default Recipe, written out under
+ * the button, or with one of the `others` that make it, picked from a list.
+ * An Item that only one Recipe makes has no other Recipe to choose instead,
+ * so its button says just "its Recipe", and no list follows it.
+ */
+function MakeWith({
+	itemName,
+	recipe,
+	others,
+	onMake,
+}: {
+	itemName: string;
+	recipe: RecipeChoice;
+	others: RecipeChoice[];
+	onMake: (recipe: number) => void;
+}) {
+	const { t } = useTranslation();
+	const id = useId();
+	const several = others.length > 0;
+
+	return (
+		<div className="ml-4 space-y-1">
+			<div className="flex flex-wrap gap-2">
+				<button
+					type="button"
+					onClick={() => onMake(recipe.index)}
+					aria-label={
+						several
+							? t("design.makeWithDefaultOf", { item: itemName })
+							: t("design.makeOf", { item: itemName })
+					}
+					aria-describedby={`${id}-recipe`}
+					className={buttonClass}
+				>
+					{several ? t("design.makeWithDefault") : t("design.make")}
+				</button>
+				{several && (
+					<select
+						value=""
+						onChange={(event) => onMake(Number(event.target.value))}
+						aria-label={t("design.makeWithAnotherOf", { item: itemName })}
+						className={`${fieldClass()} max-w-full text-sm`}
+					>
+						<option value="" disabled>
+							{t("design.makeWithAnother")}
+						</option>
+						{others.map(({ index, text }) => (
+							<option key={index} value={index}>
+								{text}
+							</option>
+						))}
+					</select>
+				)}
+			</div>
+			<p id={`${id}-recipe`} className="text-sm text-gray-600">
+				{recipe.text}
+			</p>
+		</div>
+	);
+}
+
+/**
+ * An Input, which the player can expand into a Process with its Default
+ * Recipe, `chosen`, or another Recipe that makes its Item. When some of the
+ * Recipe's Ingredients need an Item that already has a Stream, the player
+ * first picks the Stream each of them draws from: by default the Item's first
+ * Stream, or a new one. Every other Ingredient draws from a new Stream.
  */
 function InputRow({
 	input,
 	bundle,
 	streams,
-	recipes,
+	chosen,
 	recipeTextAt,
 	onExpand,
 }: {
 	input: StreamAmount;
 	bundle: Bundle;
 	streams: Stream[];
-	recipes: number[];
+	/** Its Default Recipe, or none when it can't be expanded. */
+	chosen: number | undefined;
 	recipeTextAt: (index: number) => string;
 	onExpand: (recipe: number, draws: Record<ItemId, number>) => void;
 }) {
@@ -702,33 +774,26 @@ function InputRow({
 		if (choices.size === 0) make(recipe, choices);
 		else setPicked({ recipe, choices });
 	};
-	const name = streamName(input);
 
 	return (
-		<li className="flex flex-wrap items-center justify-between gap-2">
-			<span title={input.item}>{streamAmountText(input)}</span>
-			{recipes.length > 0 && (
-				<select
-					value={picked === null ? "" : String(picked.recipe)}
-					onChange={(event) => pick(Number(event.target.value))}
-					aria-label={t("design.makeWithOf", { item: name })}
-					className={`${fieldClass()} max-w-full text-sm`}
-				>
-					<option value="" disabled>
-						{t("design.makeWith")}
-					</option>
-					{recipes.map((index) => (
-						<option key={index} value={index}>
-							{recipeTextAt(index)}
-						</option>
-					))}
-				</select>
+		<li className="space-y-1">
+			<p title={input.item}>{streamAmountText(input)}</p>
+			{chosen !== undefined && (
+				<MakeWith
+					itemName={streamName(input)}
+					recipe={{ index: chosen, text: recipeTextAt(chosen) }}
+					others={recipesMaking(bundle, input.item)
+						.filter((index) => index !== chosen)
+						.map((index) => ({ index, text: recipeTextAt(index) }))}
+					onMake={pick}
+				/>
 			)}
 			{picked !== null && (
-				<fieldset className="w-full space-y-2 rounded-lg border border-gray-300 p-3">
+				<fieldset className="ml-4 space-y-2 rounded-lg border border-gray-300 p-3">
 					<legend className="px-1 text-sm font-medium">
 						{t("design.chooseStreams")}
 					</legend>
+					<p className="text-sm text-gray-600">{recipeTextAt(picked.recipe)}</p>
 					{[...picked.choices].map(([item, choice]) => (
 						<div key={item} className="flex flex-wrap items-center gap-2">
 							<label htmlFor={`${id}-${item}`} className="w-40 text-sm">
@@ -756,7 +821,7 @@ function InputRow({
 							onClick={() => make(picked.recipe, picked.choices)}
 							className={primaryButtonClass}
 						>
-							{t("design.make")}
+							{t("design.confirmMake")}
 						</button>
 						<button
 							type="button"
