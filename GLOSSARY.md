@@ -42,6 +42,10 @@ The Recipe pre-selected for an Item that has several Recipes: whichever one the 
 A set of Items, Recipes, and zero or more Flowsheets, kept and shared as one unit. It holds every Item its Recipes use, and keeps an Item no Recipe uses until the player removes it.
 _Avoid_: Package, Export, Save file
 
+**Recent Bundles**:
+The Bundles a browser has most recently opened or edited, which it keeps so closing a tab doesn't lose work. Each opened Bundle has one entry, which follows its edits. A Bundle with nothing in it has no entry.
+_Avoid_: History (the browser's Back list), Saved Bundles
+
 **Preset**:
 A versioned Bundle that ships with the app, such as vanilla Minecraft or Create. Other Bundles can be built on top of Presets, and a released Preset version never changes.
 _Avoid_: Template, Datapack (a different Minecraft concept)
