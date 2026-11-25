@@ -4,6 +4,7 @@ import {
 	type Flowsheet,
 	type ItemId,
 	type Stream,
+	sentStreams,
 	streamKey,
 	streamsOf,
 } from "../bundle";
@@ -20,7 +21,7 @@ export interface StreamAmount extends Amount, Stream {}
 
 /**
  * An amount of an Item left over: in its Stream numbered `stream`, or in no
- * Stream when it is a Byproduct.
+ * Stream when it is a Byproduct the Process leaves over.
  */
 export interface Leftover extends Amount {
 	stream?: number;
@@ -34,8 +35,9 @@ export interface Solution {
 	 */
 	processes: ProcessResult[];
 	/**
-	 * What the player has to gather, by Stream: every Stream no Process fills,
-	 * even when none of it is drawn.
+	 * What the player has to gather, by Stream: what Byproducts don't cover in
+	 * every Stream that no Process fills and that something draws from, even
+	 * when that is nothing.
 	 */
 	inputs: StreamAmount[];
 	/** What the Flowsheet makes beyond what it uses, by Stream. */
@@ -54,10 +56,18 @@ export type ProcessProblem =
 	/**
 	 * The Process is in a Loop, and Loops aren't supported yet. `streams` are
 	 * the Loop's Streams, in the direction they flow, starting from the Stream
-	 * of the Loop's first Process in the Flowsheet. The last one flows back
-	 * into the first.
+	 * that the Loop's first Process in the Flowsheet puts into along the Loop.
+	 * The last one flows back into the first.
 	 */
-	| { kind: "loop"; streams: Stream[] };
+	| { kind: "loop"; streams: Stream[] }
+	/**
+	 * Byproducts make the Runs of the Processes at `processes`, this one among
+	 * them, in the Flowsheet's order, depend on each other without a Loop: each
+	 * fills a Stream that another draws from or sends Byproducts into, round to
+	 * the first. Solving this needs the balance equations Loops (#16) bring, so
+	 * it isn't supported yet.
+	 */
+	| { kind: "interdependent"; processes: number[] };
 
 /**
  * Solves a Flowsheet of `bundle` in total mode: how many Runs each Process
@@ -67,13 +77,19 @@ export type ProcessProblem =
  * Runs are whole numbers, rounded up as it goes: a Process's rounded-up Runs
  * decide how much it draws from the Streams that feed it (ADR-0003).
  *
+ * In each Stream, Byproducts sent into it give all they make, and the Process
+ * that fills it covers the rest. When no Process fills it, an Input covers
+ * the rest. Anything beyond what is drawn is left over.
+ *
  * A Process with a problem is left out, and the rest is solved without it.
  *
  * Loops aren't supported yet, so for now the solver walks from the Targets
  * towards the Inputs, reaching each Process only after every Process that
- * draws from its Stream. One such pass balances every Stream. This is the walk
- * ADR-0003 rejected as the whole design, because it can't solve Loops; Loops
- * (#16) need the balance equations ADR-0003 describes.
+ * draws from its Stream or sends Byproducts into it. One such pass balances
+ * every Stream. This is the walk ADR-0003 rejected as the whole design,
+ * because it can't solve Loops; Loops (#16) need the balance equations
+ * ADR-0003 describes. Those equations also solve Processes whose Runs
+ * Byproducts make depend on each other, which are left out until then.
  */
 export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 	const { processes } = flowsheet;
@@ -99,6 +115,22 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 		if (amount.isZero()) problems.set(index, { kind: "noLongerMakes" });
 	});
 
+	/** The Process that fills each Stream, by `streamKey`, of the Processes not left out. */
+	const fillers = new Map<string, number>();
+	processes.forEach((process, index) => {
+		if (problems.has(index)) return;
+		const key = streamKey(process);
+		if (fillers.has(key)) throw new Error(`Two Processes fill ${key}`);
+		fillers.set(key, index);
+	});
+	/** Leaves the Processes of `circle` out of the results with `problem`. */
+	const leaveOut = (circle: Link[], problem: ProcessProblem) => {
+		for (const { from } of circle) {
+			problems.set(from, problem);
+			fillers.delete(streamKey(processAt(from).process));
+		}
+	};
+
 	const streams = streamsOf(flowsheet, bundle.recipes);
 	/** Each Ingredient of the Process at `index`, with the Stream it draws from. */
 	const ingredientsOf = (index: number) => {
@@ -109,76 +141,66 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 			stream: drawnStream(process, item, streams),
 		}));
 	};
-
-	/** The Process that fills each Stream, by `streamKey`, of the Processes not left out. */
-	const fillers = new Map<string, number>();
-	processes.forEach((process, index) => {
-		if (problems.has(index)) return;
-		const key = streamKey(process);
-		if (fillers.has(key)) throw new Error(`Two Processes fill ${key}`);
-		fillers.set(key, index);
-	});
-
-	/**
-	 * The Processes not left out, each before the Processes that fill the
-	 * Streams it draws from, found by a depth-first search. Or, when they have
-	 * a Loop, the Processes of the first Loop the search meets, each drawing
-	 * from the Stream the next one fills and the last from the first one's.
-	 */
-	const orderOrLoop = (): { order: number[] } | { loop: number[] } => {
-		const order: number[] = [];
-		const done = new Set<number>();
-		/** The Processes being visited, each filling a Stream its predecessor draws from. */
-		const path: number[] = [];
-		const visit = (index: number): number[] | null => {
-			if (done.has(index)) return null;
-			const start = path.indexOf(index);
-			if (start !== -1) return path.slice(start);
-			path.push(index);
-			for (const ingredient of ingredientsOf(index)) {
-				const filler = fillers.get(streamKey(ingredient));
-				const loop = filler === undefined ? null : visit(filler);
-				if (loop) return loop;
-			}
-			path.pop();
-			done.add(index);
-			order.unshift(index);
-			return null;
-		};
-		for (const index of fillers.values()) {
-			const loop = visit(index);
-			if (loop) return { loop };
-		}
-		return { order };
+	/** The Streams each Process sends Byproducts into. */
+	const sentInto = (index: number) => sentStreams(processAt(index).process);
+	/** The Streams each Process puts into: the one it fills, and those it sends Byproducts into. */
+	const putInto = (index: number): Stream[] => {
+		const { item, stream } = processAt(index).process;
+		return [{ item, stream }, ...sentInto(index)];
 	};
-	/** The Streams `loop`'s Processes fill, in the direction they flow. */
-	const loopStreams = (loop: number[]): Stream[] => {
-		const first = loop.indexOf(Math.min(...loop));
-		const flowing = [...loop.slice(first + 1), ...loop.slice(0, first + 1)];
-		return flowing.reverse().map((index) => {
-			const { item, stream } = processAt(index).process;
-			return { item, stream };
-		});
-	};
-	// Each Loop found is left out, and the search starts again without it.
-	let found = orderOrLoop();
-	while ("loop" in found) {
-		const inLoop = loopStreams(found.loop);
-		for (const index of found.loop) {
-			problems.set(index, { kind: "loop", streams: inLoop });
-			fillers.delete(streamKey(processAt(index).process));
+	/** The Streams each Process draws from. */
+	const drawsFrom = (index: number): Stream[] =>
+		ingredientsOf(index).map(({ item, stream }) => ({ item, stream }));
+
+	// A Loop is a path along which Items flow from Process to Process, through
+	// the Streams between them, back to where it started. Each Loop found is
+	// left out, and the search starts again without it.
+	/** The Processes that draw from each Stream, by `streamKey`. */
+	const drawers = new Map<string, number[]>();
+	for (const index of processes.keys()) {
+		for (const stream of drawsFrom(index)) {
+			const key = streamKey(stream);
+			drawers.set(key, [...(drawers.get(key) ?? []), index]);
 		}
-		found = orderOrLoop();
 	}
-	const { order } = found;
+	const flow = (from: number) =>
+		putInto(from).flatMap((stream) =>
+			(drawers.get(streamKey(stream)) ?? [])
+				.filter((to) => !problems.has(to))
+				.map((to) => ({ from, to, stream })),
+		);
+	let found = orderOrFindCircle([...fillers.values()], flow);
+	while ("circle" in found) {
+		// Named from the Loop's first Process in the Flowsheet.
+		const { circle } = found;
+		const firstProcess = Math.min(...circle.map(({ from }) => from));
+		const first = circle.findIndex(({ from }) => from === firstProcess);
+		const loop = [...circle.slice(first), ...circle.slice(0, first)];
+		leaveOut(circle, {
+			kind: "loop",
+			streams: loop.map(({ stream }) => stream),
+		});
+		found = orderOrFindCircle([...fillers.values()], flow);
+	}
 
-	/** What is drawn from each Stream, by `streamKey`, in the order the Streams are first drawn from. */
-	const drawn = new Map<string, StreamAmount>();
-	/**
-	 * What is left over in each Stream, by `streamKey`, and from each Byproduct,
-	 * by Item ID, which has no `#` to be mistaken for a `streamKey`.
-	 */
-	const leftovers = new Map<string, Leftover>();
+	// Each Process comes before the Process that fills a Stream it draws from
+	// or sends Byproducts into, since that Process's Runs depend on both. When
+	// Byproducts make Runs depend on each other, those Processes are left out
+	// the same way.
+	const dependents = (from: number) =>
+		[...drawsFrom(from), ...sentInto(from)].flatMap((stream) => {
+			const to = fillers.get(streamKey(stream));
+			return to === undefined ? [] : [{ from, to, stream }];
+		});
+	let balance = orderOrFindCircle([...fillers.values()], dependents);
+	while ("circle" in balance) {
+		const { circle } = balance;
+		const interdependent = circle.map(({ from }) => from).sort((a, b) => a - b);
+		leaveOut(circle, { kind: "interdependent", processes: interdependent });
+		balance = orderOrFindCircle([...fillers.values()], dependents);
+	}
+	const { order } = balance;
+
 	/** Adds `entry` to the entry at `at` in `map`. */
 	const add = <T extends Amount>(map: Map<string, T>, at: string, entry: T) => {
 		const old = map.get(at);
@@ -187,6 +209,20 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 			old ? { ...old, amount: old.amount.plus(entry.amount) } : entry,
 		);
 	};
+	/** What is drawn from each Stream, by `streamKey`, in the order the Streams are first drawn from. */
+	const drawn = new Map<string, StreamAmount>();
+	/** What Byproducts put into each Stream, by `streamKey`. */
+	const supplied = new Map<string, StreamAmount>();
+	/**
+	 * What is left over in each Stream, by `streamKey`, and from each Byproduct
+	 * left over, by Item ID, which has no `#` to be mistaken for a `streamKey`.
+	 */
+	const leftovers = new Map<string, Leftover>();
+	/** What is drawn from the Stream at `key` beyond what Byproducts put into it; below 0 when they put in more. */
+	const short = (key: string) =>
+		(drawn.get(key)?.amount ?? Fraction.zero).minus(
+			supplied.get(key)?.amount ?? Fraction.zero,
+		);
 
 	for (const { item, stream, amount } of flowsheet.targets) {
 		const target = { item, stream, amount: Fraction.of(amount) };
@@ -198,21 +234,47 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 		const { process, recipe } = processAt(index);
 		const perRun = made[index] ?? Fraction.zero;
 		const { item, stream } = process;
-		const needed = drawn.get(streamKey(process))?.amount ?? Fraction.zero;
-		const processRuns = needed.dividedBy(perRun).ceil();
+		const needed = short(streamKey(process));
+		const processRuns = needed.isPositive()
+			? needed.dividedBy(perRun).ceil()
+			: Fraction.zero;
 		runs.set(index, processRuns);
 		const leftover = processRuns.times(perRun).minus(needed);
 		add(leftovers, streamKey(process), { item, stream, amount: leftover });
 		for (const { item, amount } of recipe.outputs) {
-			if (item !== process.item) {
-				const byproduct = processRuns.times(Fraction.of(amount));
+			if (item === process.item) continue;
+			const byproduct = processRuns.times(Fraction.of(amount));
+			const sent = process.sentByproducts?.[item];
+			if (sent === undefined) {
 				add(leftovers, item, { item, amount: byproduct });
+			} else {
+				const into = { item, stream: sent, amount: byproduct };
+				add(supplied, streamKey(into), into);
 			}
 		}
 		for (const ingredient of ingredientsOf(index)) {
 			const { item, stream, amount } = ingredient;
 			const total = processRuns.times(Fraction.of(amount));
 			add(drawn, streamKey(ingredient), { item, stream, amount: total });
+		}
+	}
+
+	// In each Stream no Process fills, an Input covers what Byproducts don't,
+	// and what they put in beyond what is drawn is left over.
+	const inputs: StreamAmount[] = [];
+	for (const key of new Set([...drawn.keys(), ...supplied.keys()])) {
+		if (fillers.has(key)) continue;
+		const at = drawn.get(key) ?? supplied.get(key);
+		if (!at) continue;
+		const { item, stream } = at;
+		const lacking = short(key);
+		if (drawn.has(key)) {
+			const amount = lacking.isPositive() ? lacking : Fraction.zero;
+			inputs.push({ item, stream, amount });
+		}
+		if (!lacking.isPositive()) {
+			const amount = Fraction.zero.minus(lacking);
+			add(leftovers, key, { item, stream, amount });
 		}
 	}
 
@@ -224,13 +286,53 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 			if (!processRuns) throw new Error(`No Runs for Process ${index}`);
 			return { kind: "runs", runs: processRuns };
 		}),
-		inputs: byItem(
-			[...drawn].flatMap(([at, input]) => (fillers.has(at) ? [] : [input])),
-		),
+		inputs: byItem(inputs),
 		leftovers: byItem(
 			[...leftovers.values()].filter(({ amount }) => !amount.isZero()),
 		),
 	};
+}
+
+/** A link from the Process at index `from` to the one at `to`, through `stream`. */
+interface Link {
+	from: number;
+	to: number;
+	stream: Stream;
+}
+
+/**
+ * Orders the Processes at `starts`, and those their `links` reach, so that
+ * each comes before every Process its links lead to. Or finds a circle of
+ * links that leads back to where it started, in order, each leading to the
+ * Process the next one leaves from.
+ */
+function orderOrFindCircle(
+	starts: number[],
+	links: (from: number) => Link[],
+): { order: number[] } | { circle: Link[] } {
+	const order: number[] = [];
+	const done = new Set<number>();
+	/** The links a depth-first search is following, from the Process it started at. */
+	const path: Link[] = [];
+	const visit = (from: number): Link[] | null => {
+		if (done.has(from)) return null;
+		const start = path.findIndex((link) => link.from === from);
+		if (start !== -1) return path.slice(start);
+		for (const link of links(from)) {
+			path.push(link);
+			const circle = visit(link.to);
+			if (circle) return circle;
+			path.pop();
+		}
+		done.add(from);
+		order.unshift(from);
+		return null;
+	};
+	for (const from of starts) {
+		const circle = visit(from);
+		if (circle) return { circle };
+	}
+	return { order };
 }
 
 /**

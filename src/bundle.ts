@@ -60,6 +60,12 @@ export interface Process extends Stream {
 	 * and draws from the first Stream of its Item (see `drawnStream`).
 	 */
 	draws: Record<ItemId, number>;
+	/**
+	 * The number of the Stream each Byproduct the Process sends goes into, by
+	 * the Byproduct's Item, in the order the player sent them. Every other
+	 * Byproduct is a Leftover. Absent when every Byproduct is a Leftover.
+	 */
+	sentByproducts?: Record<ItemId, number>;
 }
 
 /**
@@ -112,16 +118,31 @@ export function addRecipe(bundle: Bundle, recipe: Recipe): Bundle {
 	return withRecipes(bundle, [...bundle.recipes, recipe]);
 }
 
-/** Puts `recipe` in place of the Recipe at `index`. */
+/**
+ * Puts `recipe` in place of the Recipe at `index`. A Process that uses it
+ * forgets where each Byproduct went that the Recipe no longer makes, so the
+ * Byproduct is a Leftover if the Recipe makes it again.
+ */
 export function replaceRecipe(
 	bundle: Bundle,
 	index: number,
 	recipe: Recipe,
 ): Bundle {
-	return withRecipes(
+	const replaced = withRecipes(
 		bundle,
 		bundle.recipes.map((old, i) => (i === index ? recipe : old)),
 	);
+	return {
+		...replaced,
+		flowsheets: replaced.flowsheets.map((flowsheet) => ({
+			...flowsheet,
+			processes: flowsheet.processes.map((process) =>
+				process.recipe === index
+					? forgetUnmadeByproducts(process, recipe)
+					: process,
+			),
+		})),
+	};
 }
 
 /**
@@ -279,10 +300,100 @@ export function streamKey({ item, stream }: Stream): string {
 	return `${item}#${stream}`;
 }
 
+/** The Byproducts of a Process whose Recipe is `recipe`: the Items of its other Outputs, each once. */
+export function byproductsOf(process: Process, recipe: Recipe): ItemId[] {
+	const made = new Set(recipe.outputs.map(({ item }) => item));
+	return [...made].filter((item) => item !== process.item);
+}
+
+/** The Streams the Process sends Byproducts into. */
+export function sentStreams(process: Process): Stream[] {
+	return Object.entries(process.sentByproducts ?? {}).map(([item, stream]) => ({
+		item,
+		stream,
+	}));
+}
+
+/**
+ * Sends the Byproduct of the Process at `index` whose Item is `stream`'s into
+ * `stream`, instead of where it went before.
+ */
+export function sendByproduct(
+	flowsheet: Flowsheet,
+	index: number,
+	{ item, stream }: Stream,
+): Flowsheet {
+	return changeProcess(flowsheet, index, (process) =>
+		item === process.item
+			? process
+			: withSentByproducts(process, {
+					...process.sentByproducts,
+					[item]: stream,
+				}),
+	);
+}
+
+/** Leaves the `item` Byproduct of the Process at `index` as a Leftover. */
+export function leaveByproduct(
+	flowsheet: Flowsheet,
+	index: number,
+	item: ItemId,
+): Flowsheet {
+	return changeProcess(flowsheet, index, (process) => {
+		const { [item]: _, ...sent } = process.sentByproducts ?? {};
+		return withSentByproducts(process, sent);
+	});
+}
+
+/**
+ * `process`, whose Recipe is `recipe`, without the Items it sends that the
+ * Recipe doesn't make as Byproducts: what a Process keeps when its Recipe is
+ * edited.
+ */
+export function forgetUnmadeByproducts(
+	process: Process,
+	recipe: Recipe,
+): Process {
+	const byproducts = byproductsOf(process, recipe);
+	const sent = Object.entries(process.sentByproducts ?? {}).filter(([item]) =>
+		byproducts.includes(item),
+	);
+	return withSentByproducts(process, Object.fromEntries(sent));
+}
+
+/** Changes the Process at `index`. */
+function changeProcess(
+	flowsheet: Flowsheet,
+	index: number,
+	change: (process: Process) => Process,
+): Flowsheet {
+	return {
+		...flowsheet,
+		processes: flowsheet.processes.map((process, i) =>
+			i === index ? change(process) : process,
+		),
+	};
+}
+
+/**
+ * `process`, sending exactly the Byproducts `sent` into Streams. With none, it
+ * has no `sentByproducts`, so a Process has one way to leave them all over.
+ */
+function withSentByproducts(
+	process: Process,
+	sent: Record<ItemId, number>,
+): Process {
+	const { sentByproducts: _, ...rest } = process;
+	return Object.keys(sent).length === 0
+		? rest
+		: { ...rest, sentByproducts: sent };
+}
+
 /**
  * The Streams of a Flowsheet: each Stream a Target or an Ingredient draws
- * from, or a Process fills. Each Item's Streams come together, by number, and
- * the Items in the order they first appear. `recipes` are the Bundle's.
+ * from, a Process fills, or a Process sends a Byproduct into. Each Item's
+ * Streams come together, by number, and the Items in the order they first
+ * appear. `recipes` are the Bundle's.
  */
 export function streamsOf(flowsheet: Flowsheet, recipes: Recipe[]): Stream[] {
 	const numbers = new Map<ItemId, Set<number>>();
@@ -301,6 +412,7 @@ export function streamsOf(flowsheet: Flowsheet, recipes: Recipe[]): Stream[] {
 			if (stream === undefined) unchosen.push(item);
 			else add(item, stream);
 		}
+		for (const { item, stream } of sentStreams(process)) add(item, stream);
 	}
 	for (const item of unchosen) if (!numbers.has(item)) add(item, 1);
 	return [...numbers].flatMap(([item, set]) =>

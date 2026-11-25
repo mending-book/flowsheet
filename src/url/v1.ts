@@ -1,5 +1,6 @@
 import {
 	type Bundle,
+	forgetUnmadeByproducts,
 	type ItemId,
 	isAmount,
 	isItemId,
@@ -15,6 +16,9 @@ import { deflateRaw, fromBase64Url, inflateRaw, toBase64Url } from "./bytes";
  * their index in that list. Processes refer to Recipes by their index in
  * `recipes`.
  */
+/** A Stream for each of some Items: [Item index, Stream number]. */
+type ItemStreams = [number, number][];
+
 type Compact = {
 	/** [Item ID, display name] */
 	items: [ItemId, string][];
@@ -22,13 +26,18 @@ type Compact = {
 	recipes: [string, [number, number][], [number, number][]][];
 	/**
 	 * [Targets, Processes], each Target [Item index, amount, Stream number],
-	 * each Process [Recipe index, Item index, Stream number, draws], and its
-	 * draws [Item index, Stream number], the Stream chosen for each Ingredient's
-	 * Item
+	 * each Process [Recipe index, Item index, Stream number, draws] or, when it
+	 * sends Byproducts into Streams, [Recipe index, Item index, Stream number,
+	 * draws, sent]. Its draws are [Item index, Stream number], the Stream
+	 * chosen for each Ingredient's Item, and sent is [Item index, Stream
+	 * number], the Stream each Byproduct it sends goes into.
 	 */
 	flowsheets: [
 		[number, number, number][],
-		[number, number, number, [number, number][]][],
+		(
+			| [number, number, number, ItemStreams]
+			| [number, number, number, ItemStreams, ItemStreams]
+		)[],
 	][];
 };
 
@@ -53,12 +62,24 @@ export async function encodeV1(bundle: Bundle): Promise<string> {
 				amount,
 				stream,
 			]),
-			flowsheet.processes.map(({ recipe, item, stream, draws }) => [
-				recipe,
-				indexOf(item),
-				stream,
-				Object.entries(draws).map(([item, stream]) => [indexOf(item), stream]),
-			]),
+			flowsheet.processes.map(
+				({ recipe, item, stream, draws, sentByproducts }) => {
+					const indexed = (streams: Record<ItemId, number>): ItemStreams =>
+						Object.entries(streams).map(([item, stream]) => [
+							indexOf(item),
+							stream,
+						]);
+					return sentByproducts
+						? [
+								recipe,
+								indexOf(item),
+								stream,
+								indexed(draws),
+								indexed(sentByproducts),
+							]
+						: [recipe, indexOf(item), stream, indexed(draws)];
+				},
+			),
 		]),
 	};
 	const json = new TextEncoder().encode(JSON.stringify(compact));
@@ -109,13 +130,27 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 				};
 			}),
 			processes: asList(processes).map((process) => {
-				const [recipe, item, stream, draws] = asList(process);
-				return {
-					recipe: asListedRecipe(recipes, recipe),
-					item: asListedItem(ids, item),
-					stream: asStreamNumber(stream),
-					draws: asDraws(ids, draws),
-				};
+				const [recipeIndex, itemIndex, stream, draws, sent] = asList(process);
+				const recipe = asListedRecipe(recipes, recipeIndex);
+				const item = asListedItem(ids, itemIndex);
+				const sentByproducts =
+					sent === undefined ? {} : asItemStreams(ids, sent);
+				if (item in sentByproducts) {
+					fail("A Process sends the Item it was added for as a Byproduct");
+				}
+				// The app forgets a Byproduct its Recipe no longer makes, so a URL
+				// can only have one if a later app version edits Recipes another
+				// way. Forgetting it here too keeps such a URL opening (ADR-0004).
+				return forgetUnmadeByproducts(
+					{
+						recipe,
+						item,
+						stream: asStreamNumber(stream),
+						draws: asItemStreams(ids, draws),
+						sentByproducts,
+					},
+					recipes[recipe] ?? fail("Expected the index of a listed Recipe"),
+				);
 			}),
 		};
 		// One Process at most fills each Stream.
@@ -171,16 +206,19 @@ function asStreamNumber(value: unknown): number {
 	return value;
 }
 
-/** The Stream each Ingredient of a Process draws from: [Item index, Stream number], each Item once. */
-function asDraws(ids: ItemId[], value: unknown): Record<ItemId, number> {
-	const draws: Record<ItemId, number> = {};
+/**
+ * A Stream for each of some Items, by Item: the Streams a Process's
+ * Ingredients draw from, or those its Byproducts go into. Each Item once.
+ */
+function asItemStreams(ids: ItemId[], value: unknown): Record<ItemId, number> {
+	const streams: Record<ItemId, number> = {};
 	for (const entry of asList(value)) {
 		const [index, stream] = asList(entry);
 		const item = asListedItem(ids, index);
-		if (item in draws) fail("A Process draws an Item from two Streams");
-		draws[item] = asStreamNumber(stream);
+		if (item in streams) fail("A Process gives an Item two Streams");
+		streams[item] = asStreamNumber(stream);
 	}
-	return draws;
+	return streams;
 }
 
 /** The ID of the Item at `index` in `ids`. */

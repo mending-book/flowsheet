@@ -7,11 +7,13 @@ import {
 	emptyBundle,
 	type Flowsheet,
 	type ItemId,
+	leaveByproduct,
 	type Process,
 	processesRemovedWith,
 	type Recipe,
 	removeProcess,
 	replaceRecipe,
+	sendByproduct,
 	type Target,
 } from "../bundle";
 import { type Solution, solve } from "./solve";
@@ -255,6 +257,184 @@ describe("separate Streams of the same Item", () => {
 				[stick, 2, "3"],
 			],
 		});
+	});
+});
+
+describe("a Flowsheet that sends Byproducts into Streams", () => {
+	const sawdust = "mekanism:sawdust";
+	/** Sawdust three ways, each Recipe at the index named below. */
+	const sawmilling = [
+		{
+			machine: "Precision Sawmill",
+			ingredients: [{ item: log, amount: 1 }],
+			outputs: [
+				{ item: planks, amount: 6 },
+				{ item: sawdust, amount: 1 },
+			],
+		},
+		{
+			machine: "Crusher",
+			ingredients: [{ item: log, amount: 1 }],
+			outputs: [{ item: sawdust, amount: 4 }],
+		},
+		crafting([[planks, 1]], [[sawdust, 2]]),
+	];
+	const [sawPlanks, crushLogs, crushPlanks] = [0, 1, 2];
+	const sawdust1 = { item: sawdust, stream: 1 };
+
+	/**
+	 * A Bundle of `sawmilling` whose one Flowsheet is `flowsheet`, with its first
+	 * Process sending its Sawdust into Sawdust 1.
+	 */
+	function sawdustSent(flowsheet: Flowsheet): Bundle {
+		return bundleOf(sawmilling, sendByproduct(flowsheet, 0, sawdust1));
+	}
+
+	/** Sawing 12 Planks and crushing Logs for 6 Sawdust. */
+	const sawingAndCrushing: Flowsheet = {
+		targets: [target([planks, 1], 12), target([sawdust, 1], 6)],
+		processes: [
+			fills(sawPlanks, [planks, 1], [[log, 1]]),
+			fills(crushLogs, [sawdust, 1], [[log, 1]]),
+		],
+	};
+
+	it("runs the Process that fills a Stream only for what its Byproducts don't cover", () => {
+		expect(show(solveFirst(sawdustSent(sawingAndCrushing)))).toEqual({
+			// 2 Sawdust come from sawing, so 4 are left for 1 Crusher Run
+			runs: ["2", "1"],
+			inputs: [[log, 1, "3"]],
+			leftovers: [],
+		});
+	});
+
+	it("gathers what Byproducts don't cover when no Process fills the Stream", () => {
+		const bundle = sawdustSent({
+			...sawingAndCrushing,
+			processes: [fills(sawPlanks, [planks, 1], [[log, 1]])],
+		});
+
+		expect(show(solveFirst(bundle))).toEqual({
+			runs: ["2"],
+			inputs: [
+				[sawdust, 1, "4"],
+				[log, 1, "2"],
+			],
+			leftovers: [],
+		});
+	});
+
+	it("runs the Process that fills a Stream 0 times when Byproducts make more than is drawn, and leaves the rest over", () => {
+		const bundle = sawdustSent({
+			...sawingAndCrushing,
+			targets: [target([planks, 1], 30), target([sawdust, 1], 3)],
+		});
+
+		expect(show(solveFirst(bundle))).toEqual({
+			runs: ["5", "0"],
+			inputs: [[log, 1, "5"]],
+			leftovers: [[sawdust, 1, "2"]],
+		});
+	});
+
+	it("leaves Byproducts over when no Stream draws them", () => {
+		const bundle = sawdustSent({
+			targets: [target([planks, 1], 12)],
+			processes: [fills(sawPlanks, [planks, 1], [[log, 1]])],
+		});
+
+		expect(show(solveFirst(bundle))).toEqual({
+			runs: ["2"],
+			inputs: [[log, 1, "2"]],
+			leftovers: [[sawdust, 1, "2"]],
+		});
+	});
+
+	it("supplies only the Stream a Byproduct is sent into, not another Stream of its Item", () => {
+		const bundle = bundleOf(
+			sawmilling,
+			sendByproduct(
+				{
+					...sawingAndCrushing,
+					targets: [...sawingAndCrushing.targets, target([sawdust, 2], 3)],
+				},
+				0,
+				{ item: sawdust, stream: 2 },
+			),
+		);
+
+		expect(show(solveFirst(bundle))).toEqual({
+			// Sawdust 1 gets nothing from sawing, so crushing makes all 6.
+			runs: ["2", "2"],
+			inputs: [
+				[sawdust, 2, "1"],
+				[log, 1, "4"],
+			],
+			leftovers: [[sawdust, 1, "2"]],
+		});
+	});
+
+	it("leaves out the Processes whose Runs Byproducts make depend on each other", () => {
+		// Crushing Planks needs sawing, and sawing gives Sawdust to the Stream
+		// that crushing fills, so each Process's Runs wait for the other's.
+		// Nothing flows back into a Process, so this isn't a Loop.
+		const bundle = bundleOf(
+			sawmilling,
+			sendByproduct(
+				{
+					targets: [target([sawdust, 1], 10)],
+					processes: [
+						fills(crushPlanks, [sawdust, 1], [[planks, 1]]),
+						fills(sawPlanks, [planks, 1], [[log, 1]]),
+					],
+				},
+				1,
+				sawdust1,
+			),
+		);
+
+		const interdependent = { kind: "interdependent", processes: [0, 1] };
+
+		expect(show(solveFirst(bundle))).toEqual({
+			runs: [interdependent, interdependent],
+			inputs: [[sawdust, 1, "10"]],
+			leftovers: [],
+		});
+	});
+
+	/** What sawing and crushing need and leave when sawing leaves its Sawdust over. */
+	const sawdustLeftOver = {
+		runs: ["2", "2"],
+		inputs: [[log, 1, "4"]],
+		leftovers: [
+			[sawdust, 1, "2"],
+			[sawdust, "2"],
+		],
+	};
+
+	it("leaves a Byproduct over again when the player takes it back out of the Stream", () => {
+		const left = changeFlowsheet(
+			sawdustSent(sawingAndCrushing),
+			0,
+			(flowsheet) => leaveByproduct(flowsheet, 0, sawdust),
+		);
+
+		expect(show(solveFirst(left))).toEqual(sawdustLeftOver);
+	});
+
+	it("forgets where a Byproduct went once its Recipe no longer makes it", () => {
+		const withoutSawdust = replaceRecipe(
+			sawdustSent(sawingAndCrushing),
+			sawPlanks,
+			crafting([[log, 1]], [[planks, 6]]),
+		);
+		const withSawdustAgain = replaceRecipe(
+			withoutSawdust,
+			sawPlanks,
+			sawmilling[sawPlanks] as Recipe,
+		);
+
+		expect(show(solveFirst(withSawdustAgain))).toEqual(sawdustLeftOver);
 	});
 });
 
@@ -577,6 +757,90 @@ describe("a Flowsheet with a Loop", () => {
 		expect(show(solveFirst(bundle))).toEqual({
 			runs: [{ kind: "loop", streams: [{ item: sapling, stream: 1 }] }],
 			inputs: [[sapling, 1, "1"]],
+			leftovers: [],
+		});
+	});
+
+	/** The tree farm, filling Oak Log 1 from Sapling 1, its Saplings sent into `saplings`. */
+	const treeFarm = (saplings: StreamTuple) =>
+		bundleOf(
+			[
+				crafting(
+					[[sapling, 1]],
+					[
+						[log, 4],
+						[sapling, 2],
+					],
+				),
+			],
+			sendByproduct(
+				{
+					targets: [target([log, 1], 9)],
+					processes: [fills(0, [log, 1], [[sapling, 1]])],
+				},
+				0,
+				{ item: saplings[0], stream: saplings[1] },
+			),
+		);
+
+	it("leaves out a Process that sends a Byproduct into a Stream it draws from", () => {
+		expect(show(solveFirst(treeFarm([sapling, 1])))).toEqual({
+			runs: [{ kind: "loop", streams: [{ item: sapling, stream: 1 }] }],
+			inputs: [[log, 1, "9"]],
+			leftovers: [],
+		});
+	});
+
+	it("has no Loop when a Process sends a Byproduct into another Stream of the Item it draws", () => {
+		expect(show(solveFirst(treeFarm([sapling, 2])))).toEqual({
+			runs: ["3"],
+			inputs: [[sapling, 1, "3"]],
+			leftovers: [
+				[log, 1, "3"],
+				[sapling, 2, "6"],
+			],
+		});
+	});
+
+	it("names a Loop's Streams along the way Byproducts flow", () => {
+		const rawIron = "minecraft:raw_iron";
+		const nugget = "minecraft:iron_nugget";
+		// Smelting Raw Iron gives a Nugget, which goes back into making Raw Iron.
+		const bundle = bundleOf(
+			[
+				...storage,
+				crafting(
+					[[rawIron, 1]],
+					[
+						[ingot, 1],
+						[nugget, 1],
+					],
+				),
+				crafting([[nugget, 9]], [[rawIron, 1]]),
+			],
+			sendByproduct(
+				{
+					targets: [target([ingot, 1], 1)],
+					processes: [
+						fills(2, [ingot, 1], [[rawIron, 1]]),
+						fills(3, [rawIron, 1], [[nugget, 1]]),
+					],
+				},
+				0,
+				{ item: nugget, stream: 1 },
+			),
+		);
+		const loop = {
+			kind: "loop",
+			streams: [
+				{ item: nugget, stream: 1 },
+				{ item: rawIron, stream: 1 },
+			],
+		};
+
+		expect(show(solveFirst(bundle))).toEqual({
+			runs: [loop, loop],
+			inputs: [[ingot, 1, "1"]],
 			leftovers: [],
 		});
 	});
