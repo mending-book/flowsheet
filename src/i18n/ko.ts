@@ -3,6 +3,9 @@ import type { PartialMessages } from "./en";
 export const ko: PartialMessages = {
 	app: {
 		title: "Flowsheet",
+		screens: "화면",
+		recipes: "레시피",
+		design: "설계",
 	},
 	url: {
 		undecodable:
@@ -17,6 +20,7 @@ export const ko: PartialMessages = {
 		edit: "편집",
 		delete: "삭제",
 		confirmDelete: "{{machine}} 레시피를 삭제할까요?",
+		inUse: "설계에서 쓰는 레시피라 삭제할 수 없습니다.",
 	},
 	recipe: {
 		machine: "기계",
@@ -40,7 +44,7 @@ export const ko: PartialMessages = {
 		heading: "아이템",
 		empty:
 			"아직 아이템이 없습니다. 레시피에 쓴 아이템이 여기에 나오고, 직접 추가할 수도 있습니다.",
-		hint: "표시 이름이 비어 있으면 ID가 보입니다. 레시피에서 쓰는 아이템은 삭제할 수 없습니다.",
+		hint: "표시 이름이 비어 있으면 ID가 보입니다. 레시피나 설계에서 쓰는 아이템은 삭제할 수 없습니다.",
 		id: "ID",
 		name: "표시 이름",
 		nameOf: "{{id}}의 표시 이름",
@@ -48,5 +52,36 @@ export const ko: PartialMessages = {
 		alreadyListed: "이미 목록에 있는 아이템입니다.",
 		delete: "삭제",
 		deleteOf: "{{id}} 삭제",
+	},
+	design: {
+		noItems:
+			"아직 아이템이 없습니다. 먼저 레시피 화면에서 사용하는 레시피를 추가하세요.",
+		recipe: "{{machine}}: {{ingredients}} → {{outputs}}",
+		targets: "목표",
+		targetsHint: "이 설계로 만들 것과 총 수량입니다.",
+		noTargets: "아직 목표가 없습니다. 만들 아이템과 수량을 추가하세요.",
+		item: "아이템",
+		chooseItem: "아이템 선택",
+		needsItem: "아이템을 고르세요.",
+		amount: "수량",
+		addTarget: "목표 추가",
+		remove: "빼기",
+		removeTargetOf: "{{item}} 목표 빼기",
+		itemOf: "목표 {{number}}의 아이템",
+		amountOf: "목표 {{number}}의 수량",
+		processes: "공정",
+		noProcesses:
+			"아직 공정이 없습니다. 투입을 레시피로 만들면 공정이 생깁니다.",
+		runs: "{{runs}}회",
+		inputs: "투입",
+		inputsHint:
+			"직접 모아야 하는 것입니다. 레시피로 만들면 더 이상 모으지 않아도 됩니다.",
+		makeWith: "레시피로 만들기…",
+		makeWithOf: "{{item}}: 레시피로 만들기",
+		leftovers: "남는 것",
+		noLeftovers: "남는 것이 없습니다.",
+		loop: "이 설계에 루프가 있습니다: {{loop}}. 루프는 아직 지원하지 않습니다.",
+		noLongerMakes:
+			"'{{recipe}}' 공정이 더 이상 {{item}}을(를) 만들지 않습니다. 레시피 화면에서 레시피를 고치세요.",
 	},
 };

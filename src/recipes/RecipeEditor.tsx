@@ -7,6 +7,7 @@ import {
 	isAmount,
 	isItemId,
 	type Output,
+	parseAmount,
 	type Recipe,
 } from "../bundle";
 import {
@@ -14,7 +15,7 @@ import {
 	fieldClass,
 	primaryButtonClass,
 	problemClass,
-} from "./styles";
+} from "../styles";
 
 /** One Ingredient or Output as the player is typing it. */
 type Row = { key: number; item: string; amount: string };
@@ -39,11 +40,6 @@ function draftOf(recipe: Recipe | null): Draft {
 
 function isItemText(text: string): boolean {
 	return isItemId(text.trim());
-}
-
-/** The whole number in `text`, or NaN when it has anything else. */
-function parseAmount(text: string): number {
-	return /^\d+$/.test(text.trim()) ? Number(text) : Number.NaN;
 }
 
 function isAmountText(text: string): boolean {

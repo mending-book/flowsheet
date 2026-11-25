@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	addItem,
@@ -10,16 +10,17 @@ import {
 	type Ingredient,
 	type Item,
 	type ItemId,
+	itemsInUse,
 	type Output,
 	type Recipe,
+	recipesInUse,
 	renameItem,
 	replaceRecipe,
-	usedItems,
 } from "../bundle";
+import { buttonClass, primaryButtonClass } from "../styles";
 import type { Edit } from "../url/useBundleInUrl";
 import { ItemList } from "./ItemList";
 import { RecipeEditor } from "./RecipeEditor";
-import { buttonClass, primaryButtonClass } from "./styles";
 
 /** Where the Recipe editor is open: on a Recipe, on a new one, or nowhere. */
 type Editing = number | "new" | null;
@@ -29,6 +30,7 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 	const { t } = useTranslation();
 	const [editing, setEditing] = useState<Editing>(null);
 	const items = new Map(bundle.items.map((item) => [item.id, item]));
+	const inUse = recipesInUse(bundle);
 
 	const save = (recipe: Recipe) => {
 		const at = editing;
@@ -80,6 +82,7 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 									recipe={recipe}
 									items={items}
 									disabled={editing !== null}
+									inUse={inUse.has(index)}
 									onEdit={() => setEditing(index)}
 									onDelete={() => remove(index, recipe)}
 								/>
@@ -103,7 +106,7 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 
 			<ItemList
 				items={bundle.items}
-				used={usedItems(bundle.recipes)}
+				used={itemsInUse(bundle)}
 				onAdd={(item) => edit((bundle) => addItem(bundle, item))}
 				onRename={(id, name) => edit((bundle) => renameItem(bundle, id, name))}
 				onDelete={(id) => edit((bundle) => deleteItem(bundle, id))}
@@ -116,16 +119,20 @@ function RecipeCard({
 	recipe,
 	items,
 	disabled,
+	inUse,
 	onEdit,
 	onDelete,
 }: {
 	recipe: Recipe;
 	items: Map<ItemId, Item>;
 	disabled: boolean;
+	/** Whether a Flowsheet uses the Recipe, which keeps it from being deleted. */
+	inUse: boolean;
 	onEdit: () => void;
 	onDelete: () => void;
 }) {
 	const { t } = useTranslation();
+	const inUseId = useId();
 
 	const list = (label: string, entries: (Ingredient | Output)[]) => (
 		<ul aria-label={label} className="space-y-0.5">
@@ -160,7 +167,8 @@ function RecipeCard({
 					<button
 						type="button"
 						onClick={onDelete}
-						disabled={disabled}
+						disabled={disabled || inUse}
+						aria-describedby={inUse ? inUseId : undefined}
 						className={buttonClass}
 					>
 						{t("recipes.delete")}
@@ -183,6 +191,11 @@ function RecipeCard({
 				</svg>
 				{list(t("recipe.outputs"), recipe.outputs)}
 			</div>
+			{inUse && (
+				<p id={inUseId} className="mt-2 text-sm text-gray-600">
+					{t("recipes.inUse")}
+				</p>
+			)}
 		</article>
 	);
 }

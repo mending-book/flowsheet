@@ -61,7 +61,7 @@ A flow of one Item inside a Flowsheet, such as "Iron Ingot 1". Processes put the
 _Avoid_: Line, Pool, Bus, Belt (Create's belts are physical)
 
 **Process**:
-One use of a Recipe inside a Flowsheet, added to fill one Stream. It runs as many times as that Stream needs beyond what its other supplies cover. Two Processes can use the same Recipe.
+One use of a Recipe inside a Flowsheet, added to fill one Stream. It runs as many times as that Stream needs beyond what its other supplies cover. Two Processes can use the same Recipe. If the player edits the Recipe so it no longer makes the Stream's Item, the Process stays, and the Flowsheet shows an error until the Recipe makes that Item again.
 _Avoid_: Node, Step, Line
 
 **Loop**:

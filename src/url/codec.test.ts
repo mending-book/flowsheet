@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Bundle } from "../bundle";
+import { type Bundle, deleteItem, emptyBundle } from "../bundle";
 import { DecodeError, decodeBundle, encodeBundle } from "./codec";
 
 const brass: Bundle = {
@@ -18,6 +18,7 @@ const brass: Bundle = {
 			outputs: [{ item: "create:brass_ingot", amount: 2 }],
 		},
 	],
+	flowsheets: [],
 };
 
 async function roundTrip(bundle: Bundle): Promise<Bundle> {
@@ -26,7 +27,7 @@ async function roundTrip(bundle: Bundle): Promise<Bundle> {
 
 /** A Bundle of `count` smelting Recipes, `ore_0` → `ingot_0` and so on. */
 function smeltery(count: number): Bundle {
-	const bundle: Bundle = { items: [], recipes: [] };
+	const bundle: Bundle = { items: [], recipes: [], flowsheets: [] };
 	for (let i = 0; i < count; i++) {
 		bundle.items.push(
 			{ id: `test:ore_${i}`, name: `Ore ${i}` },
@@ -47,7 +48,7 @@ describe("URL fragment", () => {
 	});
 
 	it("keeps an empty Bundle", async () => {
-		const empty: Bundle = { items: [], recipes: [] };
+		const empty: Bundle = { items: [], recipes: [], flowsheets: [] };
 		expect(await roundTrip(empty)).toEqual(empty);
 	});
 
@@ -76,8 +77,51 @@ describe("URL fragment", () => {
 				{ id: "minecraft:iron_nugget", name: "" },
 			],
 			recipes: brass.recipes,
+			flowsheets: [],
 		};
 		expect(await roundTrip(unused)).toEqual(unused);
+	});
+
+	it("keeps a Flowsheet's Targets and Processes", async () => {
+		const planned: Bundle = {
+			...brass,
+			flowsheets: [
+				{
+					targets: [
+						{ item: "create:brass_ingot", amount: 64 },
+						{ item: "create:zinc_ingot", amount: 3 },
+					],
+					processes: [{ recipe: 0, item: "create:brass_ingot" }],
+				},
+			],
+		};
+		expect(await roundTrip(planned)).toEqual(planned);
+	});
+
+	it("keeps the Items a Flowsheet uses, which the player can't delete", async () => {
+		const planned: Bundle = {
+			items: [...brass.items, { id: "minecraft:diamond", name: "" }],
+			// The player edited the Recipe, so it no longer makes Brass Ingots.
+			recipes: [
+				{
+					machine: "Mixing (Heated)",
+					ingredients: [{ item: "create:zinc_ingot", amount: 1 }],
+					outputs: [{ item: "minecraft:copper_ingot", amount: 1 }],
+				},
+			],
+			flowsheets: [
+				{
+					targets: [{ item: "minecraft:diamond", amount: 1 }],
+					processes: [{ recipe: 0, item: "create:brass_ingot" }],
+				},
+			],
+		};
+		const deleted = deleteItem(
+			deleteItem(planned, "minecraft:diamond"),
+			"create:brass_ingot",
+		);
+
+		expect(await roundTrip(deleted)).toEqual(planned);
 	});
 
 	it("starts with the format version, followed by URL-safe text", async () => {
@@ -85,7 +129,7 @@ describe("URL fragment", () => {
 	});
 
 	it("is empty for a URL without a Bundle, which opens an empty one", async () => {
-		expect(await decodeBundle("")).toEqual({ items: [], recipes: [] });
+		expect(await decodeBundle("")).toEqual(emptyBundle);
 	});
 
 	it("lists each Item ID once, however many Recipes use it", async () => {
@@ -124,6 +168,7 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 	const recipe = (ingredients: unknown, outputs: unknown) => ({
 		items,
 		recipes: [["Crafting Table", ingredients, outputs]],
+		flowsheets: [],
 	});
 
 	it("opens a well-formed version-1 Bundle", async () => {
@@ -140,11 +185,52 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 					outputs: [{ item: "minecraft:planks", amount: 4 }],
 				},
 			],
+			flowsheets: [],
 		});
+	});
+
+	const flowsheet = (targets: unknown, processes: unknown) => ({
+		...recipe([[0, 1]], [[1, 4]]),
+		flowsheets: [[targets, processes]],
+	});
+
+	it("opens a well-formed version-1 Flowsheet", async () => {
+		const fragment = await version1(flowsheet([[1, 8]], [[0, 1]]));
+		expect((await decodeBundle(fragment)).flowsheets).toEqual([
+			{
+				targets: [{ item: "minecraft:planks", amount: 8 }],
+				processes: [{ recipe: 0, item: "minecraft:planks" }],
+			},
+		]);
+	});
+
+	it("opens a Process whose Recipe no longer makes its Item", async () => {
+		const fragment = await version1(flowsheet([[0, 8]], [[0, 0]]));
+		expect((await decodeBundle(fragment)).flowsheets).toEqual([
+			{
+				targets: [{ item: "minecraft:log", amount: 8 }],
+				processes: [{ recipe: 0, item: "minecraft:log" }],
+			},
+		]);
 	});
 
 	it.each([
 		["JSON that isn't a Bundle", { hello: "world" }],
+		["a Bundle without Flowsheets", { items, recipes: [] }],
+		["a Target of an Item not listed", flowsheet([[2, 8]], [])],
+		["a Target amount of 0", flowsheet([[1, 0]], [])],
+		["a Process of a Recipe not listed", flowsheet([], [[1, 1]])],
+		["a Process of an Item not listed", flowsheet([], [[0, 2]])],
+		[
+			"an Item expanded twice in one Flowsheet",
+			flowsheet(
+				[],
+				[
+					[0, 1],
+					[0, 1],
+				],
+			),
+		],
 		[
 			"an Item without a display name",
 			{ items: [["minecraft:log"]], recipes: [] },

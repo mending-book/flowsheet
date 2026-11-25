@@ -6,7 +6,7 @@ import {
 	fieldClass,
 	primaryButtonClass,
 	problemClass,
-} from "./styles";
+} from "../styles";
 
 /**
  * The Bundle's Items, each with a display name the player can change. The

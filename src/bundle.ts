@@ -24,6 +24,38 @@ export interface Recipe {
 	outputs: Output[];
 }
 
+/** An Item, and how much of it a Flowsheet is meant to produce in total. */
+export interface Target {
+	item: ItemId;
+	amount: number;
+}
+
+/**
+ * One use of a Recipe, added to fill the Stream of `item`, which is one of
+ * the Recipe's Outputs. Its other Outputs are Byproducts.
+ */
+export interface Process {
+	/**
+	 * The index of its Recipe in the Bundle's `recipes`. The Recipe stays live:
+	 * editing it changes every Process that uses it.
+	 */
+	recipe: number;
+	item: ItemId;
+}
+
+/**
+ * A production plan in total mode. For now every Item has one Stream, shared
+ * by all its uses, so a Stream is named by its Item: each Target and each
+ * Ingredient draws from the Stream of its Item, and at most one Process fills
+ * each Stream.
+ */
+export interface Flowsheet {
+	targets: Target[];
+	processes: Process[];
+}
+
+export const emptyFlowsheet: Flowsheet = { targets: [], processes: [] };
+
 /**
  * The app's single internal representation of a Bundle.
  * `items` lists every Item its Recipes use, and any other Item the player
@@ -33,9 +65,10 @@ export interface Recipe {
 export interface Bundle {
 	items: Item[];
 	recipes: Recipe[];
+	flowsheets: Flowsheet[];
 }
 
-export const emptyBundle: Bundle = { items: [], recipes: [] };
+export const emptyBundle: Bundle = { items: [], recipes: [], flowsheets: [] };
 
 /** Whether `id` is a Minecraft ID: `namespace:path`, in lowercase. */
 export function isItemId(id: string): boolean {
@@ -45,6 +78,11 @@ export function isItemId(id: string): boolean {
 /** Whether `amount` can be the amount of an Ingredient or an Output: a whole number above 0. */
 export function isAmount(amount: number): boolean {
 	return Number.isSafeInteger(amount) && amount > 0;
+}
+
+/** The whole number in `text` the player typed, or NaN when it has anything else. */
+export function parseAmount(text: string): number {
+	return /^\d+$/.test(text.trim()) ? Number(text) : Number.NaN;
 }
 
 /** What the player sees for an Item: its display name, or its ID when the name is empty. */
@@ -68,11 +106,35 @@ export function replaceRecipe(
 	);
 }
 
-/** Removes the Recipe at `index`. */
+/**
+ * Removes the Recipe at `index`, unless a Flowsheet uses it. Processes keep
+ * using the same Recipes, now at their new indexes.
+ */
 export function deleteRecipe(bundle: Bundle, index: number): Bundle {
-	return withRecipes(
+	if (recipesInUse(bundle).has(index)) return bundle;
+	const deleted = withRecipes(
 		bundle,
 		bundle.recipes.filter((_, i) => i !== index),
+	);
+	return {
+		...deleted,
+		flowsheets: bundle.flowsheets.map((flowsheet) => ({
+			...flowsheet,
+			processes: flowsheet.processes.map((process) =>
+				process.recipe > index
+					? { ...process, recipe: process.recipe - 1 }
+					: process,
+			),
+		})),
+	};
+}
+
+/** The indexes of the Recipes a Flowsheet uses. */
+export function recipesInUse(bundle: Bundle): Set<number> {
+	return new Set(
+		bundle.flowsheets.flatMap((flowsheet) =>
+			flowsheet.processes.map((process) => process.recipe),
+		),
 	);
 }
 
@@ -92,10 +154,22 @@ export function renameItem(bundle: Bundle, id: ItemId, name: string): Bundle {
 	};
 }
 
-/** Removes an Item, unless a Recipe uses it. */
+/** Removes an Item, unless a Recipe or a Flowsheet uses it. */
 export function deleteItem(bundle: Bundle, id: ItemId): Bundle {
-	if (usedItems(bundle.recipes).has(id)) return bundle;
+	if (itemsInUse(bundle).has(id)) return bundle;
 	return { ...bundle, items: bundle.items.filter((item) => item.id !== id) };
+}
+
+/**
+ * The Items a Recipe or a Flowsheet uses. A Process's Item counts even when
+ * its Recipe no longer makes it.
+ */
+export function itemsInUse(bundle: Bundle): Set<ItemId> {
+	const items = usedItems(bundle.recipes);
+	for (const { targets, processes } of bundle.flowsheets) {
+		for (const { item } of [...targets, ...processes]) items.add(item);
+	}
+	return items;
 }
 
 /** The Items `recipes` use, as Ingredients or Outputs, in the order they're first used. */
@@ -105,6 +179,66 @@ export function usedItems(recipes: Recipe[]): Set<ItemId> {
 			[...recipe.ingredients, ...recipe.outputs].map(({ item }) => item),
 		),
 	);
+}
+
+/** The indexes of the Recipes that have `item` as an Output. */
+export function recipesMaking(bundle: Bundle, item: ItemId): number[] {
+	return bundle.recipes.flatMap((recipe, index) =>
+		recipe.outputs.some((output) => output.item === item) ? [index] : [],
+	);
+}
+
+/** Changes the Flowsheet at `index`, starting from an empty one when there is none yet. */
+export function changeFlowsheet(
+	bundle: Bundle,
+	index: number,
+	change: (flowsheet: Flowsheet) => Flowsheet,
+): Bundle {
+	const flowsheets = [...bundle.flowsheets];
+	flowsheets[index] = change(flowsheets[index] ?? emptyFlowsheet);
+	return { ...bundle, flowsheets };
+}
+
+export function addTarget(flowsheet: Flowsheet, target: Target): Flowsheet {
+	return { ...flowsheet, targets: [...flowsheet.targets, target] };
+}
+
+/** Puts `target` in place of the Target at `index`. */
+export function replaceTarget(
+	flowsheet: Flowsheet,
+	index: number,
+	target: Target,
+): Flowsheet {
+	return {
+		...flowsheet,
+		targets: flowsheet.targets.map((old, i) => (i === index ? target : old)),
+	};
+}
+
+/** Removes the Target at `index`. Processes stay. */
+export function removeTarget(flowsheet: Flowsheet, index: number): Flowsheet {
+	return {
+		...flowsheet,
+		targets: flowsheet.targets.filter((_, i) => i !== index),
+	};
+}
+
+/**
+ * Expands `item` into a Process that fills its Stream with the Recipe at
+ * index `recipe`, unless a Process fills that Stream already.
+ */
+export function expandItem(
+	flowsheet: Flowsheet,
+	item: ItemId,
+	recipe: number,
+): Flowsheet {
+	if (flowsheet.processes.some((process) => process.item === item)) {
+		return flowsheet;
+	}
+	return {
+		...flowsheet,
+		processes: [...flowsheet.processes, { recipe, item }],
+	};
 }
 
 /**
@@ -117,5 +251,5 @@ function withRecipes(bundle: Bundle, recipes: Recipe[]): Bundle {
 	for (const id of usedItems(recipes)) {
 		if (!known.has(id)) items.push({ id, name: "" });
 	}
-	return { items, recipes };
+	return { ...bundle, items, recipes };
 }
