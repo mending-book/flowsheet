@@ -1,10 +1,14 @@
 /** A Minecraft ID, such as `create:brass_ingot`. */
 export type ItemId = string;
 
+/** How an Item is counted: in pieces, or in millibuckets for a fluid. */
+export type Unit = "pieces" | "mB";
+
 export interface Item {
 	id: ItemId;
 	/** The name the player gave the Item. Empty shows the ID instead. */
 	name: string;
+	unit: Unit;
 }
 
 export interface Ingredient {
@@ -15,6 +19,11 @@ export interface Ingredient {
 export interface Output {
 	item: ItemId;
 	amount: number;
+	/**
+	 * Set for a Chance Output: the probability that a Run produces it, as a
+	 * percentage above 0 and below 100, such as 12.5.
+	 */
+	chance?: number;
 }
 
 export interface Recipe {
@@ -41,6 +50,12 @@ export interface Process {
 	 */
 	recipe: number;
 	item: ItemId;
+	/**
+	 * The Byproducts the Process sends into the Stream of their Item, in the
+	 * order the player sent them. Every other Byproduct is a Leftover. Absent
+	 * when every Byproduct is a Leftover.
+	 */
+	sentByproducts?: ItemId[];
 }
 
 /**
@@ -86,9 +101,23 @@ export function isAmount(amount: number): boolean {
 	return Number.isSafeInteger(amount) && amount > 0;
 }
 
+/**
+ * Whether `chance` can be a Chance Output's probability: a percentage above 0
+ * and below 100, written without an exponent so the solver can count it
+ * exactly.
+ */
+export function isChance(chance: number): boolean {
+	return chance > 0 && chance < 100 && /^\d+(\.\d+)?$/.test(String(chance));
+}
+
 /** The whole number in `text` the player typed, or NaN when it has anything else. */
 export function parseAmount(text: string): number {
 	return /^\d+$/.test(text.trim()) ? Number(text) : Number.NaN;
+}
+
+/** The percentage in `text` the player typed, such as 12.5, or NaN when it has anything else. */
+export function parseChance(text: string): number {
+	return /^(\d+\.?\d*|\.\d+)$/.test(text.trim()) ? Number(text) : Number.NaN;
 }
 
 /** What the player sees for an Item: its display name, or its ID when the name is empty. */
@@ -100,16 +129,31 @@ export function addRecipe(bundle: Bundle, recipe: Recipe): Bundle {
 	return withRecipes(bundle, [...bundle.recipes, recipe]);
 }
 
-/** Puts `recipe` in place of the Recipe at `index`. */
+/**
+ * Puts `recipe` in place of the Recipe at `index`. A Process that uses it
+ * forgets where each Byproduct went that the Recipe no longer makes, so the
+ * Byproduct is a Leftover if the Recipe makes it again.
+ */
 export function replaceRecipe(
 	bundle: Bundle,
 	index: number,
 	recipe: Recipe,
 ): Bundle {
-	return withRecipes(
+	const replaced = withRecipes(
 		bundle,
 		bundle.recipes.map((old, i) => (i === index ? recipe : old)),
 	);
+	return {
+		...replaced,
+		flowsheets: replaced.flowsheets.map((flowsheet) => ({
+			...flowsheet,
+			processes: flowsheet.processes.map((process) =>
+				process.recipe === index
+					? forgetUnmadeByproducts(process, recipe)
+					: process,
+			),
+		})),
+	};
 }
 
 /**
@@ -156,6 +200,19 @@ export function renameItem(bundle: Bundle, id: ItemId, name: string): Bundle {
 		...bundle,
 		items: bundle.items.map((item) =>
 			item.id === id ? { ...item, name } : item,
+		),
+	};
+}
+
+/**
+ * Changes how an Item is counted. Its amounts keep their numbers: 250 pieces
+ * become 250 mB.
+ */
+export function setItemUnit(bundle: Bundle, id: ItemId, unit: Unit): Bundle {
+	return {
+		...bundle,
+		items: bundle.items.map((item) =>
+			item.id === id ? { ...item, unit } : item,
 		),
 	};
 }
@@ -277,24 +334,154 @@ export function expandItem(
 	item: ItemId,
 	recipe: number,
 ): Flowsheet {
-	if (flowsheet.processes.some((process) => process.item === item)) {
-		return flowsheet;
-	}
+	if (isFilled(flowsheet, item)) return flowsheet;
 	return {
 		...flowsheet,
 		processes: [...flowsheet.processes, { recipe, item }],
 	};
 }
 
+/** The Byproducts of a Process whose Recipe is `recipe`: the Items of its other Outputs, each once. */
+export function byproductsOf(process: Process, recipe: Recipe): ItemId[] {
+	const made = new Set(recipe.outputs.map(({ item }) => item));
+	return [...made].filter((item) => item !== process.item);
+}
+
+/** Sends the `item` Byproduct of the Process at `index` into the Stream of `item`. */
+export function sendByproduct(
+	flowsheet: Flowsheet,
+	index: number,
+	item: ItemId,
+): Flowsheet {
+	return changeProcess(flowsheet, index, (process) => {
+		const sent = process.sentByproducts ?? [];
+		return item === process.item || sent.includes(item)
+			? process
+			: withSentByproducts(process, [...sent, item]);
+	});
+}
+
+/** Leaves the `item` Byproduct of the Process at `index` as a Leftover. */
+export function leaveByproduct(
+	flowsheet: Flowsheet,
+	index: number,
+	item: ItemId,
+): Flowsheet {
+	return changeProcess(flowsheet, index, (process) =>
+		withSentByproducts(
+			process,
+			(process.sentByproducts ?? []).filter((sent) => sent !== item),
+		),
+	);
+}
+
+/**
+ * `process`, whose Recipe is `recipe`, without the Items it sends that the
+ * Recipe doesn't make as Byproducts: what a Process keeps when its Recipe is
+ * edited.
+ */
+export function forgetUnmadeByproducts(
+	process: Process,
+	recipe: Recipe,
+): Process {
+	const byproducts = byproductsOf(process, recipe);
+	return withSentByproducts(
+		process,
+		(process.sentByproducts ?? []).filter((item) => byproducts.includes(item)),
+	);
+}
+
+/** Changes the Process at `index`. */
+function changeProcess(
+	flowsheet: Flowsheet,
+	index: number,
+	change: (process: Process) => Process,
+): Flowsheet {
+	return {
+		...flowsheet,
+		processes: flowsheet.processes.map((process, i) =>
+			i === index ? change(process) : process,
+		),
+	};
+}
+
+/**
+ * `process`, sending exactly the Byproducts `sent` into Streams. With none, it
+ * has no `sentByproducts`, so a Process has one way to leave them all over.
+ */
+function withSentByproducts(process: Process, sent: ItemId[]): Process {
+	const { sentByproducts: _, ...rest } = process;
+	return sent.length === 0 ? rest : { ...rest, sentByproducts: sent };
+}
+
+/**
+ * Whether a Process fills the Stream of `item`, even one left out of the
+ * results because of a problem.
+ */
+export function isFilled(flowsheet: Flowsheet, item: ItemId): boolean {
+	return flowsheet.processes.some((process) => process.item === item);
+}
+
+/**
+ * Removes the Process at `index`, and every Process that then no longer leads
+ * to any Target, like folding a branch back up. What the removed Process's
+ * Stream lacks becomes an Input again. `recipes` are the Bundle's.
+ */
+export function removeProcess(
+	flowsheet: Flowsheet,
+	index: number,
+	recipes: Recipe[],
+): Flowsheet {
+	const removed = new Set(processesRemovedWith(flowsheet, index, recipes));
+	return {
+		...flowsheet,
+		processes: flowsheet.processes.filter((_, i) => !removed.has(i)),
+	};
+}
+
+/**
+ * The indexes of the Processes that removing the Process at `index` removes,
+ * in the Flowsheet's order: it, and every Process that then no longer leads to
+ * any Target. A Process leads to a Target when a Target draws from the Stream
+ * it fills, or when a Process that leads to a Target does.
+ */
+export function processesRemovedWith(
+	flowsheet: Flowsheet,
+	index: number,
+	recipes: Recipe[],
+): number[] {
+	const { targets, processes } = flowsheet;
+	/** The Process that fills each Stream, once the one at `index` is gone. */
+	const fillers = new Map<ItemId, number>();
+	processes.forEach((process, i) => {
+		if (i !== index) fillers.set(process.item, i);
+	});
+	/** The Processes that lead to a Target. */
+	const kept = new Set<number>();
+	const keepFillerOf = (item: ItemId) => {
+		const filler = fillers.get(item);
+		if (filler === undefined || kept.has(filler)) return;
+		kept.add(filler);
+		const process = processes[filler];
+		const recipe = process && recipes[process.recipe];
+		for (const ingredient of recipe?.ingredients ?? []) {
+			keepFillerOf(ingredient.item);
+		}
+	};
+	for (const target of targets) keepFillerOf(target.item);
+	return [...processes.keys()].filter((i) => !kept.has(i));
+}
+
 /**
  * Puts `recipes` in the Bundle. An Item they use that isn't listed yet is
- * added with an empty display name. Items they no longer use stay listed.
+ * added with an empty display name, counted in pieces. Items they no longer
+ * use stay listed.
  */
 function withRecipes(bundle: Bundle, recipes: Recipe[]): Bundle {
 	const items = [...bundle.items];
 	const known = new Set(items.map((item) => item.id));
 	for (const id of usedItems(recipes)) {
-		if (!known.has(id)) items.push({ id, name: "" });
+		if (!known.has(id)) items.push({ id, name: "", unit: "pieces" });
 	}
 	return { ...bundle, items, recipes };
 }

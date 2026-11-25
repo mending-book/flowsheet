@@ -1,6 +1,6 @@
 import { type FormEvent, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type Item, type ItemId, isItemId } from "../bundle";
+import { type Item, type ItemId, isItemId, type Unit } from "../bundle";
 import {
 	buttonClass,
 	fieldClass,
@@ -9,15 +9,16 @@ import {
 } from "../styles";
 
 /**
- * The Bundle's Items, each with a display name the player can change. The
- * player can add Items before any Recipe uses them, and delete the ones no
- * Recipe uses.
+ * The Bundle's Items, each with a display name and a unit the player can
+ * change. The player can add Items before any Recipe uses them, and delete the
+ * ones no Recipe uses.
  */
 export function ItemList({
 	items,
 	used,
 	onAdd,
 	onRename,
+	onSetUnit,
 	onDelete,
 }: {
 	items: Item[];
@@ -25,6 +26,7 @@ export function ItemList({
 	used: Set<ItemId>;
 	onAdd: (item: Item) => void;
 	onRename: (id: ItemId, name: string) => void;
+	onSetUnit: (id: ItemId, unit: Unit) => void;
 	onDelete: (id: ItemId) => void;
 }) {
 	const { t } = useTranslation();
@@ -44,6 +46,7 @@ export function ItemList({
 							<tr className="border-b border-gray-300">
 								<th className="py-1 pr-4 font-medium">{t("items.id")}</th>
 								<th className="py-1 pr-4 font-medium">{t("items.name")}</th>
+								<th className="py-1 pr-4 font-medium">{t("items.unit")}</th>
 								<th className="py-1">
 									<span className="sr-only">{t("items.delete")}</span>
 								</th>
@@ -62,6 +65,13 @@ export function ItemList({
 											placeholder={item.id}
 											aria-label={t("items.nameOf", { id: item.id })}
 											className={`${fieldClass()} w-full`}
+										/>
+									</td>
+									<td className="py-1 pr-4">
+										<UnitSelect
+											unit={item.unit}
+											onChange={(unit) => onSetUnit(item.id, unit)}
+											label={t("items.unitOf", { id: item.id })}
 										/>
 									</td>
 									<td className="py-1">
@@ -98,6 +108,7 @@ function NewItem({
 	const formId = useId();
 	const [id, setId] = useState("");
 	const [name, setName] = useState("");
+	const [unit, setUnit] = useState<Unit>("pieces");
 	const [showProblem, setShowProblem] = useState(false);
 
 	const trimmed = id.trim();
@@ -113,9 +124,10 @@ function NewItem({
 			setShowProblem(true);
 			return;
 		}
-		onAdd({ id: trimmed, name });
+		onAdd({ id: trimmed, name, unit });
 		setId("");
 		setName("");
+		setUnit("pieces");
 		setShowProblem(false);
 	};
 
@@ -158,6 +170,20 @@ function NewItem({
 						className={`${fieldClass()} mt-1 w-48`}
 					/>
 				</div>
+				<div>
+					<label
+						htmlFor={`${formId}-unit`}
+						className="block text-sm font-medium"
+					>
+						{t("items.unit")}
+					</label>
+					<UnitSelect
+						id={`${formId}-unit`}
+						unit={unit}
+						onChange={setUnit}
+						className="mt-1"
+					/>
+				</div>
 				<button type="submit" className={primaryButtonClass}>
 					{t("items.add")}
 				</button>
@@ -168,5 +194,38 @@ function NewItem({
 				</p>
 			)}
 		</form>
+	);
+}
+
+/** Picks how an Item is counted: in pieces, or in mB for a fluid. */
+function UnitSelect({
+	unit,
+	onChange,
+	id,
+	label,
+	className = "",
+}: {
+	unit: Unit;
+	onChange: (unit: Unit) => void;
+	id?: string;
+	/** The accessible name, when no `<label>` names the select. */
+	label?: string;
+	className?: string;
+}) {
+	const { t } = useTranslation();
+
+	return (
+		<select
+			id={id}
+			value={unit}
+			onChange={(event) =>
+				onChange(event.target.value === "mB" ? "mB" : "pieces")
+			}
+			aria-label={label}
+			className={`${fieldClass()} ${className}`}
+		>
+			<option value="pieces">{t("units.pieces")}</option>
+			<option value="mB">{t("units.mB")}</option>
+		</select>
 	);
 }

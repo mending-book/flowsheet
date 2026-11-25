@@ -5,9 +5,11 @@ import {
 	type Ingredient,
 	type Item,
 	isAmount,
+	isChance,
 	isItemId,
 	type Output,
 	parseAmount,
+	parseChance,
 	type Recipe,
 } from "../bundle";
 import {
@@ -16,25 +18,32 @@ import {
 	primaryButtonClass,
 	problemClass,
 } from "../styles";
+import { UnitSuffix } from "../UnitSuffix";
+import { useItemText } from "../useItemText";
 
-/** One Ingredient or Output as the player is typing it. */
-type Row = { key: number; item: string; amount: string };
+/**
+ * One Ingredient or Output as the player is typing it. `chance` is the
+ * percentage of a Chance Output, and null for any other row.
+ */
+type Row = { key: number; item: string; amount: string; chance: string | null };
 
 type Draft = { machine: string; ingredients: Row[]; outputs: Row[] };
 
 let nextRowKey = 0;
-function row(item = "", amount = "1"): Row {
-	return { key: nextRowKey++, item, amount };
+function row(item = "", amount = "1", chance: string | null = null): Row {
+	return { key: nextRowKey++, item, amount, chance };
 }
 
 function draftOf(recipe: Recipe | null): Draft {
 	if (!recipe) return { machine: "", ingredients: [row()], outputs: [row()] };
-	const rowsOf = (list: (Ingredient | Output)[]) =>
-		list.map(({ item, amount }) => row(item, String(amount)));
 	return {
 		machine: recipe.machine,
-		ingredients: rowsOf(recipe.ingredients),
-		outputs: rowsOf(recipe.outputs),
+		ingredients: recipe.ingredients.map(({ item, amount }) =>
+			row(item, String(amount)),
+		),
+		outputs: recipe.outputs.map(({ item, amount, chance }) =>
+			row(item, String(amount), chance === undefined ? null : String(chance)),
+		),
 	};
 }
 
@@ -46,21 +55,36 @@ function isAmountText(text: string): boolean {
 	return isAmount(parseAmount(text));
 }
 
+function isChanceText(text: string | null): boolean {
+	return text === null || isChance(parseChance(text));
+}
+
 /** The Recipe in `draft`, or null while any part of it isn't valid. */
 function recipeOf(draft: Draft): Recipe | null {
 	const rows = [...draft.ingredients, ...draft.outputs];
 	if (!draft.machine.trim()) return null;
-	if (!rows.every((row) => isItemText(row.item) && isAmountText(row.amount)))
+	if (
+		!rows.every(
+			(row) =>
+				isItemText(row.item) &&
+				isAmountText(row.amount) &&
+				isChanceText(row.chance),
+		)
+	)
 		return null;
-	const parseRows = (rows: Row[]) =>
-		rows.map((row) => ({
-			item: row.item.trim(),
-			amount: parseAmount(row.amount),
-		}));
+	/** An Ingredient, or an Output without its chance. */
+	const itemAmountOf = (row: Row): Ingredient => ({
+		item: row.item.trim(),
+		amount: parseAmount(row.amount),
+	});
+	const outputOf = (row: Row): Output =>
+		row.chance === null
+			? itemAmountOf(row)
+			: { ...itemAmountOf(row), chance: parseChance(row.chance) };
 	return {
 		machine: draft.machine.trim(),
-		ingredients: parseRows(draft.ingredients),
-		outputs: parseRows(draft.outputs),
+		ingredients: draft.ingredients.map(itemAmountOf),
+		outputs: draft.outputs.map(outputOf),
 	};
 }
 
@@ -127,6 +151,7 @@ export function RecipeEditor({
 				add={t("recipe.addIngredient")}
 				rows={draft.ingredients}
 				onChange={(ingredients) => setDraft({ ...draft, ingredients })}
+				items={items}
 				suggestions={`${id}-items`}
 				showProblems={showProblems}
 			/>
@@ -135,8 +160,10 @@ export function RecipeEditor({
 				add={t("recipe.addOutput")}
 				rows={draft.outputs}
 				onChange={(outputs) => setDraft({ ...draft, outputs })}
+				items={items}
 				suggestions={`${id}-items`}
 				showProblems={showProblems}
+				chances
 			/>
 
 			<datalist id={`${id}-items`}>
@@ -159,23 +186,31 @@ export function RecipeEditor({
 	);
 }
 
-/** The Ingredients or the Outputs: one or more Items, each with an amount. */
+/**
+ * The Ingredients or the Outputs: one or more Items, each with an amount in
+ * its unit. With `chances`, each row can be marked as a Chance Output.
+ */
 function Rows({
 	heading,
 	add,
 	rows,
 	onChange,
+	items,
 	suggestions,
 	showProblems,
+	chances = false,
 }: {
 	heading: string;
 	add: string;
 	rows: Row[];
 	onChange: (rows: Row[]) => void;
+	items: Item[];
 	suggestions: string;
 	showProblems: boolean;
+	chances?: boolean;
 }) {
 	const { t } = useTranslation();
+	const { unitOf } = useItemText(items);
 	const update = (key: number, change: Partial<Row>) =>
 		onChange(
 			rows.map((row) => (row.key === key ? { ...row, ...change } : row)),
@@ -188,6 +223,7 @@ function Rows({
 				{rows.map((row) => {
 					const itemProblem = showProblems && !isItemText(row.item);
 					const amountProblem = showProblems && !isAmountText(row.amount);
+					const chanceProblem = showProblems && !isChanceText(row.chance);
 					return (
 						<li key={row.key}>
 							<div className="flex flex-wrap items-center gap-2">
@@ -205,19 +241,29 @@ function Rows({
 									spellCheck={false}
 									className={`${fieldClass(itemProblem)} w-64 font-mono`}
 								/>
-								<input
-									type="number"
-									min={1}
-									step={1}
-									inputMode="numeric"
-									value={row.amount}
-									onChange={(event) =>
-										update(row.key, { amount: event.target.value })
-									}
-									aria-label={t("recipe.amount")}
-									aria-invalid={amountProblem}
-									className={`${fieldClass(amountProblem)} w-24`}
-								/>
+								<span className="flex items-center gap-1">
+									<input
+										type="number"
+										min={1}
+										step={1}
+										inputMode="numeric"
+										value={row.amount}
+										onChange={(event) =>
+											update(row.key, { amount: event.target.value })
+										}
+										aria-label={t("recipe.amount")}
+										aria-invalid={amountProblem}
+										className={`${fieldClass(amountProblem)} w-24`}
+									/>
+									<UnitSuffix unit={unitOf(row.item.trim())} />
+								</span>
+								{chances && (
+									<ChanceField
+										chance={row.chance}
+										onChange={(chance) => update(row.key, { chance })}
+										problem={chanceProblem}
+									/>
+								)}
 								<button
 									type="button"
 									onClick={() =>
@@ -235,6 +281,9 @@ function Rows({
 							{amountProblem && (
 								<p className={problemClass}>{t("recipe.needsAmount")}</p>
 							)}
+							{chanceProblem && (
+								<p className={problemClass}>{t("recipe.needsChance")}</p>
+							)}
 						</li>
 					);
 				})}
@@ -247,5 +296,51 @@ function Rows({
 				{add}
 			</button>
 		</fieldset>
+	);
+}
+
+/**
+ * Marks an Output as a Chance Output, and takes its percentage once it is
+ * one. The percentage is null while the Output isn't a Chance Output.
+ */
+function ChanceField({
+	chance,
+	onChange,
+	problem,
+}: {
+	chance: string | null;
+	onChange: (chance: string | null) => void;
+	problem: boolean;
+}) {
+	const { t } = useTranslation();
+
+	return (
+		<span className="flex items-center gap-2">
+			<label className="flex items-center gap-1 text-sm">
+				<input
+					type="checkbox"
+					checked={chance !== null}
+					onChange={(event) => onChange(event.target.checked ? "" : null)}
+				/>
+				{t("recipe.chance")}
+			</label>
+			{chance !== null && (
+				<span className="flex items-center gap-1">
+					<input
+						type="number"
+						min={0}
+						max={100}
+						step="any"
+						inputMode="decimal"
+						value={chance}
+						onChange={(event) => onChange(event.target.value)}
+						aria-label={t("recipe.chancePercent")}
+						aria-invalid={problem}
+						className={`${fieldClass(problem)} w-20`}
+					/>
+					<span className="text-sm text-gray-600">{t("recipe.percent")}</span>
+				</span>
+			)}
+		</span>
 	);
 }

@@ -23,7 +23,7 @@ An Item, and how much of it, that a Recipe produces.
 _Avoid_: Result, Product
 
 **Chance Output**:
-An Output that a Recipe produces only with some probability. It counts at its expected amount, so a 30% Output counts as 0.3.
+An Output that a Recipe produces only with some probability, given as a percentage above 0 and below 100. It counts at its expected amount, so a 30% Output of 1 counts as 0.3 per Run. Amounts that follow from it, such as a Leftover of 1/3, stay exact in the solver and are shown rounded to two decimal places (0.33).
 
 **Run**:
 One execution of a Recipe: its Ingredients are consumed once and its Outputs are produced once.
@@ -61,7 +61,8 @@ A flow of one Item inside a Flowsheet, such as "Iron Ingot 1". Processes put the
 _Avoid_: Line, Pool, Bus, Belt (Create's belts are physical)
 
 **Process**:
-One use of a Recipe inside a Flowsheet, added to fill one Stream. It runs as many times as that Stream needs beyond what its other supplies cover. Two Processes can use the same Recipe. If the player edits the Recipe so it no longer makes the Stream's Item, the Process stays, and the Flowsheet shows an error until the Recipe makes that Item again.
+One use of a Recipe inside a Flowsheet, added to fill one Stream. It runs as many times as that Stream needs beyond what its other supplies cover. Two Processes can use the same Recipe. If the player edits the Recipe so it no longer makes the Stream's Item, the Process stays, but it is left out of the results and shows the problem until the Recipe makes that Item again. A Process in a Loop that can't be solved is left out the same way. A Process left out makes and draws nothing, so its Stream's Item is an Input.
+Removing a Process folds its branch back up: every Process that then no longer leads to any Target is removed with it, and what its Stream lacks becomes an Input again. The player confirms first, seeing which other Processes go too.
 _Avoid_: Node, Step, Line
 
 **Loop**:

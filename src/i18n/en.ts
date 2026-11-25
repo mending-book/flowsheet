@@ -29,6 +29,8 @@ export const en = {
 		itemExample: "minecraft:iron_ingot",
 		amount: "Amount",
 		amountOf: "{{amount}} × {{item}}",
+		fluidAmountOf: "{{amount}} mB × {{item}}",
+		chanceOf: "{{amount}} ({{chance}}%)",
 		addIngredient: "Add Ingredient",
 		addOutput: "Add Output",
 		remove: "Remove",
@@ -37,15 +39,25 @@ export const en = {
 		needsMachine: "Name the Machine.",
 		needsItem: "Enter a Minecraft ID, such as minecraft:iron_ingot.",
 		needsAmount: "Enter a whole number above 0.",
+		chance: "Chance",
+		chancePercent: "Chance in percent",
+		percent: "%",
+		needsChance: "Enter a percentage above 0 and below 100, such as 12.5.",
+	},
+	units: {
+		pieces: "pieces",
+		mB: "mB",
 	},
 	items: {
 		heading: "Items",
 		empty:
 			"No Items yet. The Items your Recipes use are listed here, and you can add more.",
-		hint: "An empty display name shows the ID. An Item a Recipe or a Flowsheet uses can't be deleted.",
+		hint: "An empty display name shows the ID. Count fluids in mB. An Item a Recipe or a Flowsheet uses can't be deleted.",
 		id: "ID",
 		name: "Display name",
 		nameOf: "Display name of {{id}}",
+		unit: "Unit",
+		unitOf: "Unit of {{id}}",
 		add: "Add Item",
 		alreadyListed: "This Item is already in the list.",
 		delete: "Delete",
@@ -78,6 +90,13 @@ export const en = {
 		processes: "Processes",
 		noProcesses: "No Processes yet. Make an Input with a Recipe to add one.",
 		runs: "Runs: {{runs}}",
+		removeProcessOf: "Remove the {{item}} Process",
+		confirmRemoveProcess: "Remove the {{item}} Process?",
+		alsoRemoved:
+			"These Processes are no longer needed, so they are removed too: {{processes}}.",
+		byproductOf: "Byproduct {{item}}:",
+		leaveAsLeftover: "Leave as a Leftover",
+		sendIntoStream: "Send into the {{item}} Stream",
 		inputs: "Inputs",
 		inputsHint:
 			"What you have to gather. Make an Input with a Recipe to stop gathering it.",
@@ -85,9 +104,11 @@ export const en = {
 		makeWithOf: "Make {{item}} with a Recipe",
 		leftovers: "Leftovers",
 		noLeftovers: "Nothing is left over.",
-		loop: "This Flowsheet has a Loop: {{loop}}. Loops aren't supported yet.",
+		loop: "This Process is in a Loop: {{loop}}. Loops aren't supported yet, so it is left out of the results.",
+		interdependent:
+			"Byproducts make the Runs of these Processes depend on each other: {{processes}}. This can't be solved yet, so it is left out of the results.",
 		noLongerMakes:
-			"The '{{recipe}}' Process no longer makes {{item}}. Fix its Recipe on the Recipe screen.",
+			"Its Recipe no longer makes {{item}}, so it is left out of the results. Fix the Recipe on the Recipe screen, or remove this Process.",
 	},
 };
 
