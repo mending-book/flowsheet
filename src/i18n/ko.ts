@@ -128,6 +128,8 @@ export const ko: PartialMessages = {
 		removeTargetOf: "{{item}} 목표 빼기",
 		itemOf: "목표 {{number}}의 아이템",
 		amountOf: "목표 {{number}}의 수량",
+		// The Korean word for Stream isn't chosen yet, so the text added with
+		// separate Streams shows in English, the buttons of its forms included.
 		processes: "공정",
 		noProcesses:
 			"아직 공정이 없습니다. 투입을 레시피로 만들면 공정이 생깁니다.",
@@ -157,5 +159,24 @@ export const ko: PartialMessages = {
 		loop: "이 공정은 만드는 만큼 이상을 다시 써야 하는 루프에 들어 있어 균형을 맞출 수 없습니다: {{loop}}. 계산에서 뺐습니다. 레시피 화면에서 레시피를 고치거나 루프의 공정 하나를 빼세요.",
 		noLongerMakes:
 			"레시피가 더 이상 {{item}}을(를) 만들지 않아 계산에 넣지 않았습니다. 레시피 화면에서 레시피를 고치거나 이 공정을 빼세요.",
+	},
+	graph: {
+		heading: "그래프",
+		hint: "투입이나 공정을 선택하면 아래 목록에서 할 수 있는 일이 상자 위에 뜹니다. Ctrl+스크롤이나 두 손가락으로 확대·축소하고, 끌어서 움직입니다.",
+		input: "투입",
+		// stream is left in English until the Korean word for Stream is decided.
+		process: "공정",
+		target: "목표",
+		leftover: "{{amount}} · {{leftover}} 남음",
+		leftOut: "계산에서 빠짐",
+		noRecipe:
+			"이 아이템을 만드는 레시피가 아직 없습니다. 레시피 화면에서 추가하세요.",
+		selectHelp: "Enter나 Space를 누르면 선택하고, Esc를 누르면 선택을 풉니다.",
+		zoom: "확대·축소",
+		zoomIn: "확대",
+		zoomOut: "축소",
+		fitView: "그래프 전체 보기",
+		failed:
+			"그래프를 그리지 못했습니다. 페이지를 새로 고쳐 다시 시도하세요. 아래 목록에는 결과가 그대로 나옵니다.",
 	},
 };

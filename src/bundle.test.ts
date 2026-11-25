@@ -61,6 +61,14 @@ const [smelt, packNuggets, wash, unpackIngot, unpackIronIngot] = [
 /** The Flowsheet each test expands Items in. */
 const flowsheet = 0;
 
+/**
+ * `bundle` with `item` expanded into Stream 1 of it, in the Flowsheet, with the
+ * Recipe at index `recipe`. Its Ingredients draw from their Items' first Streams.
+ */
+function expand(bundle: Bundle, item: ItemId, recipe: number): Bundle {
+	return expandItem(bundle, flowsheet, { item, stream: 1 }, recipe, {});
+}
+
 const copper = "minecraft:copper_ingot";
 const brass = "create:brass_ingot";
 const andesite = "create:andesite_alloy";
@@ -89,17 +97,17 @@ const [mixBrass, crushZinc, smeltZinc] = [0, 1, 2];
 
 const brassLine: Flowsheet = {
 	...emptyFlowsheet,
-	targets: [{ item: brass, amount: Fraction.of(64) }],
+	targets: [{ item: brass, amount: Fraction.of(64), stream: 1 }],
 	processes: [
-		{ recipe: mixBrass, item: brass },
-		{ recipe: crushZinc, item: zincIngot },
+		{ recipe: mixBrass, item: brass, stream: 1, draws: {} },
+		{ recipe: crushZinc, item: zincIngot, stream: 1, draws: {} },
 	],
 };
 
 const zincLine: Flowsheet = {
 	...emptyFlowsheet,
-	targets: [{ item: zincIngot, amount: Fraction.of(16) }],
-	processes: [{ recipe: crushZinc, item: zincIngot }],
+	targets: [{ item: zincIngot, amount: Fraction.of(16), stream: 1 }],
+	processes: [{ recipe: crushZinc, item: zincIngot, stream: 1, draws: {} }],
 };
 
 /** A Bundle of `recipes` with `flowsheets`. */
@@ -118,23 +126,22 @@ describe("Default Recipe", () => {
 	});
 
 	it("is the Recipe the player picked when expanding the Item", () => {
-		const expanded = expandItem(zinc, flowsheet, zincIngot, packNuggets);
+		const expanded = expand(zinc, zincIngot, packNuggets);
 
 		expect(expanded.flowsheets[flowsheet]?.processes).toEqual([
-			{ recipe: packNuggets, item: zincIngot },
+			{ recipe: packNuggets, item: zincIngot, stream: 1, draws: {} },
 		]);
 		expect(defaultRecipe(expanded, zincIngot)).toBe(packNuggets);
 	});
 
 	it("is the Recipe the player chose most recently, in a Flowsheet or as default", () => {
 		const pickedThenSet = setDefaultRecipe(
-			expandItem(zinc, flowsheet, zincIngot, packNuggets),
+			expand(zinc, zincIngot, packNuggets),
 			zincIngot,
 			smelt,
 		);
-		const setThenPicked = expandItem(
+		const setThenPicked = expand(
 			setDefaultRecipe(zinc, zincIngot, packNuggets),
-			flowsheet,
 			zincIngot,
 			smelt,
 		);
@@ -144,14 +151,11 @@ describe("Default Recipe", () => {
 	});
 
 	it("stays when the player expands an Item that a Process fills already", () => {
-		const expanded = expandItem(zinc, flowsheet, zincIngot, packNuggets);
+		const expanded = expand(zinc, zincIngot, packNuggets);
 		const setAsDefault = setDefaultRecipe(expanded, zincIngot, smelt);
 
 		expect(
-			defaultRecipe(
-				expandItem(setAsDefault, flowsheet, zincIngot, packNuggets),
-				zincIngot,
-			),
+			defaultRecipe(expand(setAsDefault, zincIngot, packNuggets), zincIngot),
 		).toBe(smelt);
 	});
 
@@ -169,7 +173,7 @@ describe("Default Recipe", () => {
 
 	it("is picked for the Item expanded, not for the Process's Byproducts", () => {
 		const unpacked = setDefaultRecipe(zinc, ironNugget, unpackIronIngot);
-		const expanded = expandItem(unpacked, flowsheet, zincNugget, wash);
+		const expanded = expand(unpacked, zincNugget, wash);
 
 		expect(defaultRecipe(expanded, zincNugget)).toBe(wash);
 		expect(defaultRecipe(expanded, ironNugget)).toBe(unpackIronIngot);
@@ -299,8 +303,8 @@ describe("a Recipe", () => {
 		const smeltedZincLine: Flowsheet = {
 			...emptyFlowsheet,
 			name: "제련",
-			targets: [{ item: zincIngot, amount: Fraction.of(8) }],
-			processes: [{ recipe: smeltZinc, item: zincIngot }],
+			targets: [{ item: zincIngot, amount: Fraction.of(8), stream: 1 }],
+			processes: [{ recipe: smeltZinc, item: zincIngot, stream: 1, draws: {} }],
 		};
 		const deleted = deleteRecipe(bundleOf(zincLine, smeltedZincLine), mixBrass);
 		expect(deleted.recipes.map((recipe) => recipe.machine)).toEqual([
@@ -308,8 +312,14 @@ describe("a Recipe", () => {
 			"Furnace",
 		]);
 		expect(deleted.flowsheets).toEqual([
-			{ ...zincLine, processes: [{ recipe: 0, item: zincIngot }] },
-			{ ...smeltedZincLine, processes: [{ recipe: 1, item: zincIngot }] },
+			{
+				...zincLine,
+				processes: [{ recipe: 0, item: zincIngot, stream: 1, draws: {} }],
+			},
+			{
+				...smeltedZincLine,
+				processes: [{ recipe: 1, item: zincIngot, stream: 1, draws: {} }],
+			},
 		]);
 	});
 });

@@ -4,44 +4,35 @@ import {
 	addFlowsheet,
 	addTarget,
 	type Bundle,
-	byproductsOf,
 	changeFlowsheet,
 	changeMode,
 	changeRateUnit,
-	changeTimePerRun,
-	defaultRecipe,
 	deleteFlowsheet,
 	displayName,
 	emptyFlowsheet,
-	expandItem,
 	type Flowsheet,
+	firstStream,
 	flowsheetsOf,
 	type Item,
-	type ItemId,
-	isFilled,
-	leaveByproduct,
 	type Mode,
 	modes,
-	type Process,
 	parseTargetAmount,
-	parseTimePerRun,
-	processesRemovedWith,
 	type RateUnit,
-	type Recipe,
 	rateUnits,
-	recipesMaking,
-	removeProcess,
 	removeTarget,
 	renameFlowsheet,
 	replaceTarget,
-	sendByproduct,
+	type Stream,
+	streamKey,
+	streamsOf,
+	streamsOfItem,
 	type Target,
 } from "../bundle";
-import { approximately, fieldAmount, formatAmount } from "../format";
-import type { Fraction } from "../fraction";
-import { type Amount, type ProcessProblem, solve } from "../solver/solve";
+import { approximately, fieldAmount } from "../format";
+import { solve } from "../solver/solve";
 import {
 	buttonClass,
+	columnClass,
 	fieldClass,
 	primaryButtonClass,
 	problemClass,
@@ -51,6 +42,19 @@ import { UnitSuffix } from "../UnitSuffix";
 import type { Edit } from "../url/useBundleInUrl";
 import { useFlowsheetNames } from "../useFlowsheetNames";
 import { useItemText } from "../useItemText";
+import { flowsheetGraph } from "./graph";
+import { LazyFlowsheetGraph } from "./LazyFlowsheetGraph";
+import {
+	ByproductChoices,
+	MakeInput,
+	RemoveProcessButton,
+	type ResultActions,
+	recipeAt,
+	TimePerRunField,
+	useResultActions,
+	useResultText,
+} from "./ResultControls";
+import { chosenStream, type StreamChoice, StreamSelect } from "./StreamSelect";
 
 /**
  * The Design screen: the Bundle's Flowsheets as tabs, and the open
@@ -81,16 +85,20 @@ export function DesignScreen({
 		setOpened((opened) => opened + 1);
 	};
 
+	// The screen keeps its content in the page's column, except the graph, so
+	// that can be wider.
 	return (
 		<div className="space-y-8">
-			<FlowsheetTabs
-				bundle={bundle}
-				edit={edit}
-				current={index}
-				onOpen={open}
-			/>
+			<div className={columnClass}>
+				<FlowsheetTabs
+					bundle={bundle}
+					edit={edit}
+					current={index}
+					onOpen={open}
+				/>
+			</div>
 			{bundle.items.length === 0 ? (
-				<p className="text-gray-600">{t("design.noItems")}</p>
+				<p className={`${columnClass} text-gray-600`}>{t("design.noItems")}</p>
 			) : (
 				<FlowsheetDesign
 					key={opened}
@@ -220,51 +228,35 @@ function FlowsheetDesign({
 	at: number;
 	edit: Edit;
 }) {
+	const streams = streamsOf(flowsheet, bundle.recipes);
 	const change = (change: (flowsheet: Flowsheet) => Flowsheet) =>
 		edit((bundle) => changeFlowsheet(bundle, at, change));
+	const actions = useResultActions(bundle, flowsheet, at, edit);
 
 	return (
 		<div className="space-y-8">
-			<Targets
-				flowsheet={flowsheet}
-				items={bundle.items}
-				onMode={(mode) => change((flowsheet) => changeMode(flowsheet, mode))}
-				onRateUnit={(unit) =>
-					change((flowsheet) => changeRateUnit(flowsheet, unit))
-				}
-				onAdd={(target) => change((flowsheet) => addTarget(flowsheet, target))}
-				onChange={(index, target) =>
-					change((flowsheet) => replaceTarget(flowsheet, index, target))
-				}
-				onRemove={(index) =>
-					change((flowsheet) => removeTarget(flowsheet, index))
-				}
-			/>
-			{(flowsheet.targets.length > 0 || flowsheet.processes.length > 0) && (
-				<Results
-					bundle={bundle}
+			<div className={columnClass}>
+				<Targets
 					flowsheet={flowsheet}
-					onExpand={(item, recipe) =>
-						edit((bundle) => expandItem(bundle, at, item, recipe))
+					items={bundle.items}
+					streams={streams}
+					onMode={(mode) => change((flowsheet) => changeMode(flowsheet, mode))}
+					onRateUnit={(unit) =>
+						change((flowsheet) => changeRateUnit(flowsheet, unit))
 					}
-					onChooseByproduct={(process, item, destination) =>
-						change((flowsheet) =>
-							destination === "stream"
-								? sendByproduct(flowsheet, process, item)
-								: leaveByproduct(flowsheet, process, item),
-						)
+					onAdd={(target) =>
+						change((flowsheet) => addTarget(flowsheet, target))
+					}
+					onChange={(index, target) =>
+						change((flowsheet) => replaceTarget(flowsheet, index, target))
 					}
 					onRemove={(index) =>
-						edit((bundle) =>
-							changeFlowsheet(bundle, at, (flowsheet) =>
-								removeProcess(flowsheet, index, bundle.recipes),
-							),
-						)
-					}
-					onTimePerRun={(index, time) =>
-						change((flowsheet) => changeTimePerRun(flowsheet, index, time))
+						change((flowsheet) => removeTarget(flowsheet, index))
 					}
 				/>
+			</div>
+			{(flowsheet.targets.length > 0 || flowsheet.processes.length > 0) && (
+				<Results bundle={bundle} flowsheet={flowsheet} actions={actions} />
 			)}
 		</div>
 	);
@@ -273,6 +265,7 @@ function FlowsheetDesign({
 function Targets({
 	flowsheet: { mode, rateUnit, targets },
 	items,
+	streams,
 	onMode,
 	onRateUnit,
 	onAdd,
@@ -281,6 +274,7 @@ function Targets({
 }: {
 	flowsheet: Flowsheet;
 	items: Item[];
+	streams: Stream[];
 	onMode: (mode: Mode) => void;
 	onRateUnit: (unit: RateUnit) => void;
 	onAdd: (target: Target) => void;
@@ -323,6 +317,7 @@ function Targets({
 								mode={mode}
 								per={per}
 								items={items}
+								streams={streams}
 								onChange={(target) => onChange(index, target)}
 								onRemove={() => onRemove(index)}
 								removeLabel={t("design.removeTargetOf", {
@@ -333,7 +328,13 @@ function Targets({
 					))}
 				</ul>
 			)}
-			<NewTarget items={items} mode={mode} per={per} onAdd={onAdd} />
+			<NewTarget
+				items={items}
+				streams={streams}
+				mode={mode}
+				per={per}
+				onAdd={onAdd}
+			/>
 		</section>
 	);
 }
@@ -440,6 +441,8 @@ function amountFieldProps(mode: Mode) {
  * amount that isn't is shown with its problem until the field loses focus, and
  * then goes back to the Target's amount. A rate that no decimal can write, such
  * as 1/60 per second after a change of rate unit, shows rounded, marked with ≈.
+ * A Target changed to another Item draws from that Item's first Stream. When
+ * its Item has several Streams, the row names the one it draws from.
  */
 function TargetRow({
 	number,
@@ -447,6 +450,7 @@ function TargetRow({
 	mode,
 	per,
 	items,
+	streams,
 	onChange,
 	onRemove,
 	removeLabel,
@@ -457,25 +461,27 @@ function TargetRow({
 	/** The rate unit, such as "per minute". */
 	per: string;
 	items: Item[];
+	streams: Stream[];
 	onChange: (target: Target) => void;
 	onRemove: () => void;
 	removeLabel: string;
 }) {
 	const { t } = useTranslation();
+	const { streamName, unitOf } = useItemText(items);
 	const id = useId();
-	const { unitOf } = useItemText(items);
 	const [typed, setTyped] = useState<string | null>(null);
 	const problem = typed !== null && !parseTargetAmount(typed, mode);
 	const problemText = useAmountProblem(mode);
 	const fieldValue = fieldAmount(target.amount);
+	const separate = streamsOfItem(streams, target.item).length > 1;
 
 	return (
 		<div>
 			<div className="flex flex-wrap items-center gap-2">
 				<select
 					value={target.item}
-					onChange={(event) =>
-						onChange({ ...target, item: event.target.value })
+					onChange={({ target: { value: item } }) =>
+						onChange({ ...target, item, stream: firstStream(streams, item) })
 					}
 					aria-label={t("design.itemOf", { number })}
 					className={`${fieldClass()} w-64`}
@@ -511,6 +517,13 @@ function TargetRow({
 					<UnitSuffix unit={unitOf(target.item)} />
 				</span>
 				{mode === "rate" && <span className="text-sm">{per}</span>}
+				{separate && (
+					<span className="text-sm text-gray-600">
+						{t("design.drawsFrom", {
+							stream: streamName(target),
+						})}
+					</span>
+				)}
 				<button
 					type="button"
 					onClick={onRemove}
@@ -529,14 +542,20 @@ function TargetRow({
 	);
 }
 
-/** A form that adds a Target. */
+/**
+ * A form that adds a Target. When its Item already has a Stream, the Target
+ * draws from that Stream, or from another the player picks, which can be a new
+ * one.
+ */
 function NewTarget({
 	items,
+	streams,
 	mode,
 	per,
 	onAdd,
 }: {
 	items: Item[];
+	streams: Stream[];
 	mode: Mode;
 	/** The rate unit, such as "per minute". */
 	per: string;
@@ -547,11 +566,15 @@ function NewTarget({
 	const { unitOf } = useItemText(items);
 	const [item, setItem] = useState("");
 	const [amount, setAmount] = useState("1");
+	/** The Stream the player picked, or null for the Item's first Stream. */
+	const [stream, setStream] = useState<StreamChoice | null>(null);
 	const [showProblems, setShowProblems] = useState(false);
 	const problemText = useAmountProblem(mode);
 
 	const itemProblem = showProblems && item === "";
 	const amountProblem = showProblems && !parseTargetAmount(amount, mode);
+	const hasStream = streamsOfItem(streams, item).length > 0;
+	const choice = stream ?? firstStream(streams, item);
 
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
@@ -560,9 +583,14 @@ function NewTarget({
 			setShowProblems(true);
 			return;
 		}
-		onAdd({ item, amount: parsed });
+		onAdd({
+			item,
+			amount: parsed,
+			stream: chosenStream(choice, streams, item),
+		});
 		setItem("");
 		setAmount("1");
+		setStream(null);
 		setShowProblems(false);
 	};
 
@@ -576,7 +604,10 @@ function NewTarget({
 					<select
 						id={`${id}-item`}
 						value={item}
-						onChange={(event) => setItem(event.target.value)}
+						onChange={(event) => {
+							setItem(event.target.value);
+							setStream(null);
+						}}
 						aria-invalid={itemProblem}
 						className={`${fieldClass(itemProblem)} mt-1 w-64`}
 					>
@@ -601,6 +632,25 @@ function NewTarget({
 						{mode === "rate" && <span className="text-sm">{per}</span>}
 					</div>
 				</div>
+				{hasStream && (
+					<div>
+						<label
+							htmlFor={`${id}-stream`}
+							className="block text-sm font-medium"
+						>
+							{t("design.stream")}
+						</label>
+						<StreamSelect
+							id={`${id}-stream`}
+							item={item}
+							items={items}
+							streams={streams}
+							value={choice}
+							onChange={setStream}
+							className={`${fieldClass()} mt-1 w-48`}
+						/>
+					</div>
+				)}
 				<button type="submit" className={primaryButtonClass}>
 					{t("design.addTarget")}
 				</button>
@@ -612,426 +662,161 @@ function NewTarget({
 }
 
 /**
- * The solved Flowsheet: each Process with its Runs, and in rate mode its
- * Machines and its time per Run, or with the problem that leaves it out of
- * the results; then the Inputs and the Leftovers.
+ * The solved Flowsheet, drawn as a graph and listed: each Process with its
+ * Runs, and in rate mode its Machines and its time per Run, or with the
+ * problem that leaves it out of the results; then the Inputs and the
+ * Leftovers. The graph spans the window; the lists stay in the page's column.
  */
 function Results({
 	bundle,
 	flowsheet,
-	onExpand,
-	onChooseByproduct,
-	onRemove,
-	onTimePerRun,
+	actions,
 }: {
 	bundle: Bundle;
 	flowsheet: Flowsheet;
-	onExpand: (item: ItemId, recipe: number) => void;
-	/** Chooses where the `item` Byproduct of the Process at index `process` goes. */
-	onChooseByproduct: (
-		process: number,
-		item: ItemId,
-		destination: Destination,
-	) => void;
-	/** Removes the Process at `index`, and every Process that then no longer leads to a Target. */
-	onRemove: (index: number) => void;
-	onTimePerRun: (process: number, time: Fraction | null) => void;
+	actions: ResultActions;
 }) {
 	const { t } = useTranslation();
-	const { nameOf, amountText, recipeText } = useItemText(bundle.items);
+	const { recipeText, streamName } = useItemText(bundle.items);
+	const { per, resultText, runsText, machinesText, problemText } =
+		useResultText(bundle, flowsheet);
 	const solution = solve(bundle, flowsheet);
-	const rateMode = flowsheet.mode === "rate";
-	const per = t(`design.per.${flowsheet.rateUnit}`);
-	/** The Recipe at `index` in the Bundle. */
-	const recipeAt = (index: number) => {
-		const recipe = bundle.recipes[index];
-		if (!recipe) throw new Error(`The Bundle has no Recipe ${index}`);
-		return recipe;
-	};
-	/** The Recipe at `index` in the Bundle, written out. */
-	const recipeTextAt = (index: number) => recipeText(recipeAt(index));
-	/** The Process at `index`, named by the Item it was added for. */
-	const processName = (index: number) => {
-		const process = flowsheet.processes[index];
-		if (!process) throw new Error(`No Process ${index}`);
-		return nameOf(process.item);
-	};
-	/** An amount of an Item the Flowsheet uses or makes: in rate mode, per the rate unit. */
-	const resultText = (amount: Fraction, item: ItemId) =>
-		rateMode
-			? t("design.amountPer", { amount: amountText(amount, item), per })
-			: amountText(amount, item);
-
-	/** Why a Process is left out of the results. */
-	const problemText = (problem: ProcessProblem, process: Process): string => {
-		switch (problem.kind) {
-			case "loop": {
-				// The last Item flows back into the first, so the first is named again.
-				const names = problem.items.map(nameOf);
-				return t("design.loop", { loop: [...names, names[0]].join(" → ") });
-			}
-			case "noLongerMakes":
-				return t("design.noLongerMakes", { item: nameOf(process.item) });
-		}
-	};
-
-	/** Asks the player first, naming the Processes the removal takes with it. */
-	const remove = (index: number) => {
-		const others = processesRemovedWith(flowsheet, index, bundle.recipes)
-			.filter((removed) => removed !== index)
-			.map(processName);
-		const question = [
-			t("design.confirmRemoveProcess", { item: processName(index) }),
-			...(others.length > 0
-				? [t("design.alsoRemoved", { processes: others.join(", ") })]
-				: []),
-		].join("\n\n");
-		if (window.confirm(question)) onRemove(index);
-	};
-
-	const amounts = (list: Amount[], empty: string) =>
-		list.length === 0 ? (
-			<p className="text-gray-600">{empty}</p>
-		) : (
-			<ul className="space-y-1">
-				{list.map(({ item, amount }) => (
-					<li key={item} title={item}>
-						{resultText(amount, item)}
-					</li>
-				))}
-			</ul>
-		);
 
 	return (
 		<>
-			<section aria-labelledby="processes-heading" className="space-y-3">
-				<h2 id="processes-heading" className="text-xl font-semibold">
-					{t("design.processes")}
-				</h2>
-				{flowsheet.processes.length === 0 ? (
-					<p className="text-gray-600">{t("design.noProcesses")}</p>
-				) : (
-					<ul className="space-y-2">
-						{flowsheet.processes.map((process, index) => {
-							const recipe = recipeAt(process.recipe);
-							const result = solution.processes[index];
-							if (!result) throw new Error(`No result for Process ${index}`);
-							const problem = result.kind === "runs" ? null : result;
-							return (
-								<li
-									key={process.item}
-									className={`space-y-2 rounded-lg border px-4 py-2 ${problem ? "border-red-300 bg-red-50" : "border-gray-300"}`}
-								>
-									<div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-										{/* Two Processes can use the same Recipe, so each is named by the Item it was added for. */}
-										<div className="space-y-1">
-											<h3 className="font-semibold" title={process.item}>
-												{nameOf(process.item)}
-											</h3>
-											<p className="text-sm text-gray-600">
-												{recipeText(recipe)}
-											</p>
-											{/* Shown on a Process left out too, so a choice that makes a Loop can be undone. */}
-											{byproductsOf(process, recipe).map((item) => (
-												<ByproductChoice
-													key={item}
-													name={nameOf(item)}
-													destination={
-														process.sentByproducts?.includes(item)
-															? "stream"
-															: "leftover"
-													}
-													onChoose={(destination) =>
-														onChooseByproduct(index, item, destination)
-													}
-												/>
-											))}
-										</div>
-										<div className="flex items-center gap-3">
-											{result.kind === "runs" && (
-												<RunsAndMachines
-													runs={result.runs}
-													machines={result.machines}
-													per={rateMode ? per : null}
-												/>
-											)}
-											<button
-												type="button"
-												onClick={() => remove(index)}
-												aria-label={t("design.removeProcessOf", {
-													item: nameOf(process.item),
-												})}
-												className={buttonClass}
-											>
-												{t("design.remove")}
-											</button>
-										</div>
-									</div>
-									{problem && (
-										<p className={problemClass}>
-											{problemText(problem, process)}
-										</p>
-									)}
-									{rateMode && (
-										<TimePerRunField
-											process={process}
-											recipe={recipe}
-											item={nameOf(process.item)}
-											onChange={(time) => onTimePerRun(index, time)}
-										/>
-									)}
-								</li>
-							);
-						})}
-					</ul>
-				)}
-			</section>
-
-			<section aria-labelledby="inputs-heading" className="space-y-3">
-				<h2 id="inputs-heading" className="text-xl font-semibold">
-					{t("design.inputs")}
-				</h2>
-				<p className="text-sm text-gray-600">{t("design.inputsHint")}</p>
-				<ul className="space-y-3">
-					{solution.inputs.map(({ item, amount }) => {
-						// A Process left out of the results still fills its Stream, so
-						// the player fixes or removes it instead of adding another.
-						const chosen = isFilled(flowsheet, item)
-							? undefined
-							: defaultRecipe(bundle, item);
-						return (
-							<li key={item} className="space-y-1">
-								<p title={item}>{resultText(amount, item)}</p>
-								{chosen !== undefined && (
-									<MakeWith
-										itemName={nameOf(item)}
-										recipe={{ index: chosen, text: recipeTextAt(chosen) }}
-										others={recipesMaking(bundle, item)
-											.filter((index) => index !== chosen)
-											.map((index) => ({ index, text: recipeTextAt(index) }))}
-										onMake={(recipe) => onExpand(item, recipe)}
-									/>
-								)}
-							</li>
-						);
-					})}
-				</ul>
-			</section>
-
-			<section aria-labelledby="leftovers-heading" className="space-y-3">
-				<h2 id="leftovers-heading" className="text-xl font-semibold">
-					{t("design.leftovers")}
-				</h2>
-				{amounts(solution.leftovers, t("design.noLeftovers"))}
-			</section>
-		</>
-	);
-}
-
-/** A Process's Runs, and its Machines when it has a Machine count. */
-function RunsAndMachines({
-	runs,
-	machines,
-	per,
-}: {
-	runs: Fraction;
-	machines: Fraction | null;
-	/** In rate mode the rate unit, such as "per minute"; null in total mode. */
-	per: string | null;
-}) {
-	const { t } = useTranslation();
-	const text = formatAmount(runs);
-
-	return (
-		<span className="flex gap-3 font-semibold">
-			<span>
-				{per
-					? t("design.runsPer", { runs: text, per })
-					: t("design.runs", { runs: text })}
-			</span>
-			{machines && (
-				<span>{t("design.machines", { machines: machines.toString() })}</span>
-			)}
-		</span>
-	);
-}
-
-/**
- * A Process's own time per Run, which counts its Machines in place of its
- * Recipe's. Left empty, the Process follows its Recipe, whose time shows as
- * the placeholder. A time that isn't valid is shown with its problem until
- * the field loses focus, and then goes back to the Process's time.
- */
-function TimePerRunField({
-	process,
-	recipe,
-	item,
-	onChange,
-}: {
-	process: Process;
-	recipe: Recipe;
-	/** The name of the Item the Process was added for. */
-	item: string;
-	/** Called with the Process's own time per Run, or null to follow its Recipe. */
-	onChange: (time: Fraction | null) => void;
-}) {
-	const { t } = useTranslation();
-	const id = useId();
-	const [typed, setTyped] = useState<string | null>(null);
-	const problem =
-		typed !== null && typed.trim() !== "" && !parseTimePerRun(typed);
-	const ownTime = process.timePerRun
-		? fieldAmount(process.timePerRun).text
-		: "";
-	const recipeTime = recipe.timePerRun
-		? fieldAmount(recipe.timePerRun).text
-		: null;
-
-	return (
-		<div className="text-sm">
-			<div className="flex flex-wrap items-center gap-2">
-				<label htmlFor={id} className="font-medium">
-					{t("design.timePerRun")}
-				</label>
-				<input
-					id={id}
-					type="number"
-					min={0}
-					step="any"
-					inputMode="decimal"
-					value={typed ?? ownTime}
-					placeholder={recipeTime ?? ""}
-					onChange={(event) => {
-						const text = event.target.value;
-						setTyped(text);
-						if (text.trim() === "") onChange(null);
-						else {
-							const time = parseTimePerRun(text);
-							if (time) onChange(time);
-						}
-					}}
-					onBlur={() => setTyped(null)}
-					aria-label={t("design.timePerRunOf", { item })}
-					aria-invalid={problem}
-					aria-describedby={problem ? `${id}-problem` : undefined}
-					className={`${fieldClass(problem)} w-20`}
+			<section aria-labelledby="graph-heading" className="space-y-3">
+				<div className={`${columnClass} space-y-1`}>
+					<h2 id="graph-heading" className="text-xl font-semibold">
+						{t("graph.heading")}
+					</h2>
+					<p className="text-sm text-gray-600">{t("graph.hint")}</p>
+				</div>
+				<LazyFlowsheetGraph
+					graph={flowsheetGraph(bundle, flowsheet, solution)}
+					bundle={bundle}
+					flowsheet={flowsheet}
+					actions={actions}
 				/>
-				<span>{t("design.seconds")}</span>
-				<span className="text-gray-600">
-					{recipeTime
-						? t("design.recipeTime", { time: recipeTime })
-						: t("design.recipeNoTime")}
-				</span>
-			</div>
-			{problem && (
-				<p id={`${id}-problem`} className={problemClass}>
-					{t("recipe.needsTimePerRun")}
-				</p>
-			)}
-		</div>
-	);
-}
+			</section>
 
-/** A Recipe in the Bundle, at `index`, written out as `text`. */
-interface RecipeChoice {
-	index: number;
-	text: string;
-}
+			<div className={`${columnClass} space-y-8`}>
+				<section aria-labelledby="processes-heading" className="space-y-3">
+					<h2 id="processes-heading" className="text-xl font-semibold">
+						{t("design.processes")}
+					</h2>
+					{flowsheet.processes.length === 0 ? (
+						<p className="text-gray-600">{t("design.noProcesses")}</p>
+					) : (
+						<ul className="space-y-2">
+							{flowsheet.processes.map((process, index) => {
+								const recipe = recipeAt(bundle, process.recipe);
+								const result = solution.processes[index];
+								if (!result) throw new Error(`No result for Process ${index}`);
+								const problem = result.kind === "runs" ? null : result;
+								return (
+									<li
+										key={streamKey(process)}
+										className={`space-y-2 rounded-lg border px-4 py-2 ${problem ? "border-red-300 bg-red-50" : "border-gray-300"}`}
+									>
+										<div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+											{/* Two Processes can use the same Recipe, so each is named by the Stream it fills. */}
+											<div className="space-y-1">
+												<h3 className="font-semibold" title={process.item}>
+													{streamName(process)}
+												</h3>
+												<p className="text-sm text-gray-600">
+													{recipeText(recipe)}
+												</p>
+												<ByproductChoices
+													bundle={bundle}
+													flowsheet={flowsheet}
+													process={process}
+													index={index}
+													onChoose={actions.chooseByproduct}
+												/>
+											</div>
+											<div className="flex items-center gap-3">
+												{result.kind === "runs" && (
+													<span className="flex gap-3 font-semibold">
+														<span>{runsText(result.runs)}</span>
+														{result.machines && (
+															<span>{machinesText(result.machines)}</span>
+														)}
+													</span>
+												)}
+												<RemoveProcessButton
+													name={streamName(process)}
+													onRemove={() => actions.remove(index)}
+												/>
+											</div>
+										</div>
+										{problem && (
+											<p className={problemClass}>
+												{problemText(problem, process)}
+											</p>
+										)}
+										{per && (
+											<TimePerRunField
+												process={process}
+												recipe={recipe}
+												item={streamName(process)}
+												onChange={(time) =>
+													actions.changeTimePerRun(index, time)
+												}
+											/>
+										)}
+									</li>
+								);
+							})}
+						</ul>
+					)}
+				</section>
 
-/**
- * Expands an Input into a Process: with its Default Recipe, written out under
- * the button, or with one of the `others` that make it, picked from a list.
- * An Item that only one Recipe makes has no other Recipe to choose instead,
- * so its button says just "its Recipe", and no list follows it.
- */
-function MakeWith({
-	itemName,
-	recipe,
-	others,
-	onMake,
-}: {
-	itemName: string;
-	recipe: RecipeChoice;
-	others: RecipeChoice[];
-	onMake: (recipe: number) => void;
-}) {
-	const { t } = useTranslation();
-	const id = useId();
-	const several = others.length > 0;
-
-	return (
-		<div className="ml-4 space-y-1">
-			<div className="flex flex-wrap gap-2">
-				<button
-					type="button"
-					onClick={() => onMake(recipe.index)}
-					aria-label={
-						several
-							? t("design.makeWithDefaultOf", { item: itemName })
-							: t("design.makeOf", { item: itemName })
-					}
-					aria-describedby={`${id}-recipe`}
-					className={buttonClass}
-				>
-					{several ? t("design.makeWithDefault") : t("design.make")}
-				</button>
-				{several && (
-					<select
-						value=""
-						onChange={(event) => onMake(Number(event.target.value))}
-						aria-label={t("design.makeWithAnotherOf", { item: itemName })}
-						className={`${fieldClass()} max-w-full text-sm`}
-					>
-						<option value="" disabled>
-							{t("design.makeWithAnother")}
-						</option>
-						{others.map(({ index, text }) => (
-							<option key={index} value={index}>
-								{text}
-							</option>
+				<section aria-labelledby="inputs-heading" className="space-y-3">
+					<h2 id="inputs-heading" className="text-xl font-semibold">
+						{t("design.inputs")}
+					</h2>
+					<p className="text-sm text-gray-600">{t("design.inputsHint")}</p>
+					<ul className="space-y-3">
+						{solution.inputs.map((input) => (
+							<li key={streamKey(input)} className="space-y-1">
+								<p title={input.item}>{resultText(input)}</p>
+								<MakeInput
+									bundle={bundle}
+									flowsheet={flowsheet}
+									input={input}
+									onExpand={actions.expand}
+									className="ml-4"
+								/>
+							</li>
 						))}
-					</select>
-				)}
+					</ul>
+				</section>
+
+				<section aria-labelledby="leftovers-heading" className="space-y-3">
+					<h2 id="leftovers-heading" className="text-xl font-semibold">
+						{t("design.leftovers")}
+					</h2>
+					{solution.leftovers.length === 0 ? (
+						<p className="text-gray-600">{t("design.noLeftovers")}</p>
+					) : (
+						<ul className="space-y-1">
+							{solution.leftovers.map((leftover) => (
+								<li
+									key={
+										leftover.stream === undefined
+											? leftover.item
+											: streamKey({ ...leftover, stream: leftover.stream })
+									}
+									title={leftover.item}
+								>
+									{resultText(leftover)}
+								</li>
+							))}
+						</ul>
+					)}
+				</section>
 			</div>
-			<p id={`${id}-recipe`} className="text-sm text-gray-600">
-				{recipe.text}
-			</p>
-		</div>
-	);
-}
-
-/** Where a Byproduct goes: into the Stream of its Item, or left as a Leftover. */
-type Destination = "stream" | "leftover";
-
-/** Where one Byproduct of a Process goes, which the player can change. */
-function ByproductChoice({
-	name,
-	destination,
-	onChoose,
-}: {
-	/** The Byproduct's Item, as the player sees it. */
-	name: string;
-	destination: Destination;
-	onChoose: (destination: Destination) => void;
-}) {
-	const { t } = useTranslation();
-	const id = useId();
-
-	return (
-		<div className="flex flex-wrap items-center gap-2 text-sm">
-			<label htmlFor={id}>{t("design.byproductOf", { item: name })}</label>
-			<select
-				id={id}
-				value={destination}
-				// The options' values are the two Destinations.
-				onChange={(event) => onChoose(event.target.value as Destination)}
-				className={`${fieldClass()} max-w-full`}
-			>
-				<option value="leftover">{t("design.leaveAsLeftover")}</option>
-				<option value="stream">
-					{t("design.sendIntoStream", { item: name })}
-				</option>
-			</select>
-		</div>
+		</>
 	);
 }

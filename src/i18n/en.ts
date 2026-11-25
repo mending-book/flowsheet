@@ -128,6 +128,13 @@ export const en = {
 		removeTargetOf: "Remove the {{item}} Target",
 		itemOf: "Item of Target {{number}}",
 		amountOf: "Amount of Target {{number}}",
+		stream: "Stream",
+		streamName: "{{item}} {{number}}",
+		newStream: "New Stream",
+		drawsFrom: "Draws from {{stream}}",
+		chooseStreams: "Which Stream should each Ingredient draw from?",
+		confirmMake: "Make",
+		cancel: "Cancel",
 		processes: "Processes",
 		noProcesses: "No Processes yet. Make an Input with a Recipe to add one.",
 		runs: "Runs: {{runs}}",
@@ -145,7 +152,7 @@ export const en = {
 			"These Processes are no longer needed, so they are removed too: {{processes}}.",
 		byproductOf: "Byproduct {{item}}:",
 		leaveAsLeftover: "Leave as a Leftover",
-		sendIntoStream: "Send into the {{item}} Stream",
+		sendIntoStream: "Send into {{stream}}",
 		inputs: "Inputs",
 		inputsHint:
 			"What you have to gather. Make an Input with a Recipe to stop gathering it.",
@@ -160,6 +167,24 @@ export const en = {
 		loop: "This Process is in a Loop that needs at least as much as it makes, so it can't balance: {{loop}}. It is left out of the results. Fix a Recipe on the Recipe screen, or remove one of the Loop's Processes.",
 		noLongerMakes:
 			"Its Recipe no longer makes {{item}}, so it is left out of the results. Fix the Recipe on the Recipe screen, or remove this Process.",
+	},
+	graph: {
+		heading: "Graph",
+		hint: "Select an Input or a Process to do what the lists below offer for it. Ctrl+scroll or pinch to zoom, and drag to move around.",
+		input: "Input",
+		stream: "Stream",
+		process: "Process",
+		target: "Target",
+		leftover: "{{amount}} · {{leftover}} left over",
+		leftOut: "Left out of the results",
+		noRecipe: "No Recipe makes this Item yet. Add one on the Recipe screen.",
+		selectHelp: "Press Enter or Space to select it, and Escape to unselect it.",
+		zoom: "Zoom",
+		zoomIn: "Zoom in",
+		zoomOut: "Zoom out",
+		fitView: "Show the whole graph",
+		failed:
+			"The graph couldn't be drawn. Reload the page to try again; the lists below still show the results.",
 	},
 };
 

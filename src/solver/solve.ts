@@ -1,9 +1,13 @@
 import {
 	type Bundle,
+	drawnStream,
 	type Flowsheet,
 	type ItemId,
 	type Output,
+	type Stream,
 	secondsPer,
+	streamKey,
+	streamsOf,
 	timePerRun,
 } from "../bundle";
 import { Fraction } from "../fraction";
@@ -12,6 +16,17 @@ import { Fraction } from "../fraction";
 export interface Amount {
 	item: ItemId;
 	amount: Fraction;
+}
+
+/** An amount of an Item in its Stream numbered `stream`. */
+export interface StreamAmount extends Amount, Stream {}
+
+/**
+ * An amount of an Item left over: in its Stream numbered `stream`, or in no
+ * Stream when it is a Byproduct the Process leaves over.
+ */
+export interface Leftover extends Amount {
+	stream?: number;
 }
 
 export interface Solution {
@@ -23,13 +38,32 @@ export interface Solution {
 	 */
 	processes: ProcessResult[];
 	/**
-	 * What the player has to gather, by Item: what Byproducts don't cover in
+	 * What the player has to gather, by Stream: what Byproducts don't cover in
 	 * every Stream that no Process fills and that something draws from, even
 	 * when that is nothing.
 	 */
-	inputs: Amount[];
-	/** What the Flowsheet makes beyond what it uses, by Item. */
-	leftovers: Amount[];
+	inputs: StreamAmount[];
+	/** What the Flowsheet makes beyond what it uses, by Stream. */
+	leftovers: Leftover[];
+	/**
+	 * Every Stream that something draws from, that Byproducts are sent into, or
+	 * that a Process the results include fills, with what it carries.
+	 */
+	streams: StreamBalance[];
+}
+
+/**
+ * What a Stream carries. It balances: what is put in equals what is drawn
+ * out plus `leftover`.
+ */
+export interface StreamBalance extends Stream {
+	/**
+	 * Everything put into the Stream: by the Process that fills it, by the
+	 * Byproducts sent into it, and as an Input.
+	 */
+	putIn: Fraction;
+	/** What is put in beyond what is drawn out. */
+	leftover: Fraction;
 }
 
 export type ProcessResult =
@@ -50,14 +84,14 @@ export type ProcessProblem =
 	| { kind: "noLongerMakes" }
 	/**
 	 * The Process is in a Loop that needs at least as much of an Item as it
-	 * makes, so its Streams can't balance. `items` are the Items of the Loop's
-	 * Streams, in the direction they flow, starting from the Stream that the
-	 * Loop's first Process in the Flowsheet fills. The last one flows back into
-	 * the first. `processes` are the indexes of the Loop's Processes, this one
-	 * among them, in the Flowsheet's order. Other Processes whose Runs depend on
-	 * the Loop's are solved without it.
+	 * makes, so its Streams can't balance. `streams` are the Loop's Streams, in
+	 * the direction they flow, starting from the Stream that the Loop's first
+	 * Process in the Flowsheet fills. The last one flows back into the first.
+	 * `processes` are the indexes of the Loop's Processes, this one among them,
+	 * in the Flowsheet's order. Other Processes whose Runs depend on the Loop's
+	 * are solved without it.
 	 */
-	| { kind: "loop"; items: ItemId[]; processes: number[] };
+	| { kind: "loop"; streams: Stream[]; processes: number[] };
 
 /**
  * Solves a Flowsheet of `bundle`: how many Runs each Process needs, the
@@ -102,55 +136,66 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 		if (amount.isZero()) problems.set(index, { kind: "noLongerMakes" });
 	});
 
-	/** The Process that fills each Stream, of the Processes not left out. */
-	const fillers = new Map<ItemId, number>();
+	/** The Process that fills each Stream, by `streamKey`, of the Processes not left out. */
+	const fillers = new Map<string, number>();
 	processes.forEach((process, index) => {
 		if (problems.has(index)) return;
-		if (fillers.has(process.item)) {
-			throw new Error(`Two Processes fill the Stream of ${process.item}`);
-		}
-		fillers.set(process.item, index);
+		const key = streamKey(process);
+		if (fillers.has(key)) throw new Error(`Two Processes fill ${key}`);
+		fillers.set(key, index);
 	});
 
-	/** The Item of the Stream the Process at `index` fills. */
-	const filledBy = (index: number) => processAt(index).process.item;
+	/** The Stream the Process at `index` fills. */
+	const filledBy = (index: number): Stream => {
+		const { item, stream } = processAt(index).process;
+		return { item, stream };
+	};
+	const streams = streamsOf(flowsheet, bundle.recipes);
 	/**
-	 * What one Run of the Process at `index` draws from Streams, and the
-	 * Byproducts it sends into Streams and leaves over.
+	 * What one Run of the Process at `index` draws from Streams and sends into
+	 * them, and the Byproducts it leaves over, which are in no Stream.
 	 */
 	const perRun = (index: number) => {
 		const { process, recipe } = processAt(index);
-		const byproducts = recipe.outputs
-			.filter(({ item }) => item !== process.item)
-			.map((output) => ({ item: output.item, amount: outputPerRun(output) }));
-		const isSent = ({ item }: Amount) =>
-			process.sentByproducts?.includes(item) ?? false;
-		return {
-			draws: recipe.ingredients.map(({ item, amount }) => ({
+		const draws = recipe.ingredients.map(
+			({ item, amount }): StreamAmount => ({
 				item,
+				stream: drawnStream(process, item, streams),
 				amount: Fraction.of(amount),
-			})),
-			sends: byproducts.filter(isSent),
-			leaves: byproducts.filter((byproduct) => !isSent(byproduct)),
-		};
+			}),
+		);
+		const sends: StreamAmount[] = [];
+		const leaves: Amount[] = [];
+		for (const output of recipe.outputs) {
+			const { item } = output;
+			if (item === process.item) continue;
+			const amount = outputPerRun(output);
+			const stream = process.sentByproducts?.[item];
+			if (stream === undefined) leaves.push({ item, amount });
+			else sends.push({ item, stream, amount });
+		}
+		return { draws, sends, leaves };
 	};
 	/**
-	 * How much more the Stream of `item` lacks for each Run of the Process at
-	 * `index`: what it draws from the Stream, less the Byproducts it sends in.
+	 * How much more `stream` lacks for each Run of the Process at `index`: what
+	 * it draws from the Stream, less the Byproducts it sends in.
 	 */
-	const lacksPerRun = (index: number, item: ItemId) => {
+	const lacksPerRun = (index: number, stream: Stream) => {
+		const key = streamKey(stream);
 		const { draws, sends } = perRun(index);
-		const of = (amounts: Amount[]) =>
+		const of = (amounts: StreamAmount[]) =>
 			sum(
-				amounts.flatMap((entry) => (entry.item === item ? [entry.amount] : [])),
+				amounts.flatMap((entry) =>
+					streamKey(entry) === key ? [entry.amount] : [],
+				),
 			);
 		return of(draws).minus(of(sends));
 	};
 	/** The Processes whose Runs depend on those of the Process at `index`: the ones that fill a Stream it draws from or sends Byproducts into. */
 	const dependents = (index: number) => {
 		const { draws, sends } = perRun(index);
-		return [...draws, ...sends].flatMap(({ item }) => {
-			const to = fillers.get(item);
+		return [...draws, ...sends].flatMap((stream) => {
+			const to = fillers.get(streamKey(stream));
 			return to === undefined ? [] : [to];
 		});
 	};
@@ -163,21 +208,38 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 		),
 	});
 
-	/** What is drawn from each Stream, in the order the Streams are first drawn from. */
-	const drawn = new Map<ItemId, Fraction>();
-	const leftovers = new Map<ItemId, Fraction>();
-	const add = (map: Map<ItemId, Fraction>, item: ItemId, amount: Fraction) =>
-		map.set(item, (map.get(item) ?? Fraction.zero).plus(amount));
-
-	for (const { item, amount } of flowsheet.targets) add(drawn, item, amount);
-
-	/** What Byproducts put into each Stream. */
-	const supplied = new Map<ItemId, Fraction>();
-	/** What is drawn from the Stream of `item` beyond what Byproducts put into it; below 0 when they put in more. */
-	const short = (item: ItemId) =>
-		(drawn.get(item) ?? Fraction.zero).minus(
-			supplied.get(item) ?? Fraction.zero,
+	/** Adds `entry` to the entry at `key` in `map`. */
+	const add = <T extends Amount>(
+		map: Map<string, T>,
+		key: string,
+		entry: T,
+	) => {
+		const old = map.get(key);
+		map.set(
+			key,
+			old ? { ...old, amount: old.amount.plus(entry.amount) } : entry,
 		);
+	};
+	/** What is drawn from each Stream, by `streamKey`, in the order the Streams are first drawn from. */
+	const drawn = new Map<string, StreamAmount>();
+	/** What Byproducts put into each Stream, by `streamKey`. */
+	const supplied = new Map<string, StreamAmount>();
+	/** What the Process that fills each Stream puts into it, by `streamKey`. */
+	const filled = new Map<string, StreamAmount>();
+	/**
+	 * What is left over in each Stream, by `streamKey`, and from each Byproduct
+	 * left over, by Item ID, which has no `#` to be mistaken for a `streamKey`.
+	 */
+	const leftovers = new Map<string, Leftover>();
+	/** What is drawn from the Stream at `key` beyond what Byproducts put into it; below 0 when they put in more. */
+	const short = (key: string) =>
+		(drawn.get(key)?.amount ?? Fraction.zero).minus(
+			supplied.get(key)?.amount ?? Fraction.zero,
+		);
+
+	for (const { item, stream, amount } of flowsheet.targets) {
+		add(drawn, streamKey({ item, stream }), { item, stream, amount });
+	}
 
 	// Each group of Processes whose Runs depend on each other is solved once
 	// every Process that draws from its Streams or sends Byproducts into them
@@ -186,7 +248,7 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 	const rateMode = flowsheet.mode === "rate";
 	const runs = new Map<number, Fraction>();
 	for (let group = groups.shift(); group; group = groups.shift()) {
-		const shortHere = group.map((index) => short(filledBy(index)));
+		const shortHere = group.map((index) => short(streamKey(filledBy(index))));
 		const groupRuns = runsOf(balancesOf(group, shortHere), !rateMode);
 		if (!groupRuns) {
 			// Only the Loop that can't balance is left out. The group's other
@@ -207,12 +269,12 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 			);
 			const problem: ProcessProblem = {
 				kind: "loop",
-				items: loop.map(filledBy),
+				streams: loop.map(filledBy),
 				processes: loop.toSorted((a, b) => a - b),
 			};
 			for (const index of loop) {
 				problems.set(index, problem);
-				fillers.delete(filledBy(index));
+				fillers.delete(streamKey(filledBy(index)));
 			}
 			const rest = group.filter((index) => !loop.includes(index));
 			groups.unshift(
@@ -225,41 +287,75 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 		group.forEach((index, i) => {
 			const processRuns = at(groupRuns, i);
 			runs.set(index, processRuns);
+			const own = filledBy(index);
+			const putIn = processRuns.times(at(made, index));
+			filled.set(streamKey(own), { ...own, amount: putIn });
 			// Keeps the place of its Stream's Leftover, worked out below.
-			add(leftovers, filledBy(index), Fraction.zero);
+			add(leftovers, streamKey(own), { ...own, amount: Fraction.zero });
 			const { draws, sends, leaves } = perRun(index);
-			for (const [map, amounts] of [
-				[supplied, sends],
-				[leftovers, leaves],
-				[drawn, draws],
-			] as const) {
-				for (const { item, amount } of amounts) {
-					add(map, item, processRuns.times(amount));
-				}
+			for (const sent of sends) {
+				const amount = processRuns.times(sent.amount);
+				add(supplied, streamKey(sent), { ...sent, amount });
+			}
+			for (const { item, amount } of leaves) {
+				add(leftovers, item, { item, amount: processRuns.times(amount) });
+			}
+			for (const draw of draws) {
+				const amount = processRuns.times(draw.amount);
+				add(drawn, streamKey(draw), { ...draw, amount });
 			}
 		});
 	}
 
-	// In each Stream a Process fills, what it makes beyond what the Stream
+	// In each Stream a Process fills, what it puts in beyond what the Stream
 	// lacks is left over.
-	for (const [item, index] of fillers) {
-		const madeAll = at(made, index).times(runs.get(index) ?? Fraction.zero);
-		add(leftovers, item, madeAll.minus(short(item)));
+	for (const [key, { item, stream, amount }] of filled) {
+		add(leftovers, key, { item, stream, amount: amount.minus(short(key)) });
 	}
 
 	// In each Stream no Process fills, an Input covers what Byproducts don't,
 	// and what they put in beyond what is drawn is left over.
-	const inputs = new Map<ItemId, Fraction>();
-	for (const item of new Set([...drawn.keys(), ...supplied.keys()])) {
-		if (fillers.has(item)) continue;
-		const lacking = short(item);
-		if (drawn.has(item)) {
-			inputs.set(item, lacking.isPositive() ? lacking : Fraction.zero);
+	const inputs: StreamAmount[] = [];
+	for (const key of new Set([...drawn.keys(), ...supplied.keys()])) {
+		if (fillers.has(key)) continue;
+		const entry = drawn.get(key) ?? supplied.get(key);
+		if (!entry) continue;
+		const { item, stream } = entry;
+		const lacking = short(key);
+		if (drawn.has(key)) {
+			const amount = lacking.isPositive() ? lacking : Fraction.zero;
+			inputs.push({ item, stream, amount });
 		}
 		if (!lacking.isPositive()) {
-			add(leftovers, item, Fraction.zero.minus(lacking));
+			const amount = Fraction.zero.minus(lacking);
+			add(leftovers, key, { item, stream, amount });
 		}
 	}
+
+	const inputAt = new Map(inputs.map((input) => [streamKey(input), input]));
+	const balances = new Map<string, StreamBalance>();
+	for (const into of [filled, supplied, inputAt]) {
+		for (const [key, { item, stream, amount }] of into) {
+			const putIn = (balances.get(key)?.putIn ?? Fraction.zero).plus(amount);
+			balances.set(key, { item, stream, putIn, leftover: Fraction.zero });
+		}
+	}
+	for (const [key, { item, stream }] of drawn) {
+		if (!balances.has(key)) {
+			balances.set(key, {
+				item,
+				stream,
+				putIn: Fraction.zero,
+				leftover: Fraction.zero,
+			});
+		}
+	}
+	const streamBalances = [...balances].map(
+		([key, balance]): StreamBalance => ({
+			...balance,
+			leftover: balance.putIn.minus(drawn.get(key)?.amount ?? Fraction.zero),
+		}),
+	);
 
 	const unitSeconds = Fraction.of(secondsPer[flowsheet.rateUnit]);
 	/** How many Machines the Process at `index` needs to run `processRuns` times per the rate unit. */
@@ -269,8 +365,6 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 		if (!rateMode || !time) return null;
 		return processRuns.dividedBy(unitSeconds).times(time).ceil();
 	};
-	const list = (entries: Iterable<[ItemId, Fraction]>) =>
-		[...entries].map(([item, amount]) => ({ item, amount }));
 	return {
 		processes: processes.map((_, index): ProcessResult => {
 			const problem = problems.get(index);
@@ -283,8 +377,11 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 				machines: machinesFor(index, processRuns),
 			};
 		}),
-		inputs: list(inputs),
-		leftovers: list([...leftovers].filter(([, amount]) => !amount.isZero())),
+		inputs: byItem(inputs),
+		leftovers: byItem(
+			[...leftovers.values()].filter(({ amount }) => !amount.isZero()),
+		),
+		streams: byItem(streamBalances),
 	};
 }
 
@@ -579,4 +676,15 @@ function at<T>(list: readonly T[], index: number): T {
 	const entry = list[index];
 	if (entry === undefined) throw new Error(`Nothing at ${index}`);
 	return entry;
+}
+
+/**
+ * `list` with each Item's entries together, in the order the Items first
+ * appear: the Item's Streams by number, then any Leftover in no Stream.
+ */
+function byItem<T extends { item: ItemId; stream?: number }>(list: T[]): T[] {
+	const items = [...new Set(list.map(({ item }) => item))];
+	const place = ({ item }: T) => items.indexOf(item);
+	const number = ({ stream }: T) => stream ?? Number.POSITIVE_INFINITY;
+	return list.toSorted((a, b) => place(a) - place(b) || number(a) - number(b));
 }
