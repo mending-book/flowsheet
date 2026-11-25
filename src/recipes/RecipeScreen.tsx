@@ -7,18 +7,19 @@ import {
 	deleteItem,
 	deleteRecipe,
 	displayName,
+	flowsheetsUsing,
 	type Ingredient,
 	type Item,
 	type ItemId,
 	itemsInUse,
 	type Output,
 	type Recipe,
-	recipesInUse,
 	renameItem,
 	replaceRecipe,
 } from "../bundle";
 import { buttonClass, primaryButtonClass } from "../styles";
 import type { Edit } from "../url/useBundleInUrl";
+import { useFlowsheetNames } from "../useFlowsheetNames";
 import { ItemList } from "./ItemList";
 import { RecipeEditor } from "./RecipeEditor";
 
@@ -30,7 +31,7 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 	const { t } = useTranslation();
 	const [editing, setEditing] = useState<Editing>(null);
 	const items = new Map(bundle.items.map((item) => [item.id, item]));
-	const inUse = recipesInUse(bundle);
+	const { flowsheetName } = useFlowsheetNames();
 
 	const save = (recipe: Recipe) => {
 		const at = editing;
@@ -82,7 +83,9 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 									recipe={recipe}
 									items={items}
 									disabled={editing !== null}
-									inUse={inUse.has(index)}
+									usedBy={flowsheetsUsing(bundle, index).map((flowsheetIndex) =>
+										flowsheetName(bundle, flowsheetIndex),
+									)}
 									onEdit={() => setEditing(index)}
 									onDelete={() => remove(index, recipe)}
 								/>
@@ -119,20 +122,21 @@ function RecipeCard({
 	recipe,
 	items,
 	disabled,
-	inUse,
+	usedBy,
 	onEdit,
 	onDelete,
 }: {
 	recipe: Recipe;
 	items: Map<ItemId, Item>;
 	disabled: boolean;
-	/** Whether a Flowsheet uses the Recipe, which keeps it from being deleted. */
-	inUse: boolean;
+	/** The names of the Flowsheets that use the Recipe, which keep it from being deleted. */
+	usedBy: string[];
 	onEdit: () => void;
 	onDelete: () => void;
 }) {
 	const { t } = useTranslation();
 	const inUseId = useId();
+	const inUse = usedBy.length > 0;
 
 	const list = (label: string, entries: (Ingredient | Output)[]) => (
 		<ul aria-label={label} className="space-y-0.5">
@@ -192,9 +196,10 @@ function RecipeCard({
 				{list(t("recipe.outputs"), recipe.outputs)}
 			</div>
 			{inUse && (
-				<p id={inUseId} className="mt-2 text-sm text-gray-600">
-					{t("recipes.inUse")}
-				</p>
+				<div id={inUseId} className="mt-2 text-sm text-gray-600">
+					<p>{t("recipes.usedBy", { flowsheets: usedBy.join(", ") })}</p>
+					<p>{t("recipes.inUse")}</p>
+				</div>
 			)}
 		</article>
 	);

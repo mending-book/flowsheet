@@ -49,10 +49,13 @@ const woodworking = [
 ];
 const [makePlanks, makeSticks, makePickaxe, makeSword] = [0, 1, 2, 3];
 
-/** A Bundle of `recipes` whose one Flowsheet is `flowsheet`. */
-function bundleOf(recipes: Recipe[], flowsheet: Flowsheet): Bundle {
+/** A Bundle of `recipes` whose one Flowsheet has `targets` and `processes`. */
+function bundleOf(
+	recipes: Recipe[],
+	{ targets, processes }: Pick<Flowsheet, "targets" | "processes">,
+): Bundle {
 	const bundle = recipes.reduce(addRecipe, emptyBundle);
-	return { ...bundle, flowsheets: [flowsheet] };
+	return { ...bundle, flowsheets: [{ name: "", targets, processes }] };
 }
 
 /** `solution` with every amount written out, as the player reads it. */

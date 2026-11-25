@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DesignScreen } from "./design/DesignScreen";
 import { RecipeScreen } from "./recipes/RecipeScreen";
+import { tabClass } from "./styles";
 import { useBundleInUrl } from "./url/useBundleInUrl";
 
 /** Which screen is open. It is app state, not part of the URL format. */
@@ -11,17 +12,23 @@ export function App() {
 	const { t } = useTranslation();
 	const [state, edit] = useBundleInUrl();
 	const [screen, setScreen] = useState<Screen>("recipes");
+	/**
+	 * The index of the Flowsheet the Design screen shows. Like the screen, it is
+	 * app state, not part of the URL format.
+	 */
+	const [openFlowsheet, setOpenFlowsheet] = useState(0);
+
+	// A Bundle opened from the URL shows its first Flowsheet.
+	useEffect(() => {
+		if (state.status === "opening") setOpenFlowsheet(0);
+	}, [state.status]);
 
 	const tab = (to: Screen, label: string) => (
 		<button
 			type="button"
 			onClick={() => setScreen(to)}
 			aria-current={screen === to ? "page" : undefined}
-			className={`-mb-px border-b-2 px-3 py-2 font-medium ${
-				screen === to
-					? "border-blue-600 text-blue-700"
-					: "border-transparent text-gray-600 hover:text-gray-900"
-			}`}
+			className={tabClass(screen === to)}
 		>
 			{label}
 		</button>
@@ -60,7 +67,12 @@ export function App() {
 					{screen === "recipes" ? (
 						<RecipeScreen bundle={state.bundle} edit={edit} />
 					) : (
-						<DesignScreen bundle={state.bundle} edit={edit} />
+						<DesignScreen
+							bundle={state.bundle}
+							edit={edit}
+							openFlowsheet={openFlowsheet}
+							onOpenFlowsheet={setOpenFlowsheet}
+						/>
 					)}
 				</>
 			)}

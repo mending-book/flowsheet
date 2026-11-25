@@ -82,16 +82,23 @@ describe("URL fragment", () => {
 		expect(await roundTrip(unused)).toEqual(unused);
 	});
 
-	it("keeps a Flowsheet's Targets and Processes", async () => {
+	it("keeps every Flowsheet, each with its own name, Targets, and Processes", async () => {
 		const planned: Bundle = {
 			...brass,
 			flowsheets: [
 				{
+					name: "황동 공장",
 					targets: [
 						{ item: "create:brass_ingot", amount: 64 },
 						{ item: "create:zinc_ingot", amount: 3 },
 					],
 					processes: [{ recipe: 0, item: "create:brass_ingot" }],
+				},
+				{ name: "", targets: [], processes: [] },
+				{
+					name: "Zinc stock",
+					targets: [{ item: "create:zinc_ingot", amount: 16 }],
+					processes: [],
 				},
 			],
 		};
@@ -111,6 +118,7 @@ describe("URL fragment", () => {
 			],
 			flowsheets: [
 				{
+					name: "",
 					targets: [{ item: "minecraft:diamond", amount: 1 }],
 					processes: [{ recipe: 0, item: "create:brass_ingot" }],
 				},
@@ -189,15 +197,20 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		});
 	});
 
-	const flowsheet = (targets: unknown, processes: unknown) => ({
+	const flowsheet = (
+		targets: unknown,
+		processes: unknown,
+		name: unknown = "Planks",
+	) => ({
 		...recipe([[0, 1]], [[1, 4]]),
-		flowsheets: [[targets, processes]],
+		flowsheets: [[name, targets, processes]],
 	});
 
 	it("opens a well-formed version-1 Flowsheet", async () => {
 		const fragment = await version1(flowsheet([[1, 8]], [[0, 1]]));
 		expect((await decodeBundle(fragment)).flowsheets).toEqual([
 			{
+				name: "Planks",
 				targets: [{ item: "minecraft:planks", amount: 8 }],
 				processes: [{ recipe: 0, item: "minecraft:planks" }],
 			},
@@ -208,6 +221,7 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		const fragment = await version1(flowsheet([[0, 8]], [[0, 0]]));
 		expect((await decodeBundle(fragment)).flowsheets).toEqual([
 			{
+				name: "Planks",
 				targets: [{ item: "minecraft:log", amount: 8 }],
 				processes: [{ recipe: 0, item: "minecraft:log" }],
 			},
@@ -217,6 +231,11 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 	it.each([
 		["JSON that isn't a Bundle", { hello: "world" }],
 		["a Bundle without Flowsheets", { items, recipes: [] }],
+		["a Flowsheet name that isn't text", flowsheet([], [], 7)],
+		[
+			"a Flowsheet without a name",
+			{ ...recipe([[0, 1]], [[1, 4]]), flowsheets: [[[[1, 8]], []]] },
+		],
 		["a Target of an Item not listed", flowsheet([[2, 8]], [])],
 		["a Target amount of 0", flowsheet([[1, 0]], [])],
 		["a Process of a Recipe not listed", flowsheet([], [[1, 1]])],

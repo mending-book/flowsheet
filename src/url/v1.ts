@@ -14,8 +14,8 @@ type Compact = {
 	items: [ItemId, string][];
 	/** [Machine, Ingredients, Outputs], each Ingredient and Output [Item index, amount] */
 	recipes: [string, [number, number][], [number, number][]][];
-	/** [Targets, Processes], each Target [Item index, amount], each Process [Recipe index, Item index] */
-	flowsheets: [[number, number][], [number, number][]][];
+	/** [name, Targets, Processes], each Target [Item index, amount], each Process [Recipe index, Item index] */
+	flowsheets: [string, [number, number][], [number, number][]][];
 };
 
 /** Writes `bundle` in format version 1, without the version. */
@@ -34,6 +34,7 @@ export async function encodeV1(bundle: Bundle): Promise<string> {
 			recipe.outputs.map(({ item, amount }) => [indexOf(item), amount]),
 		]),
 		flowsheets: bundle.flowsheets.map((flowsheet) => [
+			flowsheet.name,
 			flowsheet.targets.map(({ item, amount }) => [indexOf(item), amount]),
 			flowsheet.processes.map(({ recipe, item }) => [recipe, indexOf(item)]),
 		]),
@@ -75,8 +76,9 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 	});
 
 	const flowsheets = asList(compact.flowsheets).map((entry) => {
-		const [targets, processes] = asList(entry);
+		const [name, targets, processes] = asList(entry);
 		const flowsheet = {
+			name: asText(name),
 			targets: asList(targets).map((target) => {
 				const [item, amount] = asList(target);
 				return { item: asListedItem(ids, item), amount: asAmount(amount) };
