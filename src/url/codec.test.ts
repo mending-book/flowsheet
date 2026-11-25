@@ -319,6 +319,77 @@ describe("URL fragment", () => {
 		expect(await roundTrip(sent)).toEqual(sent);
 	});
 
+	it("keeps Flowsheets with Loops", async () => {
+		const log = "minecraft:oak_log";
+		const sapling = "minecraft:oak_sapling";
+		const boneMeal = "minecraft:bone_meal";
+		const seeds = "minecraft:wheat_seeds";
+		const ingot = "minecraft:iron_ingot";
+		const block = "minecraft:iron_block";
+		const looping: Bundle = {
+			items: [sapling, log, seeds, boneMeal, ingot, block].map((id) => ({
+				id,
+				name: "",
+				unit: "pieces",
+			})),
+			recipes: [
+				{
+					machine: "Tree Farm",
+					ingredients: [
+						{ item: sapling, amount: 1 },
+						{ item: boneMeal, amount: 2 },
+					],
+					outputs: [
+						{ item: log, amount: 4 },
+						{ item: sapling, amount: 2 },
+					],
+				},
+				{
+					machine: "Composter",
+					ingredients: [{ item: seeds, amount: 7 }],
+					outputs: [{ item: boneMeal, amount: 1 }],
+				},
+				{
+					machine: "Wheat Farm",
+					ingredients: [{ item: boneMeal, amount: 2 }],
+					outputs: [{ item: seeds, amount: 16 }],
+				},
+				{
+					machine: "Crafting Table",
+					ingredients: [{ item: block, amount: 1 }],
+					outputs: [{ item: ingot, amount: 9 }],
+				},
+				{
+					machine: "Crafting Table",
+					ingredients: [{ item: ingot, amount: 9 }],
+					outputs: [{ item: block, amount: 1 }],
+				},
+			],
+			flowsheets: [
+				{
+					...emptyFlowsheet,
+					name: "Farms",
+					mode: "rate",
+					targets: [{ item: log, amount: Fraction.of(8) }],
+					processes: [
+						{ recipe: 0, item: log, sentByproducts: [sapling] },
+						{ recipe: 1, item: boneMeal },
+						{ recipe: 2, item: seeds },
+					],
+				},
+				{
+					...emptyFlowsheet,
+					targets: [{ item: ingot, amount: Fraction.of(1) }],
+					processes: [
+						{ recipe: 3, item: ingot },
+						{ recipe: 4, item: block },
+					],
+				},
+			],
+		};
+		expect(await roundTrip(looping)).toEqual(looping);
+	});
+
 	it("keeps the Items a Flowsheet uses, which the player can't delete", async () => {
 		const planned: Bundle = {
 			items: [

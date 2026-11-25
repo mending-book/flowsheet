@@ -49,20 +49,15 @@ export type ProcessProblem =
 	 */
 	| { kind: "noLongerMakes" }
 	/**
-	 * The Process is in a Loop, and Loops aren't supported yet. `items` are the
-	 * Items of the Loop's Streams, in the direction they flow, starting from the
-	 * Stream that the Loop's first Process in the Flowsheet puts into along the
-	 * Loop. The last one flows back into the first.
+	 * The Process is in a Loop that needs at least as much of an Item as it
+	 * makes, so its Streams can't balance. `items` are the Items of the Loop's
+	 * Streams, in the direction they flow, starting from the Stream that the
+	 * Loop's first Process in the Flowsheet fills. The last one flows back into
+	 * the first. `processes` are the indexes of the Loop's Processes, this one
+	 * among them, in the Flowsheet's order. Other Processes whose Runs depend on
+	 * the Loop's are solved without it.
 	 */
-	| { kind: "loop"; items: ItemId[] }
-	/**
-	 * Byproducts make the Runs of the Processes at `processes`, this one among
-	 * them, in the Flowsheet's order, depend on each other without a Loop: each
-	 * fills a Stream that another draws from or sends Byproducts into, round to
-	 * the first. Solving this needs the balance equations Loops (#16) bring, so
-	 * it isn't supported yet.
-	 */
-	| { kind: "interdependent"; processes: number[] };
+	| { kind: "loop"; items: ItemId[]; processes: number[] };
 
 /**
  * Solves a Flowsheet of `bundle`: how many Runs each Process needs, the
@@ -70,24 +65,19 @@ export type ProcessProblem =
  * needs. Each Stream balances: what goes in equals what is drawn out plus
  * Leftover.
  *
- * In total mode, Runs are whole numbers, rounded up as it goes: a Process's
- * rounded-up Runs decide how much it draws from the Streams that feed it
- * (ADR-0003). In rate mode, every amount is a rate per the Flowsheet's rate
- * unit, and Runs aren't rounded.
- *
  * In each Stream, Byproducts sent into it give all they make, and the Process
  * that fills it covers the rest. When no Process fills it, an Input covers
  * the rest. Anything beyond what is drawn is left over.
  *
- * A Process with a problem is left out, and the rest is solved without it.
+ * A Process's Runs depend on those of every Process that draws from the
+ * Stream it fills or sends Byproducts into it. Processes whose Runs depend on
+ * each other, as in a Loop, are solved together, from the balances of their
+ * Streams at steady state (ADR-0003). In rate mode, every amount is a rate per
+ * the Flowsheet's rate unit, and Runs are exact. In total mode, Runs are whole
+ * numbers: each is rounded up, which raises what it draws from the Streams
+ * that feed it, so those Processes run more until every Stream balances.
  *
- * Loops aren't supported yet, so for now the solver walks from the Targets
- * towards the Inputs, reaching each Process only after every Process that
- * draws from its Stream or sends Byproducts into it. One such pass balances
- * every Stream. This is the walk ADR-0003 rejected as the whole design,
- * because it can't solve Loops; Loops (#16) need the balance equations
- * ADR-0003 describes. Those equations also solve Processes whose Runs
- * Byproducts make depend on each other, which are left out until then.
+ * A Process with a problem is left out, and the rest is solved without it.
  */
 export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 	const { processes } = flowsheet;
@@ -100,9 +90,11 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 
 	/** How much of its Item each Process puts into its Stream per Run. */
 	const made = processes.map((process, index) =>
-		processAt(index)
-			.recipe.outputs.filter(({ item }) => item === process.item)
-			.reduce((sum, output) => sum.plus(outputPerRun(output)), Fraction.zero),
+		sum(
+			processAt(index)
+				.recipe.outputs.filter(({ item }) => item === process.item)
+				.map(outputPerRun),
+		),
 	);
 	/** The problem of each Process left out of the results. */
 	const problems = new Map<number, ProcessProblem>();
@@ -119,69 +111,57 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 		}
 		fillers.set(process.item, index);
 	});
-	/** Leaves the Processes of `circle` out of the results with `problem`. */
-	const leaveOut = (circle: Link[], problem: ProcessProblem) => {
-		for (const { from } of circle) {
-			problems.set(from, problem);
-			fillers.delete(processAt(from).process.item);
-		}
+
+	/** The Item of the Stream the Process at `index` fills. */
+	const filledBy = (index: number) => processAt(index).process.item;
+	/**
+	 * What one Run of the Process at `index` draws from Streams, and the
+	 * Byproducts it sends into Streams and leaves over.
+	 */
+	const perRun = (index: number) => {
+		const { process, recipe } = processAt(index);
+		const byproducts = recipe.outputs
+			.filter(({ item }) => item !== process.item)
+			.map((output) => ({ item: output.item, amount: outputPerRun(output) }));
+		const isSent = ({ item }: Amount) =>
+			process.sentByproducts?.includes(item) ?? false;
+		return {
+			draws: recipe.ingredients.map(({ item, amount }) => ({
+				item,
+				amount: Fraction.of(amount),
+			})),
+			sends: byproducts.filter(isSent),
+			leaves: byproducts.filter((byproduct) => !isSent(byproduct)),
+		};
 	};
-
-	/** The Streams each Process sends Byproducts into. */
-	const sentInto = (index: number) =>
-		processAt(index).process.sentByproducts ?? [];
-	/** The Streams each Process puts into: the one it fills, and those it sends Byproducts into. */
-	const putInto = (index: number) => [
-		processAt(index).process.item,
-		...sentInto(index),
-	];
-	/** The Streams each Process draws from. */
-	const drawsFrom = (index: number) =>
-		processAt(index).recipe.ingredients.map(({ item }) => item);
-
-	// A Loop is a path along which Items flow from Process to Process, through
-	// the Streams between them, back to where it started. Each Loop found is
-	// left out, and the search starts again without it.
-	const drawers = new Map<ItemId, number[]>();
-	for (const index of processes.keys()) {
-		for (const item of drawsFrom(index)) {
-			drawers.set(item, [...(drawers.get(item) ?? []), index]);
-		}
-	}
-	const flow = (from: number) =>
-		putInto(from).flatMap((item) =>
-			(drawers.get(item) ?? [])
-				.filter((to) => !problems.has(to))
-				.map((to) => ({ from, to, item })),
-		);
-	let found = orderOrFindCircle([...fillers.values()], flow);
-	while ("circle" in found) {
-		// Named from the Loop's first Process in the Flowsheet.
-		const { circle } = found;
-		const firstProcess = Math.min(...circle.map(({ from }) => from));
-		const first = circle.findIndex(({ from }) => from === firstProcess);
-		const loop = [...circle.slice(first), ...circle.slice(0, first)];
-		leaveOut(circle, { kind: "loop", items: loop.map(({ item }) => item) });
-		found = orderOrFindCircle([...fillers.values()], flow);
-	}
-
-	// Each Process comes before the Process that fills a Stream it draws from
-	// or sends Byproducts into, since that Process's Runs depend on both. When
-	// Byproducts make Runs depend on each other, those Processes are left out
-	// the same way.
-	const dependents = (from: number) =>
-		[...drawsFrom(from), ...sentInto(from)].flatMap((item) => {
+	/**
+	 * How much more the Stream of `item` lacks for each Run of the Process at
+	 * `index`: what it draws from the Stream, less the Byproducts it sends in.
+	 */
+	const lacksPerRun = (index: number, item: ItemId) => {
+		const { draws, sends } = perRun(index);
+		const of = (amounts: Amount[]) =>
+			sum(
+				amounts.flatMap((entry) => (entry.item === item ? [entry.amount] : [])),
+			);
+		return of(draws).minus(of(sends));
+	};
+	/** The Processes whose Runs depend on those of the Process at `index`: the ones that fill a Stream it draws from or sends Byproducts into. */
+	const dependents = (index: number) => {
+		const { draws, sends } = perRun(index);
+		return [...draws, ...sends].flatMap(({ item }) => {
 			const to = fillers.get(item);
-			return to === undefined ? [] : [{ from, to, item }];
+			return to === undefined ? [] : [to];
 		});
-	let balance = orderOrFindCircle([...fillers.values()], dependents);
-	while ("circle" in balance) {
-		const { circle } = balance;
-		const interdependent = circle.map(({ from }) => from).sort((a, b) => a - b);
-		leaveOut(circle, { kind: "interdependent", processes: interdependent });
-		balance = orderOrFindCircle([...fillers.values()], dependents);
-	}
-	const { order } = balance;
+	};
+	/** The balances of the Streams that the Processes of `group` fill, each lacking `short` beyond the group. */
+	const balancesOf = (group: number[], short: Fraction[]): Balances => ({
+		made: group.map((index) => at(made, index)),
+		short,
+		lacksPerRun: group.map((index) =>
+			group.map((other) => lacksPerRun(other, filledBy(index))),
+		),
+	});
 
 	/** What is drawn from each Stream, in the order the Streams are first drawn from. */
 	const drawn = new Map<ItemId, Fraction>();
@@ -199,40 +179,72 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 			supplied.get(item) ?? Fraction.zero,
 		);
 
+	// Each group of Processes whose Runs depend on each other is solved once
+	// every Process that draws from its Streams or sends Byproducts into them
+	// has its Runs, so what the group's Streams lack beyond the group is known.
+	const groups = groupsInOrder([...fillers.values()], dependents);
 	const rateMode = flowsheet.mode === "rate";
-	const unitSeconds = Fraction.of(secondsPer[flowsheet.rateUnit]);
 	const runs = new Map<number, Fraction>();
-	const machines = new Map<number, Fraction>();
-	for (const index of order) {
-		const { process, recipe } = processAt(index);
-		const perRun = made[index] ?? Fraction.zero;
-		const needed = short(process.item);
-		const exactRuns = needed.isPositive()
-			? needed.dividedBy(perRun)
-			: Fraction.zero;
-		const processRuns = rateMode ? exactRuns : exactRuns.ceil();
-		runs.set(index, processRuns);
-		const time = timePerRun(process, recipe);
-		if (rateMode && time) {
-			machines.set(
-				index,
-				processRuns.dividedBy(unitSeconds).times(time).ceil(),
+	for (let group = groups.shift(); group; group = groups.shift()) {
+		const shortHere = group.map((index) => short(filledBy(index)));
+		const groupRuns = runsOf(balancesOf(group, shortHere), !rateMode);
+		if (!groupRuns) {
+			// Only the Loop that can't balance is left out. The group's other
+			// Processes are solved again without it.
+			const loop = loopThatCantBalance(
+				group,
+				(from) =>
+					group.filter((to) => lacksPerRun(to, filledBy(from)).isPositive()),
+				// A Loop can't balance on its own when it can't make one more Run's
+				// worth of each of its Items than it uses, whatever draws on it.
+				(loop) =>
+					!exactRuns(
+						balancesOf(
+							loop,
+							loop.map((i) => at(made, i)),
+						),
+					),
 			);
-		}
-		add(leftovers, process.item, processRuns.times(perRun).minus(needed));
-		for (const output of recipe.outputs) {
-			if (output.item !== process.item) {
-				const sent = process.sentByproducts?.includes(output.item);
-				add(
-					sent ? supplied : leftovers,
-					output.item,
-					processRuns.times(outputPerRun(output)),
-				);
+			const problem: ProcessProblem = {
+				kind: "loop",
+				items: loop.map(filledBy),
+				processes: loop.toSorted((a, b) => a - b),
+			};
+			for (const index of loop) {
+				problems.set(index, problem);
+				fillers.delete(filledBy(index));
 			}
+			const rest = group.filter((index) => !loop.includes(index));
+			groups.unshift(
+				...groupsInOrder(rest, (from) =>
+					dependents(from).filter((to) => rest.includes(to)),
+				),
+			);
+			continue;
 		}
-		for (const { item, amount } of recipe.ingredients) {
-			add(drawn, item, processRuns.times(Fraction.of(amount)));
-		}
+		group.forEach((index, i) => {
+			const processRuns = at(groupRuns, i);
+			runs.set(index, processRuns);
+			// Keeps the place of its Stream's Leftover, worked out below.
+			add(leftovers, filledBy(index), Fraction.zero);
+			const { draws, sends, leaves } = perRun(index);
+			for (const [map, amounts] of [
+				[supplied, sends],
+				[leftovers, leaves],
+				[drawn, draws],
+			] as const) {
+				for (const { item, amount } of amounts) {
+					add(map, item, processRuns.times(amount));
+				}
+			}
+		});
+	}
+
+	// In each Stream a Process fills, what it makes beyond what the Stream
+	// lacks is left over.
+	for (const [item, index] of fillers) {
+		const madeAll = at(made, index).times(runs.get(index) ?? Fraction.zero);
+		add(leftovers, item, madeAll.minus(short(item)));
 	}
 
 	// In each Stream no Process fills, an Input covers what Byproducts don't,
@@ -249,6 +261,14 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 		}
 	}
 
+	const unitSeconds = Fraction.of(secondsPer[flowsheet.rateUnit]);
+	/** How many Machines the Process at `index` needs to run `processRuns` times per the rate unit. */
+	const machinesFor = (index: number, processRuns: Fraction) => {
+		const { process, recipe } = processAt(index);
+		const time = timePerRun(process, recipe);
+		if (!rateMode || !time) return null;
+		return processRuns.dividedBy(unitSeconds).times(time).ceil();
+	};
 	const list = (entries: Iterable<[ItemId, Fraction]>) =>
 		[...entries].map(([item, amount]) => ({ item, amount }));
 	return {
@@ -260,7 +280,7 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 			return {
 				kind: "runs",
 				runs: processRuns,
-				machines: machines.get(index) ?? null,
+				machines: machinesFor(index, processRuns),
 			};
 		}),
 		inputs: list(inputs),
@@ -275,44 +295,288 @@ function outputPerRun({ amount, chance }: Output): Fraction {
 	return always.times(Fraction.ofDecimal(chance)).dividedBy(Fraction.of(100));
 }
 
-/** A link from the Process at index `from` to the one at `to`, through the Stream of `item`. */
-interface Link {
-	from: number;
-	to: number;
-	item: ItemId;
+/**
+ * The balances of a group of Processes whose Runs depend on each other, each
+ * filling its own Stream. When the group's Processes run `runs` times, the
+ * Stream of the one at `i` lacks `short[i] + Σj lacksPerRun[i][j] × runs[j]`,
+ * and that Process makes `made[i]` of it per Run.
+ */
+interface Balances {
+	made: Fraction[];
+	/** What each Stream lacks beyond what Processes outside the group put in; below 0 when they put in more. */
+	short: Fraction[];
+	lacksPerRun: Fraction[][];
 }
 
 /**
- * Orders the Processes at `starts`, and those their `links` reach, so that
- * each comes before every Process its links lead to. Or finds a circle of
- * links that leads back to where it started, in order, each leading to the
- * Process the next one leaves from.
+ * How many times each Process of a group runs so that every Stream of the
+ * group balances; or null when they can't, because the group needs at least
+ * as much of an Item as it makes. With `wholeRuns`, each is a whole number.
  */
-function orderOrFindCircle(
-	starts: number[],
-	links: (from: number) => Link[],
-): { order: number[] } | { circle: Link[] } {
-	const order: number[] = [];
-	const done = new Set<number>();
-	/** The links a depth-first search is following, from the Process it started at. */
-	const path: Link[] = [];
-	const visit = (from: number): Link[] | null => {
-		if (done.has(from)) return null;
-		const start = path.findIndex((link) => link.from === from);
-		if (start !== -1) return path.slice(start);
-		for (const link of links(from)) {
-			path.push(link);
-			const circle = visit(link.to);
-			if (circle) return circle;
-			path.pop();
-		}
-		done.add(from);
-		order.unshift(from);
-		return null;
-	};
-	for (const from of starts) {
-		const circle = visit(from);
-		if (circle) return { circle };
+function runsOf(balances: Balances, wholeRuns: boolean): Fraction[] | null {
+	const exact = exactRuns(balances);
+	if (!exact || !wholeRuns) return exact;
+	return roundedUpRuns(balances, exact);
+}
+
+/** What the Stream of the Process at `i` lacks when the group runs `runs` times. */
+function lacksAt(
+	{ short, lacksPerRun }: Balances,
+	i: number,
+	runs: Fraction[],
+): Fraction {
+	return at(lacksPerRun, i).reduce(
+		(total, perRun, j) => total.plus(perRun.times(at(runs, j))),
+		at(short, i),
+	);
+}
+
+/**
+ * The Runs at which each Process makes exactly what its Stream lacks, or runs
+ * 0 times when its Stream lacks nothing; or null when there are none. When no
+ * Stream of the group lacks anything while the group doesn't run, as when
+ * nothing draws from it, it doesn't run, even if it couldn't balance.
+ */
+function exactRuns(balances: Balances): Fraction[] | null {
+	const { made, short, lacksPerRun } = balances;
+	const idle = made.map(() => Fraction.zero);
+	const isShort = (i: number, runs: Fraction[]) =>
+		lacksAt(balances, i, runs).isPositive();
+	if (!made.some((_, i) => isShort(i, idle))) return idle;
+
+	// Only a Stream that Byproducts go into can lack nothing while the others
+	// run. Leaving the fewest of those Processes idle comes first.
+	const coverable = [...made.keys()].filter(
+		(i) =>
+			at(short, i).isNegative() ||
+			at(lacksPerRun, i).some((perRun) => perRun.isNegative()),
+	);
+	for (const idling of subsetsBySize(coverable)) {
+		const running = [...made.keys()].filter((i) => !idling.includes(i));
+		const solved = solveLinear(
+			running.map((i) =>
+				running.map((j) =>
+					(i === j ? at(made, i) : Fraction.zero).minus(
+						at(at(lacksPerRun, i), j),
+					),
+				),
+			),
+			running.map((i) => at(short, i)),
+		);
+		if (!solved) continue;
+		const runs = [...idle];
+		running.forEach((i, k) => {
+			runs[i] = at(solved, k);
+		});
+		if (runs.some((processRuns) => processRuns.isNegative())) continue;
+		if (idling.some((i) => isShort(i, runs))) continue;
+		return runs;
 	}
-	return { order };
+	return null;
+}
+
+/**
+ * `exact` rounded up to whole Runs. Rounding up raises what the group draws
+ * from its own Streams, so Processes then run more, as often as it takes
+ * until every Stream balances (ADR-0003); or null when no whole Runs are
+ * known to balance.
+ *
+ * Raising never needs to go beyond `enough`: the exact Runs when each Stream
+ * also covers one more Run of every Process that draws from it, rounded up.
+ * Those balance: rounding up adds less than one Run to each Process, so it
+ * makes each Stream lack less than that extra. When Byproducts the group
+ * sends to itself would take raising beyond them, they are the Runs instead,
+ * so raising always stops.
+ */
+function roundedUpRuns(
+	balances: Balances,
+	exact: Fraction[],
+): Fraction[] | null {
+	const { made, short, lacksPerRun } = balances;
+	const runs = exact.map((processRuns) => processRuns.ceil());
+	/** The whole Runs the Process at `i` needs for what its Stream lacks. */
+	const needed = (i: number) => {
+		const lacks = lacksAt(balances, i, runs);
+		return lacks.isPositive()
+			? lacks.dividedBy(at(made, i)).ceil()
+			: Fraction.zero;
+	};
+	const isRaised = (i: number) => needed(i).minus(at(runs, i)).isPositive();
+	if (!runs.some((_, i) => isRaised(i))) return runs;
+
+	const enoughExact = exactRuns({
+		made,
+		short: short.map((lacks, i) =>
+			at(lacksPerRun, i).reduce(
+				(total, perRun) => (perRun.isPositive() ? total.plus(perRun) : total),
+				lacks,
+			),
+		),
+		lacksPerRun,
+	});
+	if (!enoughExact) return null;
+	const enough = enoughExact.map((processRuns) => processRuns.ceil());
+	for (let raised = true; raised; ) {
+		raised = false;
+		for (const i of runs.keys()) {
+			if (!isRaised(i)) continue;
+			const raisedRuns = needed(i);
+			if (raisedRuns.minus(at(enough, i)).isPositive()) return enough;
+			runs[i] = raisedRuns;
+			raised = true;
+		}
+	}
+	return runs;
+}
+
+/**
+ * A Loop of the Processes in `group` that can't balance, as its Processes in
+ * the direction Items flow, from its first Process in the Flowsheet. `links`
+ * lead from each Process to those that draw from its Stream. Each Process's
+ * shortest Loop is tried in the Flowsheet's order, and the first one that
+ * `cantBalance` on its own is it. When only the group's Loops together can't
+ * balance, it is the first of them; when the group has none, the group.
+ */
+function loopThatCantBalance(
+	group: number[],
+	links: (from: number) => number[],
+	cantBalance: (loop: number[]) => boolean,
+): number[] {
+	const loops = group.flatMap((start) => {
+		const loop = shortestLoop(start, links);
+		return loop ? [loop] : [];
+	});
+	const loop = loops.find(cantBalance) ?? loops[0] ?? group;
+	const first = loop.indexOf(Math.min(...loop));
+	return [...loop.slice(first), ...loop.slice(0, first)];
+}
+
+/**
+ * The Processes along the shortest path of `links` from `start` back to it,
+ * from `start`; or null when there's none.
+ */
+function shortestLoop(
+	start: number,
+	links: (from: number) => number[],
+): number[] | null {
+	/** The Process each Process reached was first reached from. */
+	const reachedFrom = new Map<number, number>();
+	const queue = [start];
+	for (const from of queue) {
+		for (const to of links(from)) {
+			if (to === start) {
+				const loop = [from];
+				for (let step = from; step !== start; ) {
+					step = reachedFrom.get(step) ?? start;
+					loop.unshift(step);
+				}
+				return loop;
+			}
+			if (reachedFrom.has(to)) continue;
+			reachedFrom.set(to, from);
+			queue.push(to);
+		}
+	}
+	return null;
+}
+
+/**
+ * The Processes at `starts`, and those their `links` reach, in groups of the
+ * Processes whose links lead round to each other: a Process alone when none
+ * do. Each group comes before every group its links lead to, and lists its
+ * Processes in the Flowsheet's order.
+ */
+function groupsInOrder(
+	starts: number[],
+	links: (from: number) => number[],
+): number[][] {
+	const groups: number[][] = [];
+	/** The order in which the search reached each Process. */
+	const reached = new Map<number, number>();
+	/** The earliest-reached Process each Process leads round to, of those in no group yet. */
+	const earliest = new Map<number, number>();
+	/** The Processes reached that are in no group yet, latest last. */
+	const open: number[] = [];
+	const visit = (from: number) => {
+		const order = reached.size;
+		reached.set(from, order);
+		earliest.set(from, order);
+		open.push(from);
+		for (const to of links(from)) {
+			if (!reached.has(to)) visit(to);
+			if (!open.includes(to)) continue;
+			const lowest = Math.min(
+				earliest.get(from) ?? order,
+				earliest.get(to) ?? order,
+			);
+			earliest.set(from, lowest);
+		}
+		if (earliest.get(from) !== order) return;
+		const group = open.splice(open.indexOf(from));
+		groups.unshift(group.sort((a, b) => a - b));
+	};
+	for (const from of starts) if (!reached.has(from)) visit(from);
+	return groups;
+}
+
+/**
+ * The subsets of `members`, fewest first, and those of the same size in the
+ * order of `members`.
+ */
+function* subsetsBySize<T>(members: T[]): Generator<T[]> {
+	for (let size = 0; size <= members.length; size++) {
+		yield* subsetsOf(members, size);
+	}
+}
+
+/** The subsets of `members` of `size`, in the order of `members`. */
+function* subsetsOf<T>(members: T[], size: number): Generator<T[]> {
+	if (size === 0) {
+		yield [];
+		return;
+	}
+	for (const [index, member] of members.entries()) {
+		for (const rest of subsetsOf(members.slice(index + 1), size - 1)) {
+			yield [member, ...rest];
+		}
+	}
+}
+
+/**
+ * The `x` with `matrix` × `x` = `values`, by Gaussian elimination; or null
+ * when `matrix` is singular, so there isn't exactly one.
+ */
+function solveLinear(
+	matrix: Fraction[][],
+	values: Fraction[],
+): Fraction[] | null {
+	const size = values.length;
+	const rows = matrix.map((row, r) => [...row, at(values, r)]);
+	for (let column = 0; column < size; column++) {
+		const pivotAt = rows.findIndex(
+			(row, r) => r >= column && !at(row, column).isZero(),
+		);
+		if (pivotAt === -1) return null;
+		const pivot = at(rows, pivotAt);
+		rows[pivotAt] = at(rows, column);
+		rows[column] = pivot;
+		rows.forEach((row, r) => {
+			if (r === column || at(row, column).isZero()) return;
+			const factor = at(row, column).dividedBy(at(pivot, column));
+			rows[r] = row.map((value, c) => value.minus(factor.times(at(pivot, c))));
+		});
+	}
+	return rows.map((row, r) => at(row, size).dividedBy(at(row, r)));
+}
+
+/** All of `amounts` added up. */
+function sum(amounts: Fraction[]): Fraction {
+	return amounts.reduce((total, amount) => total.plus(amount), Fraction.zero);
+}
+
+/** The entry at `index` of `list`, which must have one. */
+function at<T>(list: readonly T[], index: number): T {
+	const entry = list[index];
+	if (entry === undefined) throw new Error(`Nothing at ${index}`);
+	return entry;
 }

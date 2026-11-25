@@ -157,9 +157,7 @@ export const en = {
 		makeWithAnotherOf: "Make {{item}} with another Recipe",
 		leftovers: "Leftovers",
 		noLeftovers: "Nothing is left over.",
-		loop: "This Process is in a Loop: {{loop}}. Loops aren't supported yet, so it is left out of the results.",
-		interdependent:
-			"Byproducts make the Runs of these Processes depend on each other: {{processes}}. This can't be solved yet, so it is left out of the results.",
+		loop: "This Process is in a Loop that needs at least as much as it makes, so it can't balance: {{loop}}. It is left out of the results. Fix a Recipe on the Recipe screen, or remove one of the Loop's Processes.",
 		noLongerMakes:
 			"Its Recipe no longer makes {{item}}, so it is left out of the results. Fix the Recipe on the Recipe screen, or remove this Process.",
 	},

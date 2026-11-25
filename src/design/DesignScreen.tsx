@@ -665,10 +665,6 @@ function Results({
 	/** Why a Process is left out of the results. */
 	const problemText = (problem: ProcessProblem, process: Process): string => {
 		switch (problem.kind) {
-			case "interdependent":
-				return t("design.interdependent", {
-					processes: problem.processes.map(processName).join(", "),
-				});
 			case "loop": {
 				// The last Item flows back into the first, so the first is named again.
 				const names = problem.items.map(nameOf);

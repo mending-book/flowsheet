@@ -663,32 +663,66 @@ describe("a Flowsheet that sends Byproducts into Streams", () => {
 		});
 	});
 
-	it("leaves out the Processes whose Runs Byproducts make depend on each other", () => {
+	describe("Processes whose Runs Byproducts make depend on each other", () => {
 		// Crushing Planks needs sawing, and sawing gives Sawdust to the Stream
-		// that crushing fills, so each Process's Runs wait for the other's.
+		// that crushing fills, so each Process's Runs depend on the other's.
 		// Nothing flows back into a Process, so this isn't a Loop.
-		const bundle = bundleOf(
-			sawmilling,
-			sendByproduct(
-				{
-					...emptyFlowsheet,
-					targets: [target(sawdust, 10)],
-					processes: [
-						{ recipe: crushPlanks, item: sawdust },
-						{ recipe: sawPlanks, item: planks },
-					],
-				},
-				1,
-				sawdust,
-			),
-		);
+		const crushingSawnPlanks = (flowsheet: Partial<Flowsheet>) =>
+			bundleOf(
+				sawmilling,
+				sendByproduct(
+					{
+						...emptyFlowsheet,
+						targets: [target(sawdust, 10)],
+						...flowsheet,
+						processes: [
+							{ recipe: crushPlanks, item: sawdust },
+							{ recipe: sawPlanks, item: planks },
+						],
+					},
+					1,
+					sawdust,
+				),
+			);
 
-		const interdependent = { kind: "interdependent", processes: [0, 1] };
+		it("are solved together in rate mode", () => {
+			const bundle = crushingSawnPlanks({ mode: "rate" });
 
-		expect(show(solveFirst(bundle))).toEqual({
-			runs: [interdependent, interdependent],
-			inputs: [[sawdust, "10"]],
-			leftovers: [],
+			expect(show(solveFirst(bundle))).toEqual({
+				// 2 × 60/13 crushed + 10/13 from sawing = 10 Sawdust, and
+				// 6 × 10/13 sawn = the 60/13 Planks crushing draws.
+				runs: ["60/13", "10/13"],
+				inputs: [[log, "10/13"]],
+				leftovers: [],
+			});
+		});
+
+		it("are solved together in total mode, each rounded up", () => {
+			const bundle = crushingSawnPlanks({});
+
+			expect(show(solveFirst(bundle))).toEqual({
+				// 5 Runs crush 5 of the 6 Planks 1 Run saws, and make 10 Sawdust,
+				// so with the 1 from sawing, 1 is left over.
+				runs: ["5", "1"],
+				inputs: [[log, "1"]],
+				leftovers: [
+					[sawdust, "1"],
+					[planks, "1"],
+				],
+			});
+		});
+
+		it("run the Process that fills a Stream 0 times when Byproducts make more than is drawn from it", () => {
+			const bundle = crushingSawnPlanks({
+				targets: [target(planks, 30), target(sawdust, 3)],
+			});
+
+			expect(show(solveFirst(bundle))).toEqual({
+				// Sawing 30 Planks gives 5 Sawdust, 2 more than the Target draws.
+				runs: ["0", "5"],
+				inputs: [[log, "5"]],
+				leftovers: [[sawdust, "2"]],
+			});
 		});
 	});
 
@@ -928,7 +962,53 @@ describe("a Flowsheet with a Loop", () => {
 		crafting([[block, 1]], [[ingot, 9]]),
 	];
 
-	it("leaves the Loop's Processes out, naming its Items in the direction they flow", () => {
+	describe("Iron Ingots made from Iron Blocks made from those Iron Ingots", () => {
+		// Each Ingot needs 9 Ingots back, so the Loop needs as much as it makes.
+		const ingotsFromBlocks = (flowsheet: Partial<Flowsheet>) =>
+			bundleOf(storage, {
+				...flowsheet,
+				processes: [
+					{ recipe: 1, item: ingot },
+					{ recipe: 0, item: block },
+				],
+			});
+		const loop = { kind: "loop", items: [ingot, block], processes: [0, 1] };
+
+		it("is a Loop that can't balance in total mode, left out with the Streams and Processes in it", () => {
+			const bundle = ingotsFromBlocks({ targets: [target(ingot, 1)] });
+
+			expect(show(solveFirst(bundle))).toEqual({
+				runs: [loop, loop],
+				inputs: [[ingot, "1"]],
+				leftovers: [],
+			});
+		});
+
+		it("runs 0 times when nothing draws from it, like any Process no Target needs", () => {
+			const bundle = ingotsFromBlocks({ targets: [] });
+
+			expect(show(solveFirst(bundle))).toEqual({
+				runs: ["0", "0"],
+				inputs: [],
+				leftovers: [],
+			});
+		});
+
+		it("is a Loop that can't balance in rate mode too", () => {
+			const bundle = ingotsFromBlocks({
+				mode: "rate",
+				targets: [target(ingot, 1)],
+			});
+
+			expect(show(solveFirst(bundle))).toEqual({
+				runs: [loop, loop],
+				inputs: [[ingot, "1"]],
+				leftovers: [],
+			});
+		});
+	});
+
+	it("names a Loop's Streams in the direction they flow, from the Stream its first Process in the Flowsheet fills", () => {
 		const bundle = bundleOf(storage, {
 			targets: [target(block, 1)],
 			processes: [
@@ -936,7 +1016,7 @@ describe("a Flowsheet with a Loop", () => {
 				{ recipe: 1, item: ingot },
 			],
 		});
-		const loop = { kind: "loop", items: [block, ingot] };
+		const loop = { kind: "loop", items: [block, ingot], processes: [0, 1] };
 
 		expect(show(solveFirst(bundle))).toEqual({
 			runs: [loop, loop],
@@ -958,7 +1038,7 @@ describe("a Flowsheet with a Loop", () => {
 				],
 			},
 		);
-		const loop = { kind: "loop", items: [block, ingot] };
+		const loop = { kind: "loop", items: [block, ingot], processes: [1, 2] };
 
 		expect(show(solveFirst(bundle))).toEqual({
 			runs: ["1", loop, loop],
@@ -967,36 +1047,152 @@ describe("a Flowsheet with a Loop", () => {
 		});
 	});
 
-	it("leaves out a Process that sends a Byproduct into a Stream it draws from", () => {
-		const sapling = "minecraft:oak_sapling";
-		const farm = crafting(
-			[[sapling, 1]],
-			[
-				[log, 4],
-				[sapling, 2],
-			],
-		);
+	it("names the Loop that can't balance, and solves another Loop that shares Processes with it", () => {
+		const glue = "create:super_glue";
+		// Gluing Iron Blocks draws Glue, and making Glue draws Iron Ingots, so
+		// the Glue Loop and the Iron Loop depend on each other.
 		const bundle = bundleOf(
-			[farm],
-			sendByproduct(
+			[
+				...storage,
 				{
-					...emptyFlowsheet,
-					targets: [target(log, 9)],
-					processes: [{ recipe: 0, item: log }],
+					machine: "Mixing",
+					ingredients: [
+						{ item: glue, amount: 1 },
+						{ item: ingot, amount: 1 },
+					],
+					outputs: [{ item: glue, amount: 2 }],
 				},
-				0,
-				sapling,
-			),
+				crafting(
+					[
+						[ingot, 9],
+						[glue, 1],
+					],
+					[[block, 1]],
+				),
+			],
+			{
+				targets: [target(ingot, 1)],
+				processes: [
+					{ recipe: 2, item: glue },
+					{ recipe: 1, item: ingot },
+					{ recipe: 3, item: block },
+				],
+			},
 		);
+		const loop = { kind: "loop", items: [ingot, block], processes: [1, 2] };
 
 		expect(show(solveFirst(bundle))).toEqual({
-			runs: [{ kind: "loop", items: [sapling] }],
-			inputs: [[log, "9"]],
+			// Without the Iron Loop, nothing draws Glue.
+			runs: ["0", loop, loop],
+			inputs: [[ingot, "1"]],
 			leftovers: [],
 		});
 	});
 
-	it("names a Loop's Streams along the way Byproducts flow", () => {
+	describe("a tree farm that replants its own Saplings", () => {
+		const sapling = "minecraft:oak_sapling";
+		const farm: Recipe = {
+			machine: "Tree Farm",
+			ingredients: [{ item: sapling, amount: 1 }],
+			outputs: [
+				{ item: log, amount: 4 },
+				{ item: sapling, amount: 2 },
+			],
+		};
+		/** The farm filling the Log Stream, its Saplings sent back into the Sapling Stream. */
+		const replanting = (flowsheet: Partial<Flowsheet>) =>
+			bundleOf(
+				[farm],
+				sendByproduct(
+					{
+						...emptyFlowsheet,
+						...flowsheet,
+						processes: [{ recipe: 0, item: log }],
+					},
+					0,
+					sapling,
+				),
+			);
+
+		it("runs 3 times for 9 Logs in total mode, needing no Saplings and leaving 3 Logs and 3 Saplings", () => {
+			const bundle = replanting({ targets: [target(log, 9)] });
+
+			expect(show(solveFirst(bundle))).toEqual({
+				runs: ["3"],
+				inputs: [[sapling, "0"]],
+				leftovers: [
+					[log, "3"],
+					[sapling, "3"],
+				],
+			});
+		});
+
+		it("runs 2 times per minute for 8 Logs per minute in rate mode", () => {
+			const bundle = replanting({
+				mode: "rate",
+				rateUnit: "minute",
+				targets: [target(log, 8)],
+			});
+
+			expect(show(solveFirst(bundle))).toEqual({
+				runs: ["2"],
+				inputs: [[sapling, "0"]],
+				leftovers: [[sapling, "2"]],
+			});
+		});
+	});
+
+	describe("Bone Meal from composting the Wheat Seeds that Bone Meal grows", () => {
+		const boneMeal = "minecraft:bone_meal";
+		const seeds = "minecraft:wheat_seeds";
+		const farming: Recipe[] = [
+			{
+				machine: "Composter",
+				ingredients: [{ item: seeds, amount: 7 }],
+				outputs: [{ item: boneMeal, amount: 1 }],
+			},
+			{
+				machine: "Wheat Farm",
+				ingredients: [{ item: boneMeal, amount: 2 }],
+				outputs: [{ item: seeds, amount: 16 }],
+			},
+		];
+		const composting = (flowsheet: Partial<Flowsheet>) =>
+			bundleOf(farming, {
+				...flowsheet,
+				targets: [target(boneMeal, 1)],
+				processes: [
+					{ recipe: 0, item: boneMeal },
+					{ recipe: 1, item: seeds },
+				],
+			});
+
+		it("is solved exactly in rate mode, though repeating the calculation would only get there in the limit", () => {
+			// Composting once for the Target draws Seeds, growing them draws Bone
+			// Meal, which means composting more: 1, 1 + 7/8, 1 + 7/8 + 49/64, …
+			const bundle = composting({ mode: "rate", rateUnit: "minute" });
+
+			expect(show(solveFirst(bundle))).toEqual({
+				runs: ["8", "7/2"],
+				inputs: [],
+				leftovers: [],
+			});
+		});
+
+		it("in total mode, runs each Process more when rounding up another's Runs makes its Stream lack more", () => {
+			// Rounding 8 and 7/2 up to 8 and 4 grows with 8 Bone Meal, which
+			// leaves none for the Target, so the Composter runs once more.
+			const bundle = composting({});
+
+			expect(show(solveFirst(bundle))).toEqual({
+				runs: ["9", "4"],
+				inputs: [],
+				leftovers: [[seeds, "1"]],
+			});
+		});
+	});
+
+	it("solves a Loop that a Byproduct closes", () => {
 		const nugget = "minecraft:iron_nugget";
 		// Smelting Raw Iron gives a Nugget, which goes back into making Raw Iron.
 		const bundle = bundleOf(
@@ -1025,16 +1221,15 @@ describe("a Flowsheet with a Loop", () => {
 			),
 		);
 
-		const loop = { kind: "loop", items: [nugget, rawIron] };
-
 		expect(show(solveFirst(bundle))).toEqual({
-			runs: [loop, loop],
-			inputs: [[ingot, "1"]],
+			runs: ["1", "1"],
+			// The Nugget from smelting covers 1 of the 9 that making Raw Iron draws.
+			inputs: [[nugget, "8"]],
 			leftovers: [],
 		});
 	});
 
-	it("leaves out a Process that draws from the Stream it fills", () => {
+	it("solves a Process that draws from the Stream it fills", () => {
 		const sapling = "minecraft:oak_sapling";
 		const farm: Recipe = {
 			machine: "Tree Farm",
@@ -1050,9 +1245,10 @@ describe("a Flowsheet with a Loop", () => {
 		});
 
 		expect(show(solveFirst(bundle))).toEqual({
-			runs: [{ kind: "loop", items: [sapling] }],
-			inputs: [[sapling, "1"]],
-			leftovers: [],
+			// Each Run puts 2 Saplings into the Stream it draws 1 from.
+			runs: ["1"],
+			inputs: [],
+			leftovers: [[log, "6"]],
 		});
 	});
 
