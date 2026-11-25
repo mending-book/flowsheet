@@ -39,7 +39,7 @@ The Recipe pre-selected for an Item that has several Recipes: whichever one the 
 ### Sharing
 
 **Bundle**:
-A set of Items, Recipes, and zero or more Flowsheets, kept and shared as one unit.
+A set of Items, Recipes, and zero or more Flowsheets, kept and shared as one unit. It holds every Item its Recipes use, and keeps an Item no Recipe uses until the player removes it.
 _Avoid_: Package, Export, Save file
 
 **Preset**:

@@ -1,0 +1,14 @@
+export const buttonClass =
+	"rounded border border-gray-300 bg-white px-3 py-1 text-sm hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50";
+
+export const primaryButtonClass =
+	"rounded bg-blue-600 px-3 py-1 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50";
+
+/** A text field, with a red border while it has a problem. */
+export function fieldClass(problem = false): string {
+	const border = problem ? "border-red-600" : "border-gray-300";
+	return `rounded border ${border} bg-white px-2 py-1`;
+}
+
+/** The text that says what a field's problem is. */
+export const problemClass = "mt-1 text-sm text-red-700";

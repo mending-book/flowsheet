@@ -1,0 +1,188 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+	addItem,
+	addRecipe,
+	type Bundle,
+	deleteItem,
+	deleteRecipe,
+	displayName,
+	type Ingredient,
+	type Item,
+	type ItemId,
+	type Output,
+	type Recipe,
+	renameItem,
+	replaceRecipe,
+	usedItems,
+} from "../bundle";
+import type { Edit } from "../url/useBundleInUrl";
+import { ItemList } from "./ItemList";
+import { RecipeEditor } from "./RecipeEditor";
+import { buttonClass, primaryButtonClass } from "./styles";
+
+/** Where the Recipe editor is open: on a Recipe, on a new one, or nowhere. */
+type Editing = number | "new" | null;
+
+/** The Recipe screen: the Bundle's Recipes and its Items, to add, edit, and delete. */
+export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
+	const { t } = useTranslation();
+	const [editing, setEditing] = useState<Editing>(null);
+	const items = new Map(bundle.items.map((item) => [item.id, item]));
+
+	const save = (recipe: Recipe) => {
+		const at = editing;
+		if (at === null) return;
+		edit((bundle) =>
+			at === "new"
+				? addRecipe(bundle, recipe)
+				: replaceRecipe(bundle, at, recipe),
+		);
+		setEditing(null);
+	};
+
+	const remove = (index: number, recipe: Recipe) => {
+		if (
+			window.confirm(t("recipes.confirmDelete", { machine: recipe.machine }))
+		) {
+			edit((bundle) => deleteRecipe(bundle, index));
+		}
+	};
+
+	const editor = (recipe: Recipe | null) => (
+		<RecipeEditor
+			recipe={recipe}
+			items={bundle.items}
+			onSave={save}
+			onCancel={() => setEditing(null)}
+		/>
+	);
+
+	return (
+		<div className="space-y-8">
+			<section aria-labelledby="recipes-heading" className="space-y-3">
+				<h2 id="recipes-heading" className="text-xl font-semibold">
+					{t("recipes.heading")}
+				</h2>
+				{bundle.recipes.length === 0 && editing === null && (
+					<p className="text-gray-600">{t("recipes.empty")}</p>
+				)}
+				<ul className="space-y-3">
+					{bundle.recipes.map((recipe, index) => (
+						// Recipes have no ID yet, and a card keeps no state of its own.
+						// Editing a card disables deleting, so indexes don't shift under the editor.
+						// biome-ignore lint/suspicious/noArrayIndexKey: see above
+						<li key={index}>
+							{editing === index ? (
+								editor(recipe)
+							) : (
+								<RecipeCard
+									recipe={recipe}
+									items={items}
+									disabled={editing !== null}
+									onEdit={() => setEditing(index)}
+									onDelete={() => remove(index, recipe)}
+								/>
+							)}
+						</li>
+					))}
+				</ul>
+				{editing === "new" ? (
+					editor(null)
+				) : (
+					<button
+						type="button"
+						onClick={() => setEditing("new")}
+						disabled={editing !== null}
+						className={primaryButtonClass}
+					>
+						{t("recipes.add")}
+					</button>
+				)}
+			</section>
+
+			<ItemList
+				items={bundle.items}
+				used={usedItems(bundle.recipes)}
+				onAdd={(item) => edit((bundle) => addItem(bundle, item))}
+				onRename={(id, name) => edit((bundle) => renameItem(bundle, id, name))}
+				onDelete={(id) => edit((bundle) => deleteItem(bundle, id))}
+			/>
+		</div>
+	);
+}
+
+function RecipeCard({
+	recipe,
+	items,
+	disabled,
+	onEdit,
+	onDelete,
+}: {
+	recipe: Recipe;
+	items: Map<ItemId, Item>;
+	disabled: boolean;
+	onEdit: () => void;
+	onDelete: () => void;
+}) {
+	const { t } = useTranslation();
+
+	const list = (label: string, entries: (Ingredient | Output)[]) => (
+		<ul aria-label={label} className="space-y-0.5">
+			{entries.map(({ item: id, amount }, i) => {
+				const item = items.get(id);
+				return (
+					// biome-ignore lint/suspicious/noArrayIndexKey: a Recipe can list the same Item twice, and these rows keep no state.
+					<li key={i} title={id}>
+						{t("recipe.amountOf", {
+							amount,
+							item: item ? displayName(item) : id,
+						})}
+					</li>
+				);
+			})}
+		</ul>
+	);
+
+	return (
+		<article className="rounded-lg border border-gray-300 p-4">
+			<div className="flex flex-wrap items-start justify-between gap-2">
+				<h3 className="font-semibold">{recipe.machine}</h3>
+				<div className="flex gap-2">
+					<button
+						type="button"
+						onClick={onEdit}
+						disabled={disabled}
+						className={buttonClass}
+					>
+						{t("recipes.edit")}
+					</button>
+					<button
+						type="button"
+						onClick={onDelete}
+						disabled={disabled}
+						className={buttonClass}
+					>
+						{t("recipes.delete")}
+					</button>
+				</div>
+			</div>
+			<div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-start gap-3">
+				{list(t("recipe.ingredients"), recipe.ingredients)}
+				<svg
+					viewBox="0 0 16 16"
+					aria-hidden="true"
+					className="mt-1 size-4 text-gray-500"
+				>
+					<path
+						d="M2 8h11M9 4l4 4-4 4"
+						fill="none"
+						stroke="currentColor"
+						strokeWidth="1.5"
+					/>
+				</svg>
+				{list(t("recipe.outputs"), recipe.outputs)}
+			</div>
+		</article>
+	);
+}
