@@ -170,6 +170,24 @@ export const en = {
 		noLongerMakes:
 			"Its Recipe no longer makes {{item}}, so it is left out of the results. Fix the Recipe on the Recipe screen, or remove this Process.",
 	},
+	graph: {
+		heading: "Graph",
+		hint: "Select an Input or a Process to do what the lists below offer for it. Ctrl+scroll or pinch to zoom, and drag to move around.",
+		input: "Input",
+		stream: "Stream",
+		process: "Process",
+		target: "Target",
+		leftover: "{{amount}} · {{leftover}} left over",
+		leftOut: "Left out of the results",
+		noRecipe: "No Recipe makes this Item yet. Add one on the Recipe screen.",
+		selectHelp: "Press Enter or Space to select it, and Escape to unselect it.",
+		zoom: "Zoom",
+		zoomIn: "Zoom in",
+		zoomOut: "Zoom out",
+		fitView: "Show the whole graph",
+		failed:
+			"The graph couldn't be drawn. Reload the page to try again; the lists below still show the results.",
+	},
 };
 
 /**
