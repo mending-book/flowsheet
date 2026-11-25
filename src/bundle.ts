@@ -124,6 +124,14 @@ export function displayName(item: Item): string {
 	return item.name.trim() || item.id;
 }
 
+/**
+ * Whether the Bundle has nothing in it to keep. Every Recipe and Target uses
+ * listed Items, so a Bundle without Items has neither.
+ */
+export function isBlank(bundle: Bundle): boolean {
+	return bundle.items.length === 0;
+}
+
 export function addRecipe(bundle: Bundle, recipe: Recipe): Bundle {
 	return withRecipes(bundle, [...bundle.recipes, recipe]);
 }

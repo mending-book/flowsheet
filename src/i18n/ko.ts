@@ -6,11 +6,31 @@ export const ko: PartialMessages = {
 		screens: "화면",
 		recipes: "레시피",
 		design: "설계",
+		recent: "최근 번들",
 	},
 	url: {
 		undecodable:
 			"이 링크를 열 수 없습니다. 링크가 잘렸거나 바뀌었을 수 있습니다. 링크는 그대로 두었습니다.",
 		startNew: "새 번들 시작하기",
+	},
+	recent: {
+		heading: "최근 번들",
+		hint: "이 브라우저에만, 최근에 편집한 번들 {{max}}개까지 남습니다. 누르면 그 번들이 열립니다.",
+		empty:
+			"아직 최근 번들이 없습니다. 열거나 편집한 번들이 여기에 남아, 탭을 닫아도 다시 열 수 있습니다.",
+		isOpen: "지금 열림",
+		remove: "빼기",
+		removeOf: "'{{bundle}}': 목록에서 빼기",
+		confirmRemove:
+			"'{{bundle}}'을(를) 목록에서 뺄까요? 링크를 따로 저장해 두지 않았다면 다시 열 수 없습니다.",
+		undecodable: "열 수 없는 번들",
+		edited: "{{time}} 편집",
+		details: "{{contents}} · {{edited}}",
+		noTargets: "목표 없음",
+		moreTargets: "{{targets}} 외 {{count}}개",
+		contents: "{{recipes}} · {{items}}",
+		recipeCount_other: "레시피 {{count}}개",
+		itemCount_other: "아이템 {{count}}개",
 	},
 	recipes: {
 		heading: "레시피",
