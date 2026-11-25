@@ -1,7 +1,12 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
 	plugins: [react(), tailwindcss()],
+	test: {
+		// Claude Code session worktrees in .claude/worktrees/ hold whole copies of
+		// the repo; without this, `npm test` also runs their in-progress tests.
+		exclude: [...configDefaults.exclude, "**/.claude/**"],
+	},
 });

@@ -1,23 +1,14 @@
 ## Commands
 
-Use the Node version pinned in `.nvmrc`. CI uses the same file.
+Use the Node version pinned in `.nvmrc`. Install with `npm ci`.
 
-| Task | Command |
-| --- | --- |
-| Install | `npm ci` |
-| Run the dev server | `npm run dev` |
-| Test | `npm test` (one file: `npx vitest run <path>`) |
-| Type check | `npm run typecheck` |
-| Lint and format check | `npm run lint` (to fix: `npm run format`) |
-| Build | `npm run build` |
-
-Before pushing, run the type check, lint, tests, and build: CI runs all four on every pull request.
+Before pushing, run `npm run check`: type check, lint, tests, and build, the same script CI runs on every pull request. To fix lint and formatting: `npm run format`. To run one test file: `npx vitest run <path>`.
 
 ## Agent skills
 
 ### Issue tracker
 
-Issues live in GitHub Issues on `y-leven/flowsheet`, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues on `mending-book/flowsheet`, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

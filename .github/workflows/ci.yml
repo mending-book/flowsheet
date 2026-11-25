@@ -25,7 +25,5 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm test
-      - run: npm run build
+      # The same script agents and people run before pushing (see AGENTS.md).
+      - run: npm run check
