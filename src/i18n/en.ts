@@ -70,6 +70,9 @@ export const en = {
 		processes: "Processes",
 		noProcesses: "No Processes yet. Make an Input with a Recipe to add one.",
 		runs: "Runs: {{runs}}",
+		byproductOf: "Byproduct {{item}}:",
+		leaveAsLeftover: "Leave as a Leftover",
+		sendIntoStream: "Send into the {{item}} Stream",
 		inputs: "Inputs",
 		inputsHint:
 			"What you have to gather. Make an Input with a Recipe to stop gathering it.",
@@ -78,6 +81,8 @@ export const en = {
 		leftovers: "Leftovers",
 		noLeftovers: "Nothing is left over.",
 		loop: "This Flowsheet has a Loop: {{loop}}. Loops aren't supported yet.",
+		interdependent:
+			"Byproducts make the Runs of these Processes depend on each other: {{processes}}. Flowsheets like this can't be solved yet.",
 		noLongerMakes:
 			"The '{{recipe}}' Process no longer makes {{item}}. Fix its Recipe on the Recipe screen.",
 	},
