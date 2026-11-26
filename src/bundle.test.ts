@@ -22,14 +22,12 @@ import {
 	outputStream,
 	parseFixedAmount,
 	type Recipe,
-	rateFlowsheetsUsing,
 	removeTarget,
 	renameFlowsheet,
 	replaceRecipe,
 	replaceTarget,
 	setDefaultRecipe,
 	setOutputStream,
-	usableRecipesMaking,
 } from "./bundle";
 import { Fraction } from "./fraction";
 import {
@@ -437,82 +435,6 @@ describe("a Recipe", () => {
 			{ ...zincLine, processes: [{ recipe: 0 }] },
 			{ ...smeltedZincLine, processes: [{ recipe: 1 }] },
 		]);
-	});
-});
-
-describe("a Flowsheet in rate mode", () => {
-	// Zinc Ingots from a Furnace without a time per Run, from Nuggets by hand,
-	// which is instant, and from Washing, 5 seconds a Run.
-	const [furnace, byHand, washing] = [
-		recipe("Furnace", [[crushedZinc, 1]], [[zincIngot, 1]]),
-		{
-			...recipe("Crafting Table", [[zincNugget, 9]], [[zincIngot, 1]]),
-			timePerRun: Fraction.zero,
-		},
-		{
-			...recipe("Washing", [[crushedZinc, 1]], [[zincIngot, 1]]),
-			timePerRun: Fraction.of(5),
-		},
-	];
-	const [useFurnace, useByHand, useWashing] = [0, 1, 2];
-	const rate: Bundle = {
-		...[furnace, byHand, washing].reduce(addRecipe, emptyBundle),
-		flowsheets: [
-			{
-				...emptyFlowsheet,
-				mode: "rate",
-				targets: [target([zincIngot, 1], 30)],
-			},
-		],
-	};
-	const zinc1 = { item: zincIngot, stream: 1 };
-
-	it("makes an Input only with the Recipes that have a time per Run, instant included, its Default Recipe first", () => {
-		const washingFirst = setDefaultRecipe(rate, zincIngot, useWashing);
-
-		expect(usableRecipesMaking(rate, zincIngot, "rate")).toEqual([
-			useByHand,
-			useWashing,
-		]);
-		expect(usableRecipesMaking(washingFirst, zincIngot, "rate")).toEqual([
-			useWashing,
-			useByHand,
-		]);
-		expect(usableRecipesMaking(washingFirst, zincIngot, "total")).toEqual([
-			useWashing,
-			useFurnace,
-			useByHand,
-		]);
-	});
-
-	it("can't make an Input with a Recipe without a time per Run", () => {
-		expect(expandItem(rate, 0, zinc1, useFurnace, {})).toEqual(rate);
-	});
-
-	it("keeps a Recipe it uses from losing its time per Run, though it can become instant", () => {
-		const used = expandItem(rate, 0, zinc1, useWashing, {});
-		const { timePerRun: _, ...untimed } = washing;
-
-		expect(rateFlowsheetsUsing(used, useWashing)).toEqual([0]);
-		expect(replaceRecipe(used, useWashing, untimed)).toEqual(used);
-		expect(
-			replaceRecipe(used, useWashing, { ...washing, timePerRun: Fraction.zero })
-				.recipes[useWashing],
-		).toEqual({ ...washing, timePerRun: Fraction.zero });
-	});
-
-	it("lets a Recipe only Flowsheets in total mode use lose its time per Run", () => {
-		const total = changeFlowsheet(rate, 0, (flowsheet) => ({
-			...flowsheet,
-			mode: "total",
-		}));
-		const used = expandItem(total, 0, zinc1, useWashing, {});
-		const { timePerRun: _, ...untimed } = washing;
-
-		expect(rateFlowsheetsUsing(used, useWashing)).toEqual([]);
-		expect(
-			replaceRecipe(used, useWashing, untimed).recipes[useWashing],
-		).toEqual(untimed);
 	});
 });
 

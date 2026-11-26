@@ -66,10 +66,7 @@ export const en = {
 		needsAmount: "Enter a whole number above 0.",
 		timePerRun: "Time per Run (seconds)",
 		timePerRunHint:
-			"Leave it empty when a Run's time isn't fixed. A Flowsheet in rate mode only uses Recipes with a time per Run, so check Instant for Runs that take no time, such as crafting by hand.",
-		instant: "Instant",
-		neededByRate:
-			"A Flowsheet in rate mode uses this Recipe, so it needs a time per Run: {{flowsheets}}.",
+			"Leave it empty for a Recipe without a fixed time, such as a Crafting Table Recipe.",
 		needsTimePerRun: "Enter a number of seconds above 0, or leave it empty.",
 		secondsPerRun: "{{time}} s per Run",
 		chance: "Chance",
@@ -155,9 +152,6 @@ export const en = {
 		seconds: "s",
 		recipeTime: "(Recipe: {{time}} s)",
 		recipeNoTime: "(Recipe: none)",
-		recipeInstant: "(Recipe: instant)",
-		instant: "Instant",
-		instantOf: "Runs of the Process {{process}} are instant",
 		removeProcessOf: "Remove the Process {{process}}",
 		confirmRemoveProcess: "Remove the Process {{process}}?",
 		alsoRemoved:
@@ -171,8 +165,9 @@ export const en = {
 		fixed: "{{amount}} · fixed",
 		fixedRuns: "Fixed Runs",
 		fixedRunsOf: "Fixed Runs of the Process {{process}}",
-		fixedMachines: "Fixed Machines",
-		fixedMachinesOf: "Fixed Machines of the Process {{process}}",
+		fixedOutput: "Fixed output",
+		fixedOutputOf: "Fixed output of {{item}} from the Process {{process}}",
+		fixedOutputItemOf: "Output the Process {{process}} is fixed by",
 		fixedAmount: "Fixed amount",
 		fixedAmountOf: "Fixed amount of {{stream}}",
 		unfix: "Unfix",
@@ -202,8 +197,6 @@ export const en = {
 		makeWithDefaultOf: "Make {{item}} with the Default Recipe",
 		makeWithAnother: "Another Recipe…",
 		makeWithAnotherOf: "Make {{item}} with another Recipe",
-		noTimedRecipe:
-			"No Recipe with a time per Run makes this Item yet. A Flowsheet in rate mode only uses those: give one a time on the Recipe screen.",
 		leftovers: "Leftovers",
 		noLeftovers: "Nothing is left over.",
 	},

@@ -12,7 +12,6 @@ import {
 	type ItemId,
 	itemsInUse,
 	type Recipe,
-	rateFlowsheetsUsing,
 	renameItem,
 	replaceRecipe,
 	setDefaultRecipe,
@@ -67,13 +66,6 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 		<RecipeEditor
 			recipe={recipe}
 			items={bundle.items}
-			neededBy={
-				typeof editing === "number"
-					? rateFlowsheetsUsing(bundle, editing).map((index) =>
-							flowsheetName(bundle, index),
-						)
-					: []
-			}
 			onSave={save}
 			onCancel={() => setEditing(null)}
 		/>
@@ -209,11 +201,9 @@ function RecipeCard({
 					<h3 className="font-semibold">{recipe.machine}</h3>
 					{recipe.timePerRun && (
 						<span className="text-sm text-gray-600">
-							{recipe.timePerRun.isZero()
-								? t("recipe.instant")
-								: t("recipe.secondsPerRun", {
-										time: fieldAmount(recipe.timePerRun).text,
-									})}
+							{t("recipe.secondsPerRun", {
+								time: fieldAmount(recipe.timePerRun).text,
+							})}
 						</span>
 					)}
 				</div>

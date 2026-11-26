@@ -4,6 +4,7 @@ import {
 	type Flowsheet,
 	type ItemId,
 	type Output,
+	type Recipe,
 	type Stream,
 	secondsPer,
 	streamKey,
@@ -53,10 +54,7 @@ export interface StreamBalance extends Stream {
 /** What a Process comes to: its Runs and its Machines. */
 export interface ProcessResult {
 	runs: Fraction;
-	/**
-	 * How many Machines it needs: 0 when its Runs are instant, and null in
-	 * total mode or with no time per Run.
-	 */
+	/** How many Machines it needs: null in total mode, and with no time per Run. */
 	machines: Fraction | null;
 }
 
@@ -67,8 +65,8 @@ export interface ProcessResult {
  * Leftover. A connection whose Item the Process's Recipe no longer has
  * carries nothing.
  *
- * A fixed Process runs exactly as fixed: in rate mode, as often as its fixed
- * Machines can. The Targets usually leave many ways to run the other
+ * A fixed Process runs exactly as fixed: in rate mode, as often as makes its
+ * fixed rate of its fixed Output. The Targets usually leave many ways to run the other
  * Processes. Of those, the solution is the first that is best in each of
  * these, in turn (ADR-0006):
  *
@@ -309,24 +307,17 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 		),
 	];
 
-	const rateMode = flowsheet.mode === "rate";
-	const unitSeconds = Fraction.of(secondsPer[flowsheet.rateUnit]);
-	/** The time per Run of the Process at `index`, if it has one. */
-	const timeOf = (index: number) => {
-		const process = processes[index];
-		if (!process) throw new Error(`No Process ${index}`);
-		return timePerRun(process, perRunAt(index).recipe);
-	};
 	/**
 	 * The Runs the player fixed the Process at `index` at: in rate mode, those
-	 * its fixed Machines make per the rate unit. Null when it isn't fixed, or,
-	 * in rate mode, has no time per Run for Machines to count, or an instant one.
+	 * that make its fixed rate of its fixed Output. Null when it isn't fixed, or
+	 * its Recipe makes none of that Output.
 	 */
 	const fixedRuns = (index: number) => {
 		const fixed = processes[index]?.fixed;
-		if (!fixed || !rateMode) return fixed ?? null;
-		const time = timeOf(index);
-		return time?.isPositive() ? fixed.times(unitSeconds).dividedBy(time) : null;
+		if (!fixed) return null;
+		if ("runs" in fixed) return fixed.runs;
+		const perRunMade = perRunAt(index).outputs.get(fixed.output);
+		return perRunMade?.isPositive() ? fixed.rate.dividedBy(perRunMade) : null;
 	};
 
 	const x = solveProgram({
@@ -357,9 +348,13 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 	/** The value of `variable` in the solution. */
 	const solved = (variable: number) => x[variable] ?? Fraction.zero;
 
+	const rateMode = flowsheet.mode === "rate";
+	const unitSeconds = Fraction.of(secondsPer[flowsheet.rateUnit]);
 	/** How many Machines the Process at `index` needs to run `runs` times per the rate unit. */
 	const machinesFor = (index: number, runs: Fraction) => {
-		const time = timeOf(index);
+		const process = processes[index];
+		if (!process) throw new Error(`No Process ${index}`);
+		const time = timePerRun(process, perRunAt(index).recipe);
 		if (!rateMode || !time) return null;
 		return runs.dividedBy(unitSeconds).times(time).ceil();
 	};
@@ -416,6 +411,16 @@ function addTo<K>(
 	amount: Fraction,
 ): Map<K, Fraction> {
 	return map.set(key, (map.get(key) ?? Fraction.zero).plus(amount));
+}
+
+/**
+ * How much of `item` a Run of `recipe` makes, adding up its Outputs of the
+ * Item. A Chance Output counts at its expected amount.
+ */
+export function madePerRun(recipe: Recipe, item: ItemId): Fraction {
+	return recipe.outputs
+		.filter((output) => output.item === item)
+		.reduce((made, output) => made.plus(outputPerRun(output)), Fraction.zero);
 }
 
 /** How much an Output makes per Run. A Chance Output counts at its expected amount. */

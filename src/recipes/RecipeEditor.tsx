@@ -14,7 +14,6 @@ import {
 	type Recipe,
 } from "../bundle";
 import { fieldAmount } from "../format";
-import { Fraction } from "../fraction";
 import {
 	buttonClass,
 	fieldClass,
@@ -34,10 +33,8 @@ type Draft = {
 	machine: string;
 	ingredients: Row[];
 	outputs: Row[];
-	/** Empty for a Recipe without a time per Run, or while its Runs are instant. */
+	/** Empty for a Recipe without a time per Run. */
 	timePerRun: string;
-	/** Whether the Recipe's Runs are instant, taking no time. */
-	instant: boolean;
 };
 
 let nextRowKey = 0;
@@ -52,7 +49,6 @@ function draftOf(recipe: Recipe | null): Draft {
 			ingredients: [row()],
 			outputs: [row()],
 			timePerRun: "",
-			instant: false,
 		};
 	}
 	return {
@@ -63,10 +59,7 @@ function draftOf(recipe: Recipe | null): Draft {
 		outputs: recipe.outputs.map(({ item, amount, chance }) =>
 			row(item, String(amount), chance === undefined ? null : String(chance)),
 		),
-		timePerRun: recipe.timePerRun?.isPositive()
-			? fieldAmount(recipe.timePerRun).text
-			: "",
-		instant: recipe.timePerRun?.isZero() ?? false,
+		timePerRun: recipe.timePerRun ? fieldAmount(recipe.timePerRun).text : "",
 	};
 }
 
@@ -87,16 +80,8 @@ function isTimePerRunText(text: string): boolean {
 	return text.trim() === "" || parseTimePerRun(text) !== null;
 }
 
-/** The time per Run in `draft`: instant, a number of seconds, or null for none. */
-function timeOf(draft: Draft): Fraction | null {
-	return draft.instant ? Fraction.zero : parseTimePerRun(draft.timePerRun);
-}
-
-/**
- * The Recipe in `draft`, or null while any part of it isn't valid. It must
- * have a time per Run when it `needsTime`.
- */
-function recipeOf(draft: Draft, needsTime: boolean): Recipe | null {
+/** The Recipe in `draft`, or null while any part of it isn't valid. */
+function recipeOf(draft: Draft): Recipe | null {
 	const rows = [...draft.ingredients, ...draft.outputs];
 	if (!draft.machine.trim()) return null;
 	if (
@@ -108,9 +93,8 @@ function recipeOf(draft: Draft, needsTime: boolean): Recipe | null {
 		)
 	)
 		return null;
-	if (!draft.instant && !isTimePerRunText(draft.timePerRun)) return null;
-	const timePerRun = timeOf(draft);
-	if (needsTime && !timePerRun) return null;
+	if (!isTimePerRunText(draft.timePerRun)) return null;
+	const timePerRun = parseTimePerRun(draft.timePerRun);
 	/** An Ingredient, or an Output without its chance. */
 	const itemAmountOf = (row: Row): Ingredient => ({
 		item: row.item.trim(),
@@ -132,7 +116,6 @@ function recipeOf(draft: Draft, needsTime: boolean): Recipe | null {
 export function RecipeEditor({
 	recipe,
 	items,
-	neededBy,
 	onSave,
 	onCancel,
 }: {
@@ -140,11 +123,6 @@ export function RecipeEditor({
 	recipe: Recipe | null;
 	/** The Bundle's Items, offered as suggestions. */
 	items: Item[];
-	/**
-	 * The names of the Flowsheets in rate mode that use the Recipe, which need
-	 * it to have a time per Run.
-	 */
-	neededBy: string[];
 	onSave: (recipe: Recipe) => void;
 	onCancel: () => void;
 }) {
@@ -155,18 +133,13 @@ export function RecipeEditor({
 
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
-		const saved = recipeOf(draft, neededBy.length > 0);
+		const saved = recipeOf(draft);
 		if (saved) onSave(saved);
 		else setShowProblems(true);
 	};
 
 	const machineProblem = showProblems && !draft.machine.trim();
-	const timeProblem =
-		showProblems && !draft.instant && !isTimePerRunText(draft.timePerRun);
-	/** Whether the time per Run is missing, which a Flowsheet in rate mode needs. */
-	const timeNeeded =
-		showProblems && neededBy.length > 0 && !timeProblem && !timeOf(draft);
-	const timeInvalid = timeProblem || timeNeeded;
+	const timeProblem = showProblems && !isTimePerRunText(draft.timePerRun);
 
 	return (
 		<form
@@ -202,45 +175,30 @@ export function RecipeEditor({
 				<label htmlFor={`${id}-time`} className="block text-sm font-medium">
 					{t("recipe.timePerRun")}
 				</label>
-				<div className="mt-1 flex items-center gap-3">
-					<input
-						id={`${id}-time`}
-						type="number"
-						min={0}
-						step="any"
-						inputMode="decimal"
-						value={draft.instant ? "" : draft.timePerRun}
-						disabled={draft.instant}
-						onChange={(event) =>
-							setDraft({ ...draft, timePerRun: event.target.value })
-						}
-						aria-invalid={timeInvalid}
-						aria-describedby={
-							timeInvalid
-								? `${id}-time-hint ${id}-time-problem`
-								: `${id}-time-hint`
-						}
-						className={`${fieldClass(timeInvalid)} w-24`}
-					/>
-					<label className="flex items-center gap-1 text-sm">
-						<input
-							type="checkbox"
-							checked={draft.instant}
-							onChange={(event) =>
-								setDraft({ ...draft, instant: event.target.checked })
-							}
-						/>
-						{t("recipe.instant")}
-					</label>
-				</div>
+				<input
+					id={`${id}-time`}
+					type="number"
+					min={0}
+					step="any"
+					inputMode="decimal"
+					value={draft.timePerRun}
+					onChange={(event) =>
+						setDraft({ ...draft, timePerRun: event.target.value })
+					}
+					aria-invalid={timeProblem}
+					aria-describedby={
+						timeProblem
+							? `${id}-time-hint ${id}-time-problem`
+							: `${id}-time-hint`
+					}
+					className={`${fieldClass(timeProblem)} mt-1 w-24`}
+				/>
 				<p id={`${id}-time-hint`} className="mt-1 text-sm text-gray-600">
 					{t("recipe.timePerRunHint")}
 				</p>
-				{timeInvalid && (
+				{timeProblem && (
 					<p id={`${id}-time-problem`} className={problemClass}>
-						{timeProblem
-							? t("recipe.needsTimePerRun")
-							: t("recipe.neededByRate", { flowsheets: neededBy.join(", ") })}
+						{t("recipe.needsTimePerRun")}
 					</p>
 				)}
 			</div>

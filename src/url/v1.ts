@@ -1,11 +1,10 @@
 import {
 	type Bundle,
 	type Connection,
-	canFix,
-	canUse,
 	connectUnconnected,
 	type Flowsheet,
 	type FlowsheetStream,
+	fixFits,
 	type Item,
 	type ItemId,
 	isAmount,
@@ -51,7 +50,7 @@ type Compact = {
 	 * [Machine, Ingredients, Outputs, time per Run in seconds], each Ingredient
 	 * [Item index, amount] and each Output [Item index, amount], with a third
 	 * entry for a Chance Output: its chance in percent. A Recipe without a time
-	 * per Run leaves it out; an instant one is "0".
+	 * per Run leaves it out.
 	 */
 	recipes: (
 		| [string, [number, number][], CompactOutput[]]
@@ -62,17 +61,24 @@ type Compact = {
 	 * graph of the Flowsheet (ADR-0006). Each Stream is [Item index, Stream
 	 * number, fixed amount], and Targets and connections refer to Streams by
 	 * their index in that list. Each Target is [Stream index, amount]; each
-	 * Process is [Recipe index, its own time per Run in seconds, fixed amount];
-	 * and each connection is [Process index, Stream index]: in draws, the
-	 * Process draws an Ingredient from the Stream, and in puts, it puts an
-	 * Output into it. Entries at the end that a Stream or Process lacks are left
-	 * off, and a time per Run it lacks before a fixed amount is null.
+	 * Process is [Recipe index, its own time per Run in seconds, fixed amount,
+	 * fixed Output], the fixed amount being its Runs in total mode and the rate
+	 * of the Output whose Item index follows in rate mode; and each connection
+	 * is [Process index, Stream index]: in draws, the Process draws an
+	 * Ingredient from the Stream, and in puts, it puts an Output into it.
+	 * Entries at the end that a Stream or Process lacks are left off, and a time
+	 * per Run it lacks before a fixed amount is null.
 	 */
 	flowsheets: [
 		string,
 		([number, number] | [number, number, string])[],
 		[number, string][],
-		([number] | [number, string] | [number, string | null, string])[],
+		(
+			| [number]
+			| [number, string]
+			| [number, string | null, string]
+			| [number, string | null, string, number]
+		)[],
 		[number, number][],
 		[number, number][],
 		Mode,
@@ -152,7 +158,12 @@ export async function encodeV1(bundle: Bundle): Promise<string> {
 						fixed,
 					}): Compact["flowsheets"][number][3][number] => {
 						const time = timePerRun ? `${timePerRun}` : null;
-						if (fixed) return [recipe, time, `${fixed}`];
+						if (fixed && "runs" in fixed) {
+							return [recipe, time, `${fixed.runs}`];
+						}
+						if (fixed) {
+							return [recipe, time, `${fixed.rate}`, indexOf(fixed.output)];
+						}
 						return time === null ? [recipe] : [recipe, time];
 					},
 				),
@@ -251,13 +262,23 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 		const keys = streams.map(streamKey);
 		if (new Set(keys).size !== keys.length) fail("A Stream is listed twice");
 		const processes = asList(processList).map((process): Process => {
-			const [recipe, timePerRun, fixed] = asList(process);
+			const [recipe, timePerRun, fixed, output] = asList(process);
 			return {
 				recipe: asListedRecipe(recipes, recipe),
 				...asOptionalTimePerRun(
 					timePerRun === null && fixed !== undefined ? undefined : timePerRun,
 				),
-				...asOptionalFixed(fixed),
+				...(fixed === undefined
+					? {}
+					: {
+							fixed:
+								output === undefined
+									? { runs: asNonNegative(fixed) }
+									: {
+											output: asListedItem(ids, output),
+											rate: asNonNegative(fixed),
+										},
+						}),
 			};
 		});
 		const asConnections = (list: unknown) => {
@@ -301,19 +322,12 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 		) {
 			fail("A Target in total mode isn't a whole number");
 		}
-		// ADR-0007: a Flowsheet in rate mode only uses Recipes with a time per
-		// Run, and fixes a Process by its Machine count, which an instant one
-		// lacks.
-		for (const process of processes) {
-			const recipe = recipes[process.recipe];
-			if (!recipe) continue;
-			if (flowsheet.mode === "rate" && !canUse("rate", recipe)) {
-				fail("A Process in rate mode uses a Recipe without a time per Run");
-			}
-			if (!process.fixed) continue;
-			if (!process.fixed.isWhole()) fail("A fixed Process isn't whole");
-			if (!canFix(flowsheet, process, recipe)) {
-				fail("A Process that can't be fixed is fixed");
+		// The app fixes a Process at whole Runs in total mode, and at the rate
+		// of an Output its Recipe makes in rate mode (ADR-0007).
+		for (const { recipe, fixed } of processes) {
+			const used = recipes[recipe];
+			if (fixed && used && !fixFits(flowsheet.mode, fixed, used)) {
+				fail("A Process is fixed in a way that doesn't fit it");
 			}
 		}
 		const putInto = new Set(puts.map(streamKey));
@@ -438,12 +452,12 @@ function asNonNegative(value: unknown): Fraction {
 	return fraction;
 }
 
-/** The time per Run a Recipe or a Process lists, when it lists one: 0 for instant Runs. */
+/** The time per Run a Recipe or a Process lists, when it lists one. */
 function asOptionalTimePerRun(value: unknown): { timePerRun?: Fraction } {
-	return value === undefined ? {} : { timePerRun: asNonNegative(value) };
+	return value === undefined ? {} : { timePerRun: asPositive(value) };
 }
 
-/** The fixed amount a Stream or a Process lists last, when it lists one. */
+/** The fixed amount a Stream lists last, when it lists one. */
 function asOptionalFixed(value: unknown): { fixed?: Fraction } {
 	return value === undefined ? {} : { fixed: asNonNegative(value) };
 }
