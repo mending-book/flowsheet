@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	addItem,
 	addRecipe,
 	type Bundle,
 	deleteItem,
@@ -8,11 +9,23 @@ import {
 	type Mode,
 	type RateUnit,
 	type Recipe,
+	replaceRecipe,
 	setDefaultRecipe,
 	setItemUnit,
 } from "../bundle";
 import { Fraction } from "../fraction";
+import {
+	bundleOf,
+	fills,
+	flowsheetOf,
+	process,
+	target,
+} from "../testing/woodworking";
 import { DecodeError, decodeBundle, encodeBundle } from "./codec";
+
+const copper = "minecraft:copper_ingot";
+const zinc = "create:zinc_ingot";
+const brassIngot = "create:brass_ingot";
 
 const mixing: Recipe = {
 	machine: "Mixing (Heated)",
@@ -105,31 +118,28 @@ describe("URL fragment", () => {
 		const planned: Bundle = {
 			...brass,
 			flowsheets: [
-				{
-					...emptyFlowsheet,
-					name: "황동 공장",
-					targets: [
-						{ item: "create:brass_ingot", amount: Fraction.of(64), stream: 1 },
-						{ item: "create:zinc_ingot", amount: Fraction.of(3), stream: 1 },
-					],
-					processes: [
-						{
-							recipe: 0,
-							item: "create:brass_ingot",
-							stream: 1,
-							draws: { "minecraft:copper_ingot": 1, "create:zinc_ingot": 1 },
-						},
-					],
-				},
+				flowsheetOf(
+					{
+						name: "황동 공장",
+						targets: [target([brassIngot, 1], 64), target([zinc, 1], 3)],
+						processes: [
+							fills(
+								0,
+								[brassIngot, 1],
+								[
+									[copper, 1],
+									[zinc, 1],
+								],
+							),
+						],
+					},
+					brass.recipes,
+				),
 				emptyFlowsheet,
-				{
-					...emptyFlowsheet,
-					name: "Zinc stock",
-					targets: [
-						{ item: "create:zinc_ingot", amount: Fraction.of(16), stream: 1 },
-					],
-					processes: [],
-				},
+				flowsheetOf(
+					{ name: "Zinc stock", targets: [target([zinc, 1], 16)] },
+					brass.recipes,
+				),
 			],
 		};
 		expect(await roundTrip(planned)).toEqual(planned);
@@ -148,12 +158,11 @@ describe("URL fragment", () => {
 	});
 
 	it("keeps a Flowsheet's mode, its rate unit, and the rates of its Targets", async () => {
-		const flowsheet = (mode: Mode, rateUnit: RateUnit, rate: Fraction) => ({
-			...emptyFlowsheet,
-			mode,
-			rateUnit,
-			targets: [{ item: "create:brass_ingot", amount: rate, stream: 1 }],
-		});
+		const flowsheet = (mode: Mode, rateUnit: RateUnit, rate: Fraction) =>
+			flowsheetOf(
+				{ mode, rateUnit, targets: [target([brassIngot, 1], rate)] },
+				brass.recipes,
+			);
 		const planned: Bundle = {
 			...brass,
 			flowsheets: [
@@ -166,44 +175,42 @@ describe("URL fragment", () => {
 	});
 
 	it("keeps a Process's own time per Run, and a Process without one", async () => {
+		const sheet = "create:brass_sheet";
+		const recipes: Recipe[] = [
+			mixing,
+			{
+				machine: "Pressing",
+				ingredients: [{ item: brassIngot, amount: 1 }],
+				outputs: [{ item: sheet, amount: 1 }],
+				timePerRun: decimal("2.5"),
+			},
+		];
 		const planned: Bundle = {
-			items: [
-				...brass.items,
-				{ id: "create:brass_sheet", name: "", unit: "pieces" },
-			],
-			recipes: [
-				mixing,
-				{
-					machine: "Pressing",
-					ingredients: [{ item: "create:brass_ingot", amount: 1 }],
-					outputs: [{ item: "create:brass_sheet", amount: 1 }],
-					timePerRun: decimal("2.5"),
-				},
-			],
+			items: [...brass.items, { id: sheet, name: "", unit: "pieces" }],
+			recipes,
 			flowsheets: [
-				{
-					...emptyFlowsheet,
-					mode: "rate",
-					rateUnit: "minute",
-					targets: [
-						{ item: "create:brass_sheet", amount: Fraction.of(30), stream: 1 },
-					],
-					processes: [
-						{
-							recipe: 1,
-							item: "create:brass_sheet",
-							stream: 1,
-							draws: { "create:brass_ingot": 1 },
-							timePerRun: decimal("1.25"),
-						},
-						{
-							recipe: 0,
-							item: "create:brass_ingot",
-							stream: 1,
-							draws: { "minecraft:copper_ingot": 1, "create:zinc_ingot": 1 },
-						},
-					],
-				},
+				flowsheetOf(
+					{
+						mode: "rate",
+						rateUnit: "minute",
+						targets: [target([sheet, 1], 30)],
+						processes: [
+							{
+								...fills(1, [sheet, 1], [[brassIngot, 1]]),
+								timePerRun: decimal("1.25"),
+							},
+							fills(
+								0,
+								[brassIngot, 1],
+								[
+									[copper, 1],
+									[zinc, 1],
+								],
+							),
+						],
+					},
+					recipes,
+				),
 			],
 		};
 		expect(await roundTrip(planned)).toEqual(planned);
@@ -213,30 +220,256 @@ describe("URL fragment", () => {
 		const separate: Bundle = {
 			...brass,
 			flowsheets: [
-				{
-					...emptyFlowsheet,
-					targets: [
-						{ item: "create:brass_ingot", amount: Fraction.of(64), stream: 1 },
-						{ item: "create:brass_ingot", amount: Fraction.of(32), stream: 2 },
-					],
-					processes: [
-						{
-							recipe: 0,
-							item: "create:brass_ingot",
-							stream: 1,
-							draws: { "minecraft:copper_ingot": 1, "create:zinc_ingot": 1 },
-						},
-						{
-							recipe: 0,
-							item: "create:brass_ingot",
-							stream: 2,
-							draws: { "minecraft:copper_ingot": 1, "create:zinc_ingot": 2 },
-						},
-					],
-				},
+				flowsheetOf(
+					{
+						targets: [target([brassIngot, 1], 64), target([brassIngot, 2], 32)],
+						processes: [
+							fills(
+								0,
+								[brassIngot, 1],
+								[
+									[copper, 1],
+									[zinc, 1],
+								],
+							),
+							fills(
+								0,
+								[brassIngot, 2],
+								[
+									[copper, 1],
+									[zinc, 2],
+								],
+							),
+						],
+					},
+					brass.recipes,
+				),
 			],
 		};
 		expect(await roundTrip(separate)).toEqual(separate);
+	});
+
+	it("keeps several Processes putting into one Stream, an Ingredient drawing from two Streams, and where each Output goes", async () => {
+		const water = "minecraft:water";
+		const hydrogen = "mekanism:hydrogen";
+		const oxygen = "mekanism:oxygen";
+		const chlorine = "mekanism:chlorine";
+		const brine = "mekanism:brine";
+		const recipes: Recipe[] = [
+			{
+				machine: "Electrolytic Separator",
+				ingredients: [{ item: water, amount: 2 }],
+				outputs: [
+					{ item: hydrogen, amount: 2 },
+					{ item: oxygen, amount: 1 },
+				],
+			},
+			{
+				machine: "Electrolytic Separator",
+				ingredients: [{ item: brine, amount: 10 }],
+				outputs: [
+					{ item: chlorine, amount: 1 },
+					{ item: oxygen, amount: 1 },
+					{ item: hydrogen, amount: 1 },
+				],
+			},
+		];
+		const graph: Bundle = {
+			items: [water, hydrogen, oxygen, brine, chlorine].map((id) => ({
+				id,
+				name: "",
+				unit: "pieces",
+			})),
+			recipes,
+			flowsheets: [
+				flowsheetOf(
+					{
+						targets: [
+							target([oxygen, 1], 10),
+							target([hydrogen, 1], 10),
+							target([hydrogen, 2], 5),
+						],
+						processes: [
+							process(
+								1,
+								[[brine, 1]],
+								[
+									[chlorine, 1],
+									[oxygen, 1],
+									[hydrogen, 2],
+								],
+							),
+							{
+								...process(
+									0,
+									[
+										[water, 1],
+										[water, 2],
+									],
+									[
+										[hydrogen, 1],
+										[oxygen, 1],
+									],
+								),
+								timePerRun: decimal("0.5"),
+							},
+						],
+					},
+					recipes,
+				),
+			],
+		};
+		expect(await roundTrip(graph)).toEqual(graph);
+	});
+
+	it("keeps Flowsheets with Loops", async () => {
+		const log = "minecraft:oak_log";
+		const sapling = "minecraft:oak_sapling";
+		const boneMeal = "minecraft:bone_meal";
+		const seeds = "minecraft:wheat_seeds";
+		const ingot = "minecraft:iron_ingot";
+		const block = "minecraft:iron_block";
+		const recipes: Recipe[] = [
+			{
+				machine: "Tree Farm",
+				ingredients: [
+					{ item: sapling, amount: 1 },
+					{ item: boneMeal, amount: 2 },
+				],
+				outputs: [
+					{ item: log, amount: 4 },
+					{ item: sapling, amount: 2 },
+				],
+			},
+			{
+				machine: "Composter",
+				ingredients: [{ item: seeds, amount: 7 }],
+				outputs: [{ item: boneMeal, amount: 1 }],
+			},
+			{
+				machine: "Wheat Farm",
+				ingredients: [{ item: boneMeal, amount: 2 }],
+				outputs: [{ item: seeds, amount: 16 }],
+			},
+			{
+				machine: "Crafting Table",
+				ingredients: [{ item: block, amount: 1 }],
+				outputs: [{ item: ingot, amount: 9 }],
+			},
+			{
+				machine: "Crafting Table",
+				ingredients: [{ item: ingot, amount: 9 }],
+				outputs: [{ item: block, amount: 1 }],
+			},
+		];
+		const looping: Bundle = {
+			items: [sapling, log, seeds, boneMeal, ingot, block].map((id) => ({
+				id,
+				name: "",
+				unit: "pieces",
+			})),
+			recipes,
+			flowsheets: [
+				flowsheetOf(
+					{
+						name: "Farms",
+						mode: "rate",
+						targets: [target([log, 1], 8)],
+						processes: [
+							process(
+								0,
+								[
+									[sapling, 1],
+									[boneMeal, 1],
+								],
+								[
+									[log, 1],
+									[sapling, 1],
+								],
+							),
+							fills(1, [boneMeal, 1], [[seeds, 1]]),
+							fills(2, [seeds, 1], [[boneMeal, 1]]),
+						],
+					},
+					recipes,
+				),
+				flowsheetOf(
+					{
+						targets: [target([ingot, 1], 1)],
+						processes: [
+							fills(3, [ingot, 1], [[block, 1]]),
+							fills(4, [block, 1], [[ingot, 1]]),
+						],
+					},
+					recipes,
+				),
+			],
+		};
+		expect(await roundTrip(looping)).toEqual(looping);
+	});
+
+	describe("after the player edits a Recipe a Process uses", () => {
+		const diamond = "minecraft:diamond";
+		const andesite = "create:andesite_alloy";
+		// The Recipe used to turn Andesite Alloy and Zinc Ingots into Brass
+		// Ingots. Now it makes Copper Ingots from Zinc Ingots only.
+		const before = bundleOf(
+			[
+				{
+					machine: "Mixing (Heated)",
+					ingredients: [
+						{ item: andesite, amount: 2 },
+						{ item: zinc, amount: 1 },
+					],
+					outputs: [{ item: brassIngot, amount: 1 }],
+				},
+			],
+			{
+				targets: [target([diamond, 1], 1)],
+				processes: [
+					fills(
+						0,
+						[brassIngot, 1],
+						[
+							[andesite, 1],
+							[zinc, 1],
+						],
+					),
+				],
+			},
+		);
+		const planned = replaceRecipe(
+			addItem(before, { id: diamond, name: "", unit: "pieces" }),
+			0,
+			{
+				machine: "Mixing (Heated)",
+				ingredients: [{ item: zinc, amount: 1 }],
+				outputs: [{ item: copper, amount: 1 }],
+			},
+		);
+
+		it("keeps the connections to an Ingredient and an Output the Recipe no longer has", async () => {
+			expect(planned.flowsheets[0]).toMatchObject({
+				draws: [
+					{ process: 0, item: andesite, stream: 1 },
+					{ process: 0, item: zinc, stream: 1 },
+				],
+				puts: [
+					{ process: 0, item: brassIngot, stream: 1 },
+					{ process: 0, item: copper, stream: 1 },
+				],
+			});
+			expect(await roundTrip(planned)).toEqual(planned);
+		});
+
+		it("keeps the Items a Flowsheet uses, which the player can't delete", async () => {
+			const deleted = [diamond, brassIngot, andesite].reduce(
+				deleteItem,
+				planned,
+			);
+
+			expect(await roundTrip(deleted)).toEqual(planned);
+		});
 	});
 
 	/** `brass` with a second way to make Brass Ingots and a way to melt them, each the Default Recipe of what it makes. */
@@ -303,236 +536,27 @@ describe("URL fragment", () => {
 					],
 				},
 			],
-			flowsheets: [
+			flowsheets: [],
+		};
+		washing.flowsheets = [
+			flowsheetOf(
 				{
-					...emptyFlowsheet,
-					targets: [
-						{
-							item: "minecraft:iron_nugget",
-							amount: Fraction.of(9),
-							stream: 1,
-						},
-					],
+					targets: [target(["minecraft:iron_nugget", 1], 9)],
 					processes: [
-						{
-							recipe: 0,
-							item: "minecraft:iron_nugget",
-							stream: 1,
-							draws: { "minecraft:gravel": 1, "minecraft:water": 1 },
-						},
+						fills(
+							0,
+							["minecraft:iron_nugget", 1],
+							[
+								["minecraft:gravel", 1],
+								["minecraft:water", 1],
+							],
+						),
 					],
 				},
-			],
-		};
+				washing.recipes,
+			),
+		];
 		expect(await roundTrip(washing)).toEqual(washing);
-	});
-
-	it("keeps the Stream each Byproduct a Process sends goes into", async () => {
-		const water = "minecraft:water";
-		const hydrogen = "mekanism:hydrogen";
-		const oxygen = "mekanism:oxygen";
-		const chlorine = "mekanism:chlorine";
-		const brine = "mekanism:brine";
-		const sent: Bundle = {
-			items: [water, hydrogen, oxygen, brine, chlorine].map((id) => ({
-				id,
-				name: "",
-				unit: "pieces",
-			})),
-			recipes: [
-				{
-					machine: "Electrolytic Separator",
-					ingredients: [{ item: water, amount: 2 }],
-					outputs: [
-						{ item: hydrogen, amount: 2 },
-						{ item: oxygen, amount: 1 },
-					],
-				},
-				{
-					machine: "Electrolytic Separator",
-					ingredients: [{ item: brine, amount: 10 }],
-					outputs: [
-						{ item: chlorine, amount: 1 },
-						{ item: oxygen, amount: 1 },
-						{ item: hydrogen, amount: 1 },
-					],
-				},
-			],
-			flowsheets: [
-				{
-					...emptyFlowsheet,
-					targets: [
-						{ item: oxygen, amount: Fraction.of(10), stream: 1 },
-						{ item: hydrogen, amount: Fraction.of(10), stream: 1 },
-						{ item: hydrogen, amount: Fraction.of(5), stream: 2 },
-					],
-					processes: [
-						{
-							recipe: 1,
-							item: chlorine,
-							stream: 1,
-							draws: { [brine]: 1 },
-							sentByproducts: { [hydrogen]: 2, [oxygen]: 1 },
-						},
-						{
-							recipe: 0,
-							item: oxygen,
-							stream: 1,
-							draws: { [water]: 1 },
-							sentByproducts: { [hydrogen]: 1 },
-							timePerRun: decimal("0.5"),
-						},
-					],
-				},
-			],
-		};
-		expect(await roundTrip(sent)).toEqual(sent);
-	});
-
-	it("keeps Flowsheets with Loops", async () => {
-		const log = "minecraft:oak_log";
-		const sapling = "minecraft:oak_sapling";
-		const boneMeal = "minecraft:bone_meal";
-		const seeds = "minecraft:wheat_seeds";
-		const ingot = "minecraft:iron_ingot";
-		const block = "minecraft:iron_block";
-		const looping: Bundle = {
-			items: [sapling, log, seeds, boneMeal, ingot, block].map((id) => ({
-				id,
-				name: "",
-				unit: "pieces",
-			})),
-			recipes: [
-				{
-					machine: "Tree Farm",
-					ingredients: [
-						{ item: sapling, amount: 1 },
-						{ item: boneMeal, amount: 2 },
-					],
-					outputs: [
-						{ item: log, amount: 4 },
-						{ item: sapling, amount: 2 },
-					],
-				},
-				{
-					machine: "Composter",
-					ingredients: [{ item: seeds, amount: 7 }],
-					outputs: [{ item: boneMeal, amount: 1 }],
-				},
-				{
-					machine: "Wheat Farm",
-					ingredients: [{ item: boneMeal, amount: 2 }],
-					outputs: [{ item: seeds, amount: 16 }],
-				},
-				{
-					machine: "Crafting Table",
-					ingredients: [{ item: block, amount: 1 }],
-					outputs: [{ item: ingot, amount: 9 }],
-				},
-				{
-					machine: "Crafting Table",
-					ingredients: [{ item: ingot, amount: 9 }],
-					outputs: [{ item: block, amount: 1 }],
-				},
-			],
-			flowsheets: [
-				{
-					...emptyFlowsheet,
-					name: "Farms",
-					mode: "rate",
-					targets: [{ item: log, amount: Fraction.of(8), stream: 1 }],
-					processes: [
-						{
-							recipe: 0,
-							item: log,
-							stream: 1,
-							draws: { [sapling]: 1, [boneMeal]: 1 },
-							sentByproducts: { [sapling]: 1 },
-						},
-						{ recipe: 1, item: boneMeal, stream: 1, draws: { [seeds]: 1 } },
-						{ recipe: 2, item: seeds, stream: 1, draws: { [boneMeal]: 1 } },
-					],
-				},
-				{
-					...emptyFlowsheet,
-					targets: [{ item: ingot, amount: Fraction.of(1), stream: 1 }],
-					processes: [
-						{ recipe: 3, item: ingot, stream: 1, draws: { [block]: 1 } },
-						{ recipe: 4, item: block, stream: 1, draws: { [ingot]: 1 } },
-					],
-				},
-			],
-		};
-		expect(await roundTrip(looping)).toEqual(looping);
-	});
-
-	describe("after the player edits a Recipe a Process uses", () => {
-		// The Recipe used to turn Andesite Alloy and Zinc Ingots into Brass
-		// Ingots. Now it makes Copper Ingots from Zinc Ingots only.
-		const planned: Bundle = {
-			items: [
-				...brass.items,
-				{ id: "minecraft:diamond", name: "", unit: "pieces" },
-				{ id: "create:andesite_alloy", name: "", unit: "pieces" },
-			],
-			recipes: [
-				{
-					machine: "Mixing (Heated)",
-					ingredients: [{ item: "create:zinc_ingot", amount: 1 }],
-					outputs: [{ item: "minecraft:copper_ingot", amount: 1 }],
-				},
-			],
-			flowsheets: [
-				{
-					...emptyFlowsheet,
-					targets: [
-						{ item: "minecraft:diamond", amount: Fraction.of(1), stream: 1 },
-					],
-					processes: [
-						{
-							recipe: 0,
-							item: "create:brass_ingot",
-							stream: 1,
-							draws: { "create:andesite_alloy": 2, "create:zinc_ingot": 1 },
-						},
-					],
-				},
-			],
-		};
-
-		it("keeps the Items a Flowsheet uses, which the player can't delete", async () => {
-			const deleted = deleteItem(
-				deleteItem(planned, "minecraft:diamond"),
-				"create:brass_ingot",
-			);
-
-			expect(await roundTrip(deleted)).toEqual(planned);
-		});
-
-		it("lets the player delete an Item the Recipe no longer uses, and forgets the Stream a Process drew it from", async () => {
-			const deleted = deleteItem(planned, "create:andesite_alloy");
-
-			expect(await roundTrip(deleted)).toEqual({
-				...planned,
-				items: planned.items.filter(({ id }) => id !== "create:andesite_alloy"),
-				flowsheets: [
-					{
-						...emptyFlowsheet,
-						targets: [
-							{ item: "minecraft:diamond", amount: Fraction.of(1), stream: 1 },
-						],
-						processes: [
-							{
-								recipe: 0,
-								item: "create:brass_ingot",
-								stream: 1,
-								draws: { "create:zinc_ingot": 1 },
-							},
-						],
-					},
-				],
-			});
-		});
 	});
 
 	it("starts with the format version, followed by URL-safe text", async () => {
@@ -605,26 +629,46 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		});
 	});
 
-	const flowsheet = (
-		targets: unknown,
-		processes: unknown,
-		mode: unknown = "total",
-		rateUnit: unknown = "minute",
-		name: unknown = "Planks",
-	) => ({
+	/**
+	 * The Bundle of `recipe` with one Flowsheet in format version 1: Planks
+	 * made from Logs, unless the arguments say otherwise.
+	 */
+	const flowsheet = ({
+		streams = [
+			[1, 1],
+			[0, 1],
+		],
+		targets = [[0, "8"]],
+		processes = [[0]],
+		draws = [[0, 1]],
+		puts = [[0, 0]],
+		mode = "total",
+		rateUnit = "minute",
+		name = "Planks",
+	}: Record<string, unknown> = {}) => ({
 		...recipe([[0, 1]], [[1, 4]]),
-		flowsheets: [[name, targets, processes, mode, rateUnit]],
+		flowsheets: [
+			[name, streams, targets, processes, draws, puts, mode, rateUnit],
+		],
 	});
+	const log = "minecraft:log";
+	const planks = "minecraft:planks";
 
 	it("opens a well-formed version-1 Flowsheet", async () => {
 		const fragment = await version1(
-			flowsheet(
-				[
-					[1, "8", 1],
-					[1, "4", 2],
+			flowsheet({
+				streams: [
+					[1, 1],
+					[1, 2],
+					[0, 3],
 				],
-				[[0, 1, 2, [[0, 3]]]],
-			),
+				targets: [
+					[0, "8"],
+					[1, "4"],
+				],
+				draws: [[0, 2]],
+				puts: [[0, 1]],
+			}),
 		);
 		expect((await decodeBundle(fragment)).flowsheets).toEqual([
 			{
@@ -632,202 +676,60 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 				mode: "total",
 				rateUnit: "minute",
 				targets: [
-					{ item: "minecraft:planks", amount: Fraction.of(8), stream: 1 },
-					{ item: "minecraft:planks", amount: Fraction.of(4), stream: 2 },
+					{ item: planks, amount: Fraction.of(8), stream: 1 },
+					{ item: planks, amount: Fraction.of(4), stream: 2 },
 				],
-				processes: [
-					{
-						recipe: 0,
-						item: "minecraft:planks",
-						stream: 2,
-						draws: { "minecraft:log": 3 },
-					},
+				streams: [
+					{ item: planks, stream: 1 },
+					{ item: planks, stream: 2 },
+					{ item: log, stream: 3 },
 				],
+				processes: [{ recipe: 0 }],
+				draws: [{ process: 0, item: log, stream: 3 }],
+				puts: [{ process: 0, item: planks, stream: 2 }],
 			},
 		]);
 	});
 
 	it("opens a well-formed version-1 Flowsheet in rate mode, with times per Run", async () => {
 		const fragment = await version1({
-			...recipe([[0, 1]], [[1, 4]], "5/2"),
-			flowsheets: [
-				[
-					"Planks",
-					[[1, "1/60", 1]],
-					[[0, 1, 1, [[0, 1]], [], "5/4"]],
-					"rate",
-					"second",
-				],
-			],
+			...flowsheet({
+				targets: [[0, "1/60"]],
+				processes: [[0, "5/4"]],
+				mode: "rate",
+				rateUnit: "second",
+			}),
+			recipes: [["Crafting Table", [[0, 1]], [[1, 4]], "5/2"]],
 		});
 		const bundle = await decodeBundle(fragment);
 		expect(bundle.recipes[0]?.timePerRun).toEqual(decimal("2.5"));
-		expect(bundle.flowsheets).toEqual([
-			{
-				name: "Planks",
-				mode: "rate",
-				rateUnit: "second",
-				targets: [
-					{
-						item: "minecraft:planks",
-						amount: Fraction.of(1).dividedBy(Fraction.of(60)),
-						stream: 1,
-					},
-				],
-				processes: [
-					{
-						recipe: 0,
-						item: "minecraft:planks",
-						stream: 1,
-						draws: { "minecraft:log": 1 },
-						timePerRun: decimal("1.25"),
-					},
-				],
-			},
-		]);
-	});
-
-	it("opens a well-formed version-1 Chance Output and fluid Item", async () => {
-		const fragment = await version1({
-			items: [
-				["minecraft:gravel", ""],
-				["minecraft:water", "", "mB"],
-				["minecraft:flint", ""],
-			],
-			recipes: [
-				[
-					"Bulk Washing",
-					[
-						[0, 1],
-						[1, 250],
-					],
-					[[2, 1, 12.5]],
-				],
-			],
-			flowsheets: [],
-		});
-		expect(await decodeBundle(fragment)).toEqual({
-			items: [
-				{ id: "minecraft:gravel", name: "", unit: "pieces" },
-				{ id: "minecraft:water", name: "", unit: "mB" },
-				{ id: "minecraft:flint", name: "", unit: "pieces" },
-			],
-			recipes: [
+		expect(bundle.flowsheets[0]).toMatchObject({
+			mode: "rate",
+			rateUnit: "second",
+			targets: [
 				{
-					machine: "Bulk Washing",
-					ingredients: [
-						{ item: "minecraft:gravel", amount: 1 },
-						{ item: "minecraft:water", amount: 250 },
-					],
-					outputs: [{ item: "minecraft:flint", amount: 1, chance: 12.5 }],
+					item: planks,
+					amount: Fraction.of(1).dividedBy(Fraction.of(60)),
+					stream: 1,
 				},
 			],
-			flowsheets: [],
+			processes: [{ recipe: 0, timePerRun: decimal("1.25") }],
 		});
 	});
 
-	/** Recipe 0 saws a Log into Planks and Sawdust. */
-	const sawing = {
-		items: [...items, ["mekanism:sawdust", ""]],
-		recipes: [
-			[
-				"Precision Sawmill",
-				[[0, 1]],
-				[
-					[1, 6],
-					[2, 1],
-				],
-			],
-		],
-	};
-	const sawingProcess = (process: unknown) => ({
-		...sawing,
-		flowsheets: [["Sawmill", [[1, "12", 1]], [process], "total", "minute"]],
-	});
-	/**
-	 * The Flowsheet of `sawingProcess` as it opens: the sawing Process for
-	 * Planks 1, its Log drawn from Oak Log 1, with `sent` and `own` time per Run.
-	 */
-	const sawingPlanks = (
-		sent: Record<string, number>,
-		own: { timePerRun?: Fraction } = {},
-	) => ({
-		name: "Sawmill",
-		mode: "total",
-		rateUnit: "minute",
-		targets: [{ item: "minecraft:planks", amount: Fraction.of(12), stream: 1 }],
-		processes: [
-			{
-				recipe: 0,
-				item: "minecraft:planks",
-				stream: 1,
-				draws: { "minecraft:log": 1 },
-				...(Object.keys(sent).length > 0 ? { sentByproducts: sent } : {}),
-				...own,
-			},
-		],
-	});
-
-	it("opens a version-1 Process that sends a Byproduct into a Stream", async () => {
+	it("opens a connection to an Item its Recipe doesn't have, which carries nothing", async () => {
+		// The Recipe makes Planks from Logs; this Process also draws Planks.
 		const fragment = await version1(
-			sawingProcess([0, 1, 1, [[0, 1]], [[2, 2]]]),
-		);
-		expect((await decodeBundle(fragment)).flowsheets).toEqual([
-			sawingPlanks({ "mekanism:sawdust": 2 }),
-		]);
-	});
-
-	it("opens a version-1 Process with an empty list of Byproducts as one that leaves them all over", async () => {
-		const fragment = await version1(sawingProcess([0, 1, 1, [[0, 1]], []]));
-		expect((await decodeBundle(fragment)).flowsheets).toEqual([
-			sawingPlanks({}),
-		]);
-	});
-
-	it("opens a Process that sends a Byproduct its Recipe doesn't make, forgetting it as an edit of the Recipe would", async () => {
-		// Item 0, the Log, is an Ingredient of the sawing Recipe, not an Output.
-		const fragment = await version1(
-			sawingProcess([
-				0,
-				1,
-				1,
-				[[0, 1]],
-				[
+			flowsheet({
+				draws: [
 					[0, 1],
-					[2, 1],
+					[0, 0],
 				],
-			]),
+			}),
 		);
-		expect((await decodeBundle(fragment)).flowsheets).toEqual([
-			sawingPlanks({ "mekanism:sawdust": 1 }),
-		]);
-	});
-
-	it.each([
-		["sends a Byproduct", [[2, 1]], { "mekanism:sawdust": 1 }],
-		["leaves its Byproducts over", [], {}],
-	])(
-		"opens a version-1 Process with its own time per Run that %s",
-		async (_, sent, expected) => {
-			const fragment = await version1(
-				sawingProcess([0, 1, 1, [[0, 1]], sent, "5/2"]),
-			);
-			expect((await decodeBundle(fragment)).flowsheets).toEqual([
-				sawingPlanks(expected, { timePerRun: decimal("2.5") }),
-			]);
-		},
-	);
-
-	it("opens a Process whose Recipe no longer makes its Item", async () => {
-		const fragment = await version1(flowsheet([[0, "8", 1]], [[0, 0, 1, []]]));
-		expect((await decodeBundle(fragment)).flowsheets).toEqual([
-			{
-				name: "Planks",
-				mode: "total",
-				rateUnit: "minute",
-				targets: [{ item: "minecraft:log", amount: Fraction.of(8), stream: 1 }],
-				processes: [{ recipe: 0, item: "minecraft:log", stream: 1, draws: {} }],
-			},
+		expect((await decodeBundle(fragment)).flowsheets[0]?.draws).toEqual([
+			{ process: 0, item: log, stream: 1 },
+			{ process: 0, item: planks, stream: 1 },
 		]);
 	});
 
@@ -873,104 +775,117 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		["a Default Recipe not listed", chosen(1, 1)],
 		["a Default Recipe that isn't an index", chosen(1, "0")],
 		["a Bundle without Flowsheets", { items, recipes: [] }],
+		["a Flowsheet name that isn't text", flowsheet({ name: 7 })],
 		[
-			"a Flowsheet name that isn't text",
-			flowsheet([], [], "total", "minute", 7),
-		],
-		[
-			"a Flowsheet without a name",
+			"a Flowsheet in the format before Flowsheets were graphs",
 			{
 				...recipe([[0, 1]], [[1, 4]]),
-				flowsheets: [[[[1, "8", 1]], [], "total", "minute"]],
+				flowsheets: [
+					["Planks", [[1, "8", 1]], [[0, 1, 1, [[0, 1]]]], "total", "minute"],
+				],
 			},
 		],
-		["a Target of an Item not listed", flowsheet([[2, "8", 1]], [])],
-		["a Target amount of 0", flowsheet([[1, "0", 1]], [])],
-		["a Target amount below 0", flowsheet([[1, "-1", 1]], [], "rate")],
-		["a Target amount that isn't text", flowsheet([[1, 8, 1]], [])],
+		[
+			"a Stream of an Item not listed",
+			flowsheet({ streams: [[2, 1]], targets: [], draws: [], puts: [] }),
+		],
+		[
+			"a Stream numbered 0",
+			flowsheet({
+				streams: [[1, 0]],
+				targets: [],
+				processes: [],
+				draws: [],
+				puts: [],
+			}),
+		],
+		[
+			"a Stream number that isn't whole",
+			flowsheet({
+				streams: [[1, 1.5]],
+				targets: [],
+				processes: [],
+				draws: [],
+				puts: [],
+			}),
+		],
+		[
+			"a Stream listed twice",
+			flowsheet({
+				streams: [
+					[1, 1],
+					[0, 1],
+					[1, 1],
+				],
+			}),
+		],
+		["a Target of a Stream not listed", flowsheet({ targets: [[2, "8"]] })],
+		["a Target amount of 0", flowsheet({ targets: [[0, "0"]] })],
+		[
+			"a Target amount below 0",
+			flowsheet({ targets: [[0, "-1"]], mode: "rate" }),
+		],
+		["a Target amount that isn't text", flowsheet({ targets: [[0, 8]] })],
 		[
 			"a Target amount written as a decimal",
-			flowsheet([[1, "0.5", 1]], [], "rate"),
+			flowsheet({ targets: [[0, "0.5"]], mode: "rate" }),
 		],
 		[
 			"a Target amount not in lowest terms",
-			flowsheet([[1, "2/4", 1]], [], "rate"),
+			flowsheet({ targets: [[0, "2/4"]], mode: "rate" }),
 		],
 		[
 			"a Target amount that isn't whole in total mode",
-			flowsheet([[1, "1/2", 1]], []),
+			flowsheet({ targets: [[0, "1/2"]] }),
 		],
-		["a Target without a Stream", flowsheet([[1, "8"]], [])],
-		["a Target of Stream 0", flowsheet([[1, "8", 0]], [])],
-		["a Stream number that isn't whole", flowsheet([[1, "8", 1.5]], [])],
+		["a Target without an amount", flowsheet({ targets: [[0]] })],
+		["a mode the app doesn't have", flowsheet({ mode: "fast" })],
 		[
-			"a Flowsheet without a mode",
-			{ ...recipe([[0, 1]], [[1, 4]]), flowsheets: [["Planks", [], []]] },
+			"a rate unit the app doesn't have",
+			flowsheet({ mode: "rate", rateUnit: "day" }),
 		],
-		["a mode the app doesn't have", flowsheet([], [], "fast")],
-		["a rate unit the app doesn't have", flowsheet([], [], "rate", "day")],
-		["a Process's time per Run of 0", flowsheet([], [[0, 1, 1, [], [], "0"]])],
+		["a Process's time per Run of 0", flowsheet({ processes: [[0, "0"]] })],
 		["a time per Run of 0", recipe([[0, 1]], [[1, 4]], "0")],
 		["a time per Run that isn't text", recipe([[0, 1]], [[1, 4]], 2.5)],
-		["a Process of a Recipe not listed", flowsheet([], [[1, 1, 1, []]])],
-		["a Process of an Item not listed", flowsheet([], [[0, 2, 1, []]])],
-		["a Process without a Stream", flowsheet([], [[0, 1]])],
-		["a Process without draws", flowsheet([], [[0, 1, 1]])],
-		["a draw of an Item not listed", flowsheet([], [[0, 1, 1, [[2, 1]]]])],
-		["a draw of Stream 0", flowsheet([], [[0, 1, 1, [[0, 0]]]])],
+		["a Process of a Recipe not listed", flowsheet({ processes: [[1]] })],
+		["an Ingredient that draws from no Stream", flowsheet({ draws: [] })],
+		["an Output that goes into no Stream", flowsheet({ puts: [] })],
 		[
-			"a Process drawing an Item from two Streams",
-			flowsheet(
-				[],
-				[
-					[
-						0,
-						1,
-						1,
-						[
-							[0, 1],
-							[0, 2],
-						],
-					],
+			"a Stream that nothing connects to and no Target takes from",
+			flowsheet({
+				streams: [
+					[1, 1],
+					[0, 1],
+					[0, 5],
 				],
-			),
+			}),
 		],
+		["a Process without a Recipe", flowsheet({ processes: [[]] })],
+		["draws that aren't a list", flowsheet({ draws: 2 })],
+		["a connection of a Process not listed", flowsheet({ draws: [[1, 1]] })],
+		["a connection of a Stream not listed", flowsheet({ puts: [[0, 2]] })],
 		[
-			"a Stream two Processes fill",
-			flowsheet(
-				[],
-				[
-					[0, 1, 1, []],
-					[0, 1, 1, []],
+			"a connection listed twice",
+			flowsheet({
+				draws: [
+					[0, 1],
+					[0, 1],
 				],
-			),
-		],
-		["Byproducts sent that aren't a list", sawingProcess([0, 1, 1, [], 2])],
-		[
-			"a Byproduct sent of an Item not listed",
-			sawingProcess([0, 1, 1, [], [[3, 1]]]),
-		],
-		["a Byproduct sent into Stream 0", sawingProcess([0, 1, 1, [], [[2, 0]]])],
-		[
-			"a Process sending the Item it was added for as a Byproduct",
-			sawingProcess([0, 1, 1, [], [[1, 1]]]),
+			}),
 		],
 		[
-			"a Byproduct sent into two Streams",
-			sawingProcess([
-				0,
-				1,
-				1,
-				[],
-				[
-					[2, 1],
-					[2, 2],
+			"an Output that goes into two Streams",
+			flowsheet({
+				streams: [
+					[1, 1],
+					[0, 1],
+					[1, 2],
 				],
-			]),
-		],
-		[
-			"a Process's own time per Run without its list of Byproducts",
-			sawingProcess([0, 1, 1, [[0, 1]], "5/2"]),
+				puts: [
+					[0, 0],
+					[0, 2],
+				],
+			}),
 		],
 		[
 			"an Item without a display name",

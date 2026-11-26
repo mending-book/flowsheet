@@ -32,12 +32,11 @@ import {
 	type Bundle,
 	type Flowsheet,
 	type ItemId,
-	isFilled,
 	recipesMaking,
 } from "../bundle";
 import { formatAmount } from "../format";
 import type { Fraction } from "../fraction";
-import { graphFrameClass, problemClass } from "../styles";
+import { graphFrameClass } from "../styles";
 import { useItemText } from "../useItemText";
 import { elkInWorker } from "./elk";
 import type { Graph, GraphNode } from "./graph";
@@ -49,8 +48,8 @@ import {
 	type Point,
 } from "./layout";
 import {
-	ByproductChoices,
 	MakeInput,
+	OutputStreams,
 	RemoveProcessButton,
 	type ResultActions,
 	TimePerRunField,
@@ -68,11 +67,8 @@ type Drawn = { bundle: Bundle; flowsheet: Flowsheet };
  */
 type FlowNode = Node<{ node: GraphNode } & Drawn, "box">;
 
-/**
- * A connection as React Flow draws it: along the route the layout gave it,
- * dashed when nothing flows along it.
- */
-type FlowEdge = Edge<{ route: Point[]; leftOut: boolean }, "routed">;
+/** A connection as React Flow draws it: along the route the layout gave it. */
+type FlowEdge = Edge<{ route: Point[] }, "routed">;
 
 /** The node of the graph of one kind. */
 type NodeOf<Kind extends GraphNode["kind"]> = Extract<
@@ -140,14 +136,14 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 			domAttributes: { "aria-roledescription": t(`graph.${node.kind}`) },
 		};
 	});
-	const edges = graph.edges.map(({ id, from, to, leftOut }): FlowEdge => {
+	const edges = graph.edges.map(({ id, from, to }): FlowEdge => {
 		const route = layout?.edges.get(id) ?? [];
 		return {
 			id,
 			type: "routed",
 			source: from,
 			target: to,
-			data: { route, leftOut },
+			data: { route },
 			hidden: route.length < 2,
 			selectable: false,
 			focusable: false,
@@ -256,8 +252,7 @@ function useLayout(graph: Graph): Layout | null {
 
 /**
  * A connection, drawn along the route the layout gave it. ELK routes it
- * around the nodes in between, also when it points back left. It is dashed
- * when nothing flows along it.
+ * around the nodes in between, also when it points back left.
  */
 function RoutedEdge({ id, data, markerEnd }: EdgeProps<FlowEdge>) {
 	return (
@@ -265,7 +260,6 @@ function RoutedEdge({ id, data, markerEnd }: EdgeProps<FlowEdge>) {
 			id={id}
 			path={routePath(data?.route ?? [])}
 			{...(markerEnd && { markerEnd })}
-			{...(data?.leftOut && { style: { strokeDasharray: "5 4" } })}
 		/>
 	);
 }
@@ -339,11 +333,7 @@ function NodeBox({ data: { node, ...drawn }, selected }: NodeProps<FlowNode>) {
 	);
 }
 
-/**
- * An Input, offering to make it with a Recipe, as the list of Inputs does.
- * While a Process left out of the results still fills its Stream, it offers
- * nothing: the player fixes or removes that Process first.
- */
+/** An Input, offering to make it with a Recipe, as the list of Inputs does. */
 function InputBox({ node, selected, bundle, flowsheet }: BoxProps<"input">) {
 	const { t } = useTranslation();
 	const actions = useActions();
@@ -355,20 +345,18 @@ function InputBox({ node, selected, bundle, flowsheet }: BoxProps<"input">) {
 			>
 				<KindAndAmount node={node} bundle={bundle} flowsheet={flowsheet} />
 			</Frame>
-			{!isFilled(flowsheet, node) && (
-				<Offer selected={selected}>
-					{recipesMaking(bundle, node.item).length > 0 ? (
-						<MakeInput
-							bundle={bundle}
-							flowsheet={flowsheet}
-							input={node}
-							onExpand={actions.expand}
-						/>
-					) : (
-						<p>{t("graph.noRecipe")}</p>
-					)}
-				</Offer>
-			)}
+			<Offer selected={selected}>
+				{recipesMaking(bundle, node.item).length > 0 ? (
+					<MakeInput
+						bundle={bundle}
+						flowsheet={flowsheet}
+						input={node}
+						onExpand={actions.expand}
+					/>
+				) : (
+					<p>{t("graph.noRecipe")}</p>
+				)}
+			</Offer>
 		</>
 	);
 }
@@ -412,8 +400,8 @@ function StreamBox({ node, selected, bundle, flowsheet }: BoxProps<"stream">) {
 }
 
 /**
- * A Process, named by the Item it was added for, with its Runs, or marked as
- * left out of the results. Selecting it offers what its row in the list of
+ * A Process, led by its Recipe's Machine, then the Streams its Outputs go
+ * into and its Runs. Selecting it offers what its row in the list of
  * Processes does.
  */
 function ProcessBox({
@@ -422,69 +410,55 @@ function ProcessBox({
 	bundle,
 	flowsheet,
 }: BoxProps<"process">) {
-	const { t } = useTranslation();
 	const actions = useActions();
 	const { recipeText, streamName } = useItemText(bundle.items);
-	const { per, runsText, machinesText, problemText } = useResultText(
+	const { per, processName, runsText, machinesText } = useResultText(
 		bundle,
 		flowsheet,
 	);
-	const { index, item, recipe, result } = node;
+	const { index, recipe, outputs, result } = node;
 	const process = flowsheet.processes[index];
 	if (!process) throw new Error(`No Process ${index}`);
-	// Named by the Stream it fills, as in the list of Processes.
-	const name = streamName(node);
-	const problem = result.kind === "runs" ? null : result;
-	const amounts =
-		result.kind === "runs"
-			? [
-					runsText(result.runs),
-					...(result.machines ? [machinesText(result.machines)] : []),
-				].join(" · ")
-			: null;
+	const name = processName(index);
+	const into = outputs.map(streamName).join(" + ");
+	const amounts = [
+		runsText(result.runs),
+		...(result.machines ? [machinesText(result.machines)] : []),
+	].join(" · ");
 	return (
 		<>
 			<Frame
-				className={`rounded-lg shadow-sm ${problem ? "border-2 border-red-500 bg-red-50" : "border border-gray-500 bg-white"}`}
+				className="rounded-lg border border-gray-500 bg-white shadow-sm"
 				selected={selected}
 			>
-				<span className="truncate font-semibold" title={withId(name, item)}>
-					{name}
-				</span>
-				<span className="truncate text-xs text-gray-700" title={recipe.machine}>
+				<span className="truncate font-semibold" title={recipe.machine}>
 					{recipe.machine}
 				</span>
-				{amounts ? (
-					<span
-						className="truncate text-xs font-semibold text-gray-900"
-						title={amounts}
-					>
-						{amounts}
-					</span>
-				) : (
-					<span className="truncate text-xs font-semibold text-red-700">
-						{t("graph.leftOut")}
-					</span>
-				)}
+				<span className="truncate text-xs text-gray-700" title={into}>
+					{into}
+				</span>
+				<span
+					className="truncate text-xs font-semibold text-gray-900"
+					title={amounts}
+				>
+					{amounts}
+				</span>
 			</Frame>
 			<Offer selected={selected}>
 				<div className="space-y-2">
 					<p>{recipeText(recipe)}</p>
-					{problem && (
-						<p className={problemClass}>{problemText(problem, node)}</p>
-					)}
-					<ByproductChoices
+					<OutputStreams
 						bundle={bundle}
 						flowsheet={flowsheet}
 						process={process}
 						index={index}
-						onChoose={actions.chooseByproduct}
+						onChoose={actions.chooseOutputStream}
 					/>
 					{per && (
 						<TimePerRunField
 							process={process}
 							recipe={recipe}
-							item={name}
+							name={name}
 							onChange={(time) => actions.changeTimePerRun(index, time)}
 						/>
 					)}

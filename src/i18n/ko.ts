@@ -129,7 +129,8 @@ export const ko: PartialMessages = {
 		itemOf: "목표 {{number}}의 아이템",
 		amountOf: "목표 {{number}}의 수량",
 		// The Korean word for Stream isn't chosen yet, so the text added with
-		// separate Streams shows in English, the buttons of its forms included.
+		// separate Streams shows in English, the buttons of its forms and the
+		// choice of the Stream each Output goes into included.
 		processes: "공정",
 		noProcesses:
 			"아직 공정이 없습니다. 투입을 레시피로 만들면 공정이 생깁니다.",
@@ -138,12 +139,12 @@ export const ko: PartialMessages = {
 		machines: "기계 {{machines}}대",
 		amountPer: "{{per}} {{amount}}",
 		timePerRun: "1회 시간",
-		timePerRunOf: "{{item}} 공정의 1회 시간(초)",
+		timePerRunOf: "{{process}} 공정의 1회 시간(초)",
 		seconds: "초",
 		recipeTime: "(레시피: {{time}}초)",
 		recipeNoTime: "(레시피: 없음)",
-		removeProcessOf: "{{item}} 공정 빼기",
-		confirmRemoveProcess: "{{item}} 공정을 뺄까요?",
+		removeProcessOf: "{{process}} 공정 빼기",
+		confirmRemoveProcess: "{{process}} 공정을 뺄까요?",
 		alsoRemoved: "더 이상 필요 없는 공정도 함께 빠집니다: {{processes}}.",
 		inputs: "투입",
 		inputsHint:
@@ -156,9 +157,6 @@ export const ko: PartialMessages = {
 		makeWithAnotherOf: "{{item}}: 다른 레시피로 만들기",
 		leftovers: "남는 것",
 		noLeftovers: "남는 것이 없습니다.",
-		loop: "이 공정은 만드는 만큼 이상을 다시 써야 하는 루프에 들어 있어 균형을 맞출 수 없습니다: {{loop}}. 계산에서 뺐습니다. 레시피 화면에서 레시피를 고치거나 루프의 공정 하나를 빼세요.",
-		noLongerMakes:
-			"레시피가 더 이상 {{item}}을(를) 만들지 않아 계산에 넣지 않았습니다. 레시피 화면에서 레시피를 고치거나 이 공정을 빼세요.",
 	},
 	graph: {
 		heading: "그래프",
@@ -168,7 +166,6 @@ export const ko: PartialMessages = {
 		process: "공정",
 		target: "목표",
 		leftover: "{{amount}} · {{leftover}} 남음",
-		leftOut: "계산에서 빠짐",
 		noRecipe:
 			"이 아이템을 만드는 레시피가 아직 없습니다. 레시피 화면에서 추가하세요.",
 		selectHelp: "Enter나 Space를 누르면 선택하고, Esc를 누르면 선택을 풉니다.",

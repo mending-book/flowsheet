@@ -9,8 +9,8 @@ import {
 import { useItemText } from "../useItemText";
 
 /**
- * Which Stream of an Item a new use of it draws from: one of the Item's
- * Streams, by its number, or a new Stream.
+ * Which Stream of an Item a use of it draws from or goes into: one of the
+ * Item's Streams, by its number, or a new Stream.
  */
 export type StreamChoice = number | "new";
 

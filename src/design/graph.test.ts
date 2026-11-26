@@ -9,6 +9,7 @@ import {
 	pickaxe,
 	pickaxeFlowsheet,
 	planks,
+	process,
 	separateSticks,
 	stick,
 	sword,
@@ -26,13 +27,16 @@ function graphFor(bundle: Bundle) {
 
 /**
  * The graph of the Bundle's one Flowsheet, written out as the player reads it.
- * Each node is named by its kind and the Stream it is of: an Item and its
- * number. A connection along which nothing flows is marked "(left out)".
+ * Each node is named by its kind and the Stream it is of, an Item and its
+ * number; a Process by the Streams its Outputs go into.
  */
 function graphOf(bundle: Bundle) {
 	const graph = graphFor(bundle);
 
-	const name = (node: GraphNode) => `${node.kind} ${node.item} ${node.stream}`;
+	const name = (node: GraphNode) =>
+		node.kind === "process"
+			? `process ${node.outputs.map(({ item, stream }) => `${item} ${stream}`).join(" + ")}`
+			: `${node.kind} ${node.item} ${node.stream}`;
 	const byId = new Map(graph.nodes.map((node) => [node.id, node]));
 	const named = (id: string) => {
 		const node = byId.get(id);
@@ -46,22 +50,14 @@ function graphOf(bundle: Bundle) {
 				return `${node.amount}`;
 			case "stream":
 				return `${node.putIn} put in, ${node.leftover} left over`;
-			case "process": {
-				const recipe = `Recipe ${bundle.recipes.indexOf(node.recipe)}`;
-				const { result } = node;
-				return result.kind === "runs"
-					? `${recipe}, ${result.runs} Runs`
-					: `${recipe}, left out: ${result.kind}`;
-			}
+			case "process":
+				return `Recipe ${bundle.recipes.indexOf(node.recipe)}, ${node.result.runs} Runs`;
 		}
 	};
 	return {
 		nodes: graph.nodes.map((node) => `${name(node)}: ${amounts(node)}`).sort(),
 		connections: graph.edges
-			.map(
-				({ from, to, leftOut }) =>
-					`${named(from)} → ${named(to)}${leftOut ? " (left out)" : ""}`,
-			)
+			.map(({ from, to }) => `${named(from)} → ${named(to)}`)
 			.sort(),
 	};
 }
@@ -97,7 +93,7 @@ describe("the graph of a Flowsheet", () => {
 		expect(graphOf(bundle)).toEqual(expected);
 	});
 
-	it("draws each Stream of an Item apart, connected to what fills it and what draws from it", () => {
+	it("draws each Stream of an Item apart, connected to what puts into it and what draws from it", () => {
 		const bundle = bundleOf(woodworking, separateSticks);
 
 		const { nodes, connections } = graphOf(bundle);
@@ -173,7 +169,7 @@ describe("the graph of a Flowsheet", () => {
 		);
 	});
 
-	it("connects a Process to each Stream it sends Byproducts into", () => {
+	it("connects a Process to each Stream it puts an Output into, and draws each Stream several Processes put into once", () => {
 		const sawdust = "mekanism:sawdust";
 		const bundle = bundleOf(
 			[
@@ -194,10 +190,14 @@ describe("the graph of a Flowsheet", () => {
 			{
 				targets: [target([planks, 1], 12), target([sawdust, 1], 6)],
 				processes: [
-					{
-						...fills(0, [planks, 1], [[log, 1]]),
-						sentByproducts: { [sawdust]: 1 },
-					},
+					process(
+						0,
+						[[log, 1]],
+						[
+							[planks, 1],
+							[sawdust, 1],
+						],
+					),
 					fills(1, [sawdust, 1], [[log, 1]]),
 				],
 			},
@@ -207,7 +207,7 @@ describe("the graph of a Flowsheet", () => {
 			nodes: [
 				`input ${log} 1: 3`,
 				`stream ${log} 1: 3 put in, 0 left over`,
-				`process ${planks} 1: Recipe 0, 2 Runs`,
+				`process ${planks} 1 + ${sawdust} 1: Recipe 0, 2 Runs`,
 				`stream ${planks} 1: 12 put in, 0 left over`,
 				`process ${sawdust} 1: Recipe 1, 1 Runs`,
 				// 2 from sawing, and 4 from crushing.
@@ -217,10 +217,10 @@ describe("the graph of a Flowsheet", () => {
 			].sort(),
 			connections: [
 				`input ${log} 1 → stream ${log} 1`,
-				`stream ${log} 1 → process ${planks} 1`,
+				`stream ${log} 1 → process ${planks} 1 + ${sawdust} 1`,
 				`stream ${log} 1 → process ${sawdust} 1`,
-				`process ${planks} 1 → stream ${planks} 1`,
-				`process ${planks} 1 → stream ${sawdust} 1`,
+				`process ${planks} 1 + ${sawdust} 1 → stream ${planks} 1`,
+				`process ${planks} 1 + ${sawdust} 1 → stream ${sawdust} 1`,
 				`process ${sawdust} 1 → stream ${sawdust} 1`,
 				`stream ${planks} 1 → target ${planks} 1`,
 				`stream ${sawdust} 1 → target ${sawdust} 1`,
@@ -228,7 +228,7 @@ describe("the graph of a Flowsheet", () => {
 		});
 	});
 
-	it("draws the Processes left out of the results, such as a Loop's, with nothing flowing along their connections", () => {
+	it("draws a Loop, with the Input that its Stream farthest from the Target needs", () => {
 		const ingot = "minecraft:iron_ingot";
 		const block = "minecraft:iron_block";
 		const bundle = bundleOf(
@@ -237,7 +237,7 @@ describe("the graph of a Flowsheet", () => {
 				crafting([[ingot, 9]], [[block, 1]]),
 			],
 			{
-				targets: [target([ingot, 1], 64)],
+				targets: [target([ingot, 1], 63)],
 				processes: [
 					fills(0, [ingot, 1], [[block, 1]]),
 					fills(1, [block, 1], [[ingot, 1]]),
@@ -247,21 +247,20 @@ describe("the graph of a Flowsheet", () => {
 
 		expect(graphOf(bundle)).toEqual({
 			nodes: [
-				// The Processes are left out, so an Input covers the Target.
-				`input ${ingot} 1: 64`,
-				`stream ${ingot} 1: 64 put in, 0 left over`,
-				`process ${ingot} 1: Recipe 0, left out: loop`,
-				`process ${block} 1: Recipe 1, left out: loop`,
-				`stream ${block} 1: 0 put in, 0 left over`,
-				`target ${ingot} 1: 64`,
+				`input ${block} 1: 7`,
+				`stream ${ingot} 1: 63 put in, 0 left over`,
+				`process ${ingot} 1: Recipe 0, 7 Runs`,
+				`process ${block} 1: Recipe 1, 0 Runs`,
+				`stream ${block} 1: 7 put in, 0 left over`,
+				`target ${ingot} 1: 63`,
 			].sort(),
 			connections: [
-				`input ${ingot} 1 → stream ${ingot} 1`,
+				`input ${block} 1 → stream ${block} 1`,
 				`stream ${ingot} 1 → target ${ingot} 1`,
-				`stream ${ingot} 1 → process ${block} 1 (left out)`,
-				`process ${block} 1 → stream ${block} 1 (left out)`,
-				`stream ${block} 1 → process ${ingot} 1 (left out)`,
-				`process ${ingot} 1 → stream ${ingot} 1 (left out)`,
+				`stream ${ingot} 1 → process ${block} 1`,
+				`process ${block} 1 → stream ${block} 1`,
+				`stream ${block} 1 → process ${ingot} 1`,
+				`process ${ingot} 1 → stream ${ingot} 1`,
 			].sort(),
 		});
 	});

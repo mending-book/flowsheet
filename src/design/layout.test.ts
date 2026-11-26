@@ -80,11 +80,11 @@ const loop = graph(
 );
 
 /**
- * Iron Ingots made from Blocks of Iron, made from Iron Ingots. The Loop is
- * left out of the results, so an Input covers the Target, and the Block
- * Stream is reached only through the Loop.
+ * Iron Ingots made from Blocks of Iron, made from Iron Ingots, with an Input
+ * into the Stream the Target takes from. The Block Stream is reached only
+ * through the Loop.
  */
-const leftOutLoop = graph(
+const ingotLoop = graph(
 	[
 		["input", "input ingot"],
 		["stream", "ingot"],
@@ -197,7 +197,7 @@ function overlaps(graph: Graph, at: (id: string) => Point): string[] {
 describe("laying out the graph of a Flowsheet", () => {
 	it.each([
 		["a chain of Processes", chain],
-		["a Loop left out of the results", leftOutLoop],
+		["a Loop fed by an Input into the Target's Stream", ingotLoop],
 	])(
 		"puts every Input at the left and every Target at the right, in %s",
 		async (_, graph) => {

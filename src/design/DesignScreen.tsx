@@ -24,7 +24,6 @@ import {
 	replaceTarget,
 	type Stream,
 	streamKey,
-	streamsOf,
 	streamsOfItem,
 	type Target,
 } from "../bundle";
@@ -45,8 +44,8 @@ import { useItemText } from "../useItemText";
 import { flowsheetGraph } from "./graph";
 import { LazyFlowsheetGraph } from "./LazyFlowsheetGraph";
 import {
-	ByproductChoices,
 	MakeInput,
+	OutputStreams,
 	RemoveProcessButton,
 	type ResultActions,
 	recipeAt,
@@ -228,7 +227,7 @@ function FlowsheetDesign({
 	at: number;
 	edit: Edit;
 }) {
-	const streams = streamsOf(flowsheet, bundle.recipes);
+	const { streams } = flowsheet;
 	const change = (change: (flowsheet: Flowsheet) => Flowsheet) =>
 		edit((bundle) => changeFlowsheet(bundle, at, change));
 	const actions = useResultActions(bundle, flowsheet, at, edit);
@@ -663,9 +662,9 @@ function NewTarget({
 
 /**
  * The solved Flowsheet, drawn as a graph and listed: each Process with its
- * Runs, and in rate mode its Machines and its time per Run, or with the
- * problem that leaves it out of the results; then the Inputs and the
- * Leftovers. The graph spans the window; the lists stay in the page's column.
+ * Runs, the Stream each of its Outputs goes into, and in rate mode its
+ * Machines and its time per Run; then the Inputs and the Leftovers. The graph
+ * spans the window; the lists stay in the page's column.
  */
 function Results({
 	bundle,
@@ -677,8 +676,8 @@ function Results({
 	actions: ResultActions;
 }) {
 	const { t } = useTranslation();
-	const { recipeText, streamName } = useItemText(bundle.items);
-	const { per, resultText, runsText, machinesText, problemText } =
+	const { recipeText } = useItemText(bundle.items);
+	const { per, processName, resultText, runsText, machinesText } =
 		useResultText(bundle, flowsheet);
 	const solution = solve(bundle, flowsheet);
 
@@ -712,54 +711,47 @@ function Results({
 								const recipe = recipeAt(bundle, process.recipe);
 								const result = solution.processes[index];
 								if (!result) throw new Error(`No result for Process ${index}`);
-								const problem = result.kind === "runs" ? null : result;
+								const name = processName(index);
 								return (
 									<li
-										key={streamKey(process)}
-										className={`space-y-2 rounded-lg border px-4 py-2 ${problem ? "border-red-300 bg-red-50" : "border-gray-300"}`}
+										// Processes have no ID. A row keeps only a half-typed time per
+										// Run, and only while its field has focus.
+										// biome-ignore lint/suspicious/noArrayIndexKey: see above
+										key={index}
+										className="space-y-2 rounded-lg border border-gray-300 px-4 py-2"
 									>
 										<div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-											{/* Two Processes can use the same Recipe, so each is named by the Stream it fills. */}
 											<div className="space-y-1">
-												<h3 className="font-semibold" title={process.item}>
-													{streamName(process)}
-												</h3>
+												<h3 className="font-semibold">{name}</h3>
 												<p className="text-sm text-gray-600">
 													{recipeText(recipe)}
 												</p>
-												<ByproductChoices
+												<OutputStreams
 													bundle={bundle}
 													flowsheet={flowsheet}
 													process={process}
 													index={index}
-													onChoose={actions.chooseByproduct}
+													onChoose={actions.chooseOutputStream}
 												/>
 											</div>
 											<div className="flex items-center gap-3">
-												{result.kind === "runs" && (
-													<span className="flex gap-3 font-semibold">
-														<span>{runsText(result.runs)}</span>
-														{result.machines && (
-															<span>{machinesText(result.machines)}</span>
-														)}
-													</span>
-												)}
+												<span className="flex gap-3 font-semibold">
+													<span>{runsText(result.runs)}</span>
+													{result.machines && (
+														<span>{machinesText(result.machines)}</span>
+													)}
+												</span>
 												<RemoveProcessButton
-													name={streamName(process)}
+													name={name}
 													onRemove={() => actions.remove(index)}
 												/>
 											</div>
 										</div>
-										{problem && (
-											<p className={problemClass}>
-												{problemText(problem, process)}
-											</p>
-										)}
 										{per && (
 											<TimePerRunField
 												process={process}
 												recipe={recipe}
-												item={streamName(process)}
+												name={name}
 												onChange={(time) =>
 													actions.changeTimePerRun(index, time)
 												}
@@ -802,14 +794,7 @@ function Results({
 					) : (
 						<ul className="space-y-1">
 							{solution.leftovers.map((leftover) => (
-								<li
-									key={
-										leftover.stream === undefined
-											? leftover.item
-											: streamKey({ ...leftover, stream: leftover.stream })
-									}
-									title={leftover.item}
-								>
+								<li key={streamKey(leftover)} title={leftover.item}>
 									{resultText(leftover)}
 								</li>
 							))}

@@ -46,10 +46,11 @@ export interface Recipe {
 }
 
 /**
- * A flow of one Item in a Flowsheet. An Item can have several Streams, told
- * apart by their numbers, from 1. The player sees a Stream named by its Item's
- * display name and its number: Iron Ingot 1, Iron Ingot 2. A number never
- * changes, so when a Stream goes, the numbers of the others stay.
+ * A flow of one Item in a Flowsheet, a node of its graph. An Item can have
+ * several Streams, told apart by their numbers, from 1. The player sees a
+ * Stream named by its Item's display name and its number: Iron Ingot 1, Iron
+ * Ingot 2. A number never changes, so when a Stream goes, the numbers of the
+ * others stay.
  */
 export interface Stream {
 	item: ItemId;
@@ -58,43 +59,41 @@ export interface Stream {
 }
 
 /**
- * An Item, and how much of it a Flowsheet is meant to produce, drawn from the
- * Stream of `item` numbered `stream`: in total mode a whole number above 0, in
- * rate mode a rate above 0 per the Flowsheet's rate unit. A rate is exact, so
- * changing the rate unit and back never changes it, even when the new unit
- * can't write it as a decimal (1 per minute is 1/60 per second).
+ * An Item, and how much of it a Flowsheet is meant to produce, taken out of
+ * the Stream of `item` numbered `stream`: in total mode a whole number above
+ * 0, in rate mode a rate above 0 per the Flowsheet's rate unit. A rate is
+ * exact, so changing the rate unit and back never changes it, even when the
+ * new unit can't write it as a decimal (1 per minute is 1/60 per second).
  */
 export interface Target extends Stream {
 	amount: Fraction;
 }
 
 /**
- * One use of a Recipe, added to fill the Stream of `item` numbered `stream`.
- * `item` is one of the Recipe's Outputs; its other Outputs are Byproducts.
+ * One use of a Recipe, a node of a Flowsheet's graph. What it draws from
+ * Streams and puts into them are the Flowsheet's connections.
  */
-export interface Process extends Stream {
+export interface Process {
 	/**
 	 * The index of its Recipe in the Bundle's `recipes`. The Recipe stays live:
 	 * editing it changes every Process that uses it.
 	 */
 	recipe: number;
 	/**
-	 * The number of the Stream each Ingredient draws from, by the Ingredient's
-	 * Item. An Ingredient the player added to the Recipe later has none here,
-	 * and draws from the first Stream of its Item (see `drawnStream`).
-	 */
-	draws: Record<ItemId, number>;
-	/**
-	 * The number of the Stream each Byproduct the Process sends goes into, by
-	 * the Byproduct's Item, in the order the player sent them. Every other
-	 * Byproduct is a Leftover. Absent when every Byproduct is a Leftover.
-	 */
-	sentByproducts?: Record<ItemId, number>;
-	/**
 	 * How many seconds one Run takes in this Process, in place of its Recipe's
 	 * time per Run, for example for the RPM chosen for this Process.
 	 */
 	timePerRun?: Fraction;
+}
+
+/**
+ * A connection between the Process at index `process` of a Flowsheet and one
+ * of its Streams, an edge of its graph. It carries the Stream's Item: an
+ * Ingredient the Process draws from the Stream, or an Output it puts into it.
+ * A connection whose Item the Recipe no longer has carries nothing.
+ */
+export interface Connection extends Stream {
+	process: number;
 }
 
 /** How many seconds one Run of `process` takes, or undefined when neither it nor its Recipe says. */
@@ -126,9 +125,13 @@ export const secondsPer: Record<RateUnit, number> = {
 };
 
 /**
- * A production plan. Each Target and each Ingredient draws from one Stream,
- * and at most one Process fills each Stream. Two Streams of the same Item
- * never pass Items to each other.
+ * A production plan, stored as the graph the player builds (ADR-0006):
+ * Streams and Processes are its nodes, `draws` and `puts` its edges, and
+ * Targets take amounts out of Streams. Any number of Processes can put into a
+ * Stream and draw from it. Each Ingredient of a Process draws from one or more
+ * Streams of its Item, and each Output goes into one Stream of its Item. Two
+ * Streams of the same Item never pass Items to each other. Every Stream has a
+ * connection or a Target: one with neither is gone.
  */
 export interface Flowsheet {
 	/** The name the player gave the Flowsheet. Empty shows its place in the Bundle instead, such as "Flowsheet 2". */
@@ -137,7 +140,13 @@ export interface Flowsheet {
 	/** The unit of rates in rate mode. Kept in total mode too, for switching back. */
 	rateUnit: RateUnit;
 	targets: Target[];
+	/** In the order they came into the Flowsheet. */
+	streams: Stream[];
 	processes: Process[];
+	/** Each Stream an Ingredient of a Process draws from. */
+	draws: Connection[];
+	/** The Stream each Output of a Process goes into. */
+	puts: Connection[];
 }
 
 export const emptyFlowsheet: Flowsheet = {
@@ -145,7 +154,10 @@ export const emptyFlowsheet: Flowsheet = {
 	mode: "total",
 	rateUnit: "minute",
 	targets: [],
+	streams: [],
 	processes: [],
+	draws: [],
+	puts: [],
 };
 
 /**
@@ -226,9 +238,10 @@ export function addRecipe(bundle: Bundle, recipe: Recipe): Bundle {
 }
 
 /**
- * Puts `recipe` in place of the Recipe at `index`. A Process that uses it
- * forgets where each Byproduct went that the Recipe no longer makes, so the
- * Byproduct is a Leftover if the Recipe makes it again.
+ * Puts `recipe` in place of the Recipe at `index`. Each Process that uses it
+ * connects an Ingredient or Output the Recipe gains as when the Process was
+ * added. A connection whose Item the Recipe no longer has stays, carrying
+ * nothing, and carries again once the Recipe has the Item again.
  */
 export function replaceRecipe(
 	bundle: Bundle,
@@ -241,14 +254,9 @@ export function replaceRecipe(
 	);
 	return {
 		...replaced,
-		flowsheets: replaced.flowsheets.map((flowsheet) => ({
-			...flowsheet,
-			processes: flowsheet.processes.map((process) =>
-				process.recipe === index
-					? forgetUnmadeByproducts(process, recipe)
-					: process,
-			),
-		})),
+		flowsheets: replaced.flowsheets.map((flowsheet) =>
+			connectUnconnected(flowsheet, replaced.recipes),
+		),
 	};
 }
 
@@ -326,35 +334,20 @@ export function setItemUnit(bundle: Bundle, id: ItemId, unit: Unit): Bundle {
 	};
 }
 
-/**
- * Removes an Item, unless a Recipe or a Flowsheet uses it. A Process whose
- * Recipe used the Item as an Ingredient before the player edited it forgets
- * the Stream it drew the Item from.
- */
+/** Removes an Item, unless a Recipe or a Flowsheet uses it. */
 export function deleteItem(bundle: Bundle, id: ItemId): Bundle {
 	if (itemsInUse(bundle).has(id)) return bundle;
-	return {
-		...bundle,
-		items: bundle.items.filter((item) => item.id !== id),
-		flowsheets: bundle.flowsheets.map((flowsheet) => ({
-			...flowsheet,
-			processes: flowsheet.processes.map((process) => {
-				if (!(id in process.draws)) return process;
-				const { [id]: _, ...draws } = process.draws;
-				return { ...process, draws };
-			}),
-		})),
-	};
+	return { ...bundle, items: bundle.items.filter((item) => item.id !== id) };
 }
 
 /**
- * The Items a Recipe or a Flowsheet uses. A Process's Item counts even when
- * its Recipe no longer makes it.
+ * The Items a Recipe or a Flowsheet uses. A Flowsheet uses the Item of each
+ * of its Streams, even one only a connection the Recipe no longer has reaches.
  */
 export function itemsInUse(bundle: Bundle): Set<ItemId> {
 	const items = usedItems(bundle.recipes);
-	for (const { targets, processes } of bundle.flowsheets) {
-		for (const { item } of [...targets, ...processes]) items.add(item);
+	for (const { streams } of bundle.flowsheets) {
+		for (const { item } of streams) items.add(item);
 	}
 	return items;
 }
@@ -489,50 +482,126 @@ export function changeFlowsheet(
 	};
 }
 
+/** Adds `target`, and the Stream it takes from when the Flowsheet lacks it. */
 export function addTarget(flowsheet: Flowsheet, target: Target): Flowsheet {
-	return { ...flowsheet, targets: [...flowsheet.targets, target] };
+	return withStreams(
+		{ ...flowsheet, targets: [...flowsheet.targets, target] },
+		[target],
+	);
 }
 
-/** Puts `target` in place of the Target at `index`. */
+/**
+ * Puts `target` in place of the Target at `index`. The Stream the old Target
+ * took from goes when nothing else connects to it.
+ */
 export function replaceTarget(
 	flowsheet: Flowsheet,
 	index: number,
 	target: Target,
 ): Flowsheet {
-	return {
+	const replaced = {
 		...flowsheet,
 		targets: flowsheet.targets.map((old, i) => (i === index ? target : old)),
 	};
-}
-
-/** Removes the Target at `index`. Processes stay. */
-export function removeTarget(flowsheet: Flowsheet, index: number): Flowsheet {
-	return {
-		...flowsheet,
-		targets: flowsheet.targets.filter((_, i) => i !== index),
-	};
+	return withoutLooseStreams(withStreams(replaced, [target]));
 }
 
 /**
- * Expands the Item of `stream` in the Flowsheet at `index` into a Process
- * that fills that Stream with the Recipe at index `recipe`, its Ingredients
- * drawing from the Streams numbered in `draws`, unless a Process fills that
- * Stream already. The Recipe becomes the Item's Default Recipe.
+ * Removes the Target at `index`. Processes stay. The Stream it took from goes
+ * when nothing else connects to it.
+ */
+export function removeTarget(flowsheet: Flowsheet, index: number): Flowsheet {
+	return withoutLooseStreams({
+		...flowsheet,
+		targets: flowsheet.targets.filter((_, i) => i !== index),
+	});
+}
+
+/**
+ * Makes the Input of `stream`, in the Flowsheet at `index`, with the Recipe at
+ * index `recipe`: adds a Process of it that puts the Output it is made for
+ * into `stream` and every other Output into a new Stream of its Item. Each
+ * Ingredient draws from the Stream of its Item numbered in `draws`, or else
+ * from its Item's first Stream, or a new one when the Item has none. The
+ * Recipe becomes the Item's Default Recipe. Nothing changes when the Recipe
+ * doesn't make the Item.
  */
 export function expandItem(
 	bundle: Bundle,
 	index: number,
-	{ item, stream }: Stream,
+	stream: Stream,
 	recipe: number,
 	draws: Record<ItemId, number>,
 ): Bundle {
-	const flowsheet = bundle.flowsheets[index] ?? emptyFlowsheet;
-	if (isFilled(flowsheet, { item, stream })) return bundle;
-	const expanded = changeFlowsheet(bundle, index, (flowsheet) => ({
-		...flowsheet,
-		processes: [...flowsheet.processes, { recipe, item, stream, draws }],
-	}));
-	return setDefaultRecipe(expanded, item, recipe);
+	const used = bundle.recipes[recipe];
+	if (!used || !makes(used, stream.item)) return bundle;
+	const expanded = changeFlowsheet(bundle, index, (flowsheet) => {
+		const added = withStreams(
+			{ ...flowsheet, processes: [...flowsheet.processes, { recipe }] },
+			[stream],
+		);
+		return connectProcess(added, flowsheet.processes.length, used, {
+			draws,
+			puts: { [stream.item]: stream.stream },
+		});
+	});
+	return setDefaultRecipe(expanded, stream.item, recipe);
+}
+
+/**
+ * Connects each Ingredient and Output of each Process that no connection
+ * carries yet, as when the Process was added: what a Process does when its
+ * Recipe gains an Ingredient or an Output. `recipes` are the Bundle's.
+ * Returns `flowsheet` itself when everything is connected already.
+ */
+export function connectUnconnected(
+	flowsheet: Flowsheet,
+	recipes: Recipe[],
+): Flowsheet {
+	return flowsheet.processes.reduce((connected, process, index) => {
+		const recipe = recipes[process.recipe];
+		return recipe ? connectProcess(connected, index, recipe, {}) : connected;
+	}, flowsheet);
+}
+
+/**
+ * Connects each Ingredient and Output of the Process at `process`, whose
+ * Recipe is `recipe`, that no connection carries yet. An Ingredient draws from
+ * the Stream of its Item numbered in `chosen.draws`, or else from its Item's
+ * first Stream, or a new one when the Item has none. An Output goes into the
+ * Stream numbered in `chosen.puts`, or else into a new Stream of its Item.
+ */
+function connectProcess(
+	flowsheet: Flowsheet,
+	process: number,
+	recipe: Recipe,
+	chosen: { draws?: Record<ItemId, number>; puts?: Record<ItemId, number> },
+): Flowsheet {
+	const has = (connections: Connection[], item: ItemId) =>
+		connections.some(
+			(connection) =>
+				connection.process === process && connection.item === item,
+		);
+	// Ingredients first, so a Recipe that makes its own Ingredient, as a tree
+	// farm does, draws from one Stream and puts into another.
+	let connected = flowsheet;
+	for (const item of new Set(recipe.ingredients.map(({ item }) => item))) {
+		if (has(connected.draws, item)) continue;
+		const stream = chosen.draws?.[item] ?? firstStream(connected.streams, item);
+		connected = withStreams(
+			{ ...connected, draws: [...connected.draws, { process, item, stream }] },
+			[{ item, stream }],
+		);
+	}
+	for (const item of new Set(recipe.outputs.map(({ item }) => item))) {
+		if (has(connected.puts, item)) continue;
+		const stream = chosen.puts?.[item] ?? newStream(connected.streams, item);
+		connected = withStreams(
+			{ ...connected, puts: [...connected.puts, { process, item, stream }] },
+			[{ item, stream }],
+		);
+	}
+	return connected;
 }
 
 /** Names a Stream in text, unlike any other Stream: `minecraft:stick#2`. */
@@ -540,65 +609,42 @@ export function streamKey({ item, stream }: Stream): string {
 	return `${item}#${stream}`;
 }
 
-/** The Byproducts of a Process whose Recipe is `recipe`: the Items of its other Outputs, each once. */
-export function byproductsOf(process: Process, recipe: Recipe): ItemId[] {
-	const made = new Set(recipe.outputs.map(({ item }) => item));
-	return [...made].filter((item) => item !== process.item);
+/** The Streams that the Outputs of the Process at `process` go into. */
+export function outputStreams(flowsheet: Flowsheet, process: number): Stream[] {
+	return flowsheet.puts
+		.filter((put) => put.process === process)
+		.map(({ item, stream }) => ({ item, stream }));
 }
 
-/** The Streams the Process sends Byproducts into. */
-export function sentStreams(process: Process): Stream[] {
-	return Object.entries(process.sentByproducts ?? {}).map(([item, stream]) => ({
-		item,
-		stream,
-	}));
-}
-
-/**
- * Sends the Byproduct of the Process at `index` whose Item is `stream`'s into
- * `stream`, instead of where it went before.
- */
-export function sendByproduct(
+/** The Stream that the `item` Output of the Process at `process` goes into, if it goes into one. */
+export function outputStream(
 	flowsheet: Flowsheet,
-	index: number,
-	{ item, stream }: Stream,
-): Flowsheet {
-	return changeProcess(flowsheet, index, (process) =>
-		item === process.item
-			? process
-			: withSentByproducts(process, {
-					...process.sentByproducts,
-					[item]: stream,
-				}),
-	);
-}
-
-/** Leaves the `item` Byproduct of the Process at `index` as a Leftover. */
-export function leaveByproduct(
-	flowsheet: Flowsheet,
-	index: number,
+	process: number,
 	item: ItemId,
-): Flowsheet {
-	return changeProcess(flowsheet, index, (process) => {
-		const { [item]: _, ...sent } = process.sentByproducts ?? {};
-		return withSentByproducts(process, sent);
-	});
+): Stream | undefined {
+	const put = flowsheet.puts.find(
+		(connection) => connection.process === process && connection.item === item,
+	);
+	return put && { item: put.item, stream: put.stream };
 }
 
 /**
- * `process`, whose Recipe is `recipe`, without the Items it sends that the
- * Recipe doesn't make as Byproducts: what a Process keeps when its Recipe is
- * edited.
+ * Sends the Output of the Process at `process` whose Item is `stream`'s into
+ * `stream`, instead of where it went before. The Stream it went into goes when
+ * nothing else connects to it.
  */
-export function forgetUnmadeByproducts(
-	process: Process,
-	recipe: Recipe,
-): Process {
-	const byproducts = byproductsOf(process, recipe);
-	const sent = Object.entries(process.sentByproducts ?? {}).filter(([item]) =>
-		byproducts.includes(item),
-	);
-	return withSentByproducts(process, Object.fromEntries(sent));
+export function setOutputStream(
+	flowsheet: Flowsheet,
+	process: number,
+	stream: Stream,
+): Flowsheet {
+	const put: Connection = { process, ...stream };
+	const isIt = (connection: Connection) =>
+		connection.process === process && connection.item === stream.item;
+	const puts = flowsheet.puts.some(isIt)
+		? flowsheet.puts.map((connection) => (isIt(connection) ? put : connection))
+		: [...flowsheet.puts, put];
+	return withoutLooseStreams(withStreams({ ...flowsheet, puts }, [stream]));
 }
 
 /** Changes the Process at `index`. */
@@ -615,67 +661,44 @@ function changeProcess(
 	};
 }
 
-/**
- * `process`, sending exactly the Byproducts `sent` into Streams. With none, it
- * has no `sentByproducts`, so a Process has one way to leave them all over.
- */
-function withSentByproducts(
-	process: Process,
-	sent: Record<ItemId, number>,
-): Process {
-	const { sentByproducts: _, ...rest } = process;
-	return Object.keys(sent).length === 0
-		? rest
-		: { ...rest, sentByproducts: sent };
-}
-
-/**
- * The Streams of a Flowsheet: each Stream a Target or an Ingredient draws
- * from, a Process fills, or a Process sends a Byproduct into. Each Item's
- * Streams come together, by number, and the Items in the order they first
- * appear. `recipes` are the Bundle's.
- */
-export function streamsOf(flowsheet: Flowsheet, recipes: Recipe[]): Stream[] {
-	const numbers = new Map<ItemId, Set<number>>();
-	const add = (item: ItemId, stream: number) => {
-		const set = numbers.get(item) ?? new Set<number>();
-		numbers.set(item, set.add(stream));
-	};
-	for (const { item, stream } of flowsheet.targets) add(item, stream);
-	/** Ingredients with no Stream chosen, which draw from their Item's first Stream. */
-	const unchosen: ItemId[] = [];
-	for (const process of flowsheet.processes) {
-		add(process.item, process.stream);
-		const ingredients = recipes[process.recipe]?.ingredients ?? [];
-		for (const { item } of ingredients) {
-			const stream = process.draws[item];
-			if (stream === undefined) unchosen.push(item);
-			else add(item, stream);
-		}
-		for (const { item, stream } of sentStreams(process)) add(item, stream);
+/** `flowsheet` with each of `streams` it lacks, after its own. */
+function withStreams(flowsheet: Flowsheet, streams: Stream[]): Flowsheet {
+	const known = new Set(flowsheet.streams.map(streamKey));
+	const added: Stream[] = [];
+	for (const { item, stream } of streams) {
+		const key = streamKey({ item, stream });
+		if (known.has(key)) continue;
+		known.add(key);
+		added.push({ item, stream });
 	}
-	for (const item of unchosen) if (!numbers.has(item)) add(item, 1);
-	return [...numbers].flatMap(([item, set]) =>
-		[...set].sort((a, b) => a - b).map((stream) => ({ item, stream })),
-	);
-}
-
-/** The Streams of `item` in `streams`. */
-export function streamsOfItem(streams: Stream[], item: ItemId): Stream[] {
-	return streams.filter((stream) => stream.item === item);
+	return added.length === 0
+		? flowsheet
+		: { ...flowsheet, streams: [...flowsheet.streams, ...added] };
 }
 
 /**
- * The number of the Stream of `item` that an Ingredient of `process` draws
- * from, in a Flowsheet whose Streams are `streams`: the Stream chosen for it,
- * or else the first Stream of `item`.
+ * `flowsheet` without the Streams that no Target or connection uses; itself
+ * when every Stream has one.
  */
-export function drawnStream(
-	process: Process,
-	item: ItemId,
-	streams: Stream[],
-): number {
-	return process.draws[item] ?? firstStream(streams, item);
+export function withoutLooseStreams(flowsheet: Flowsheet): Flowsheet {
+	const used = new Set(
+		[...flowsheet.targets, ...flowsheet.draws, ...flowsheet.puts].map(
+			streamKey,
+		),
+	);
+	const streams = flowsheet.streams.filter((stream) =>
+		used.has(streamKey(stream)),
+	);
+	return streams.length === flowsheet.streams.length
+		? flowsheet
+		: { ...flowsheet, streams };
+}
+
+/** The Streams of `item` in `streams`, by number. */
+export function streamsOfItem(streams: Stream[], item: ItemId): Stream[] {
+	return streams
+		.filter((stream) => stream.item === item)
+		.sort((a, b) => a.stream - b.stream);
 }
 
 /**
@@ -694,63 +717,55 @@ export function newStream(streams: Stream[], item: ItemId): number {
 }
 
 /**
- * Whether a Process fills `stream`, even one left out of the results because
- * of a problem.
+ * Removes the Process at `index`, its connections, and every Process that
+ * then no longer leads to any Target, like folding a branch back up. A Stream
+ * nothing connects to any more goes.
  */
-export function isFilled(flowsheet: Flowsheet, stream: Stream): boolean {
-	const key = streamKey(stream);
-	return flowsheet.processes.some((process) => streamKey(process) === key);
-}
-
-/**
- * Removes the Process at `index`, and every Process that then no longer leads
- * to any Target, like folding a branch back up. What the removed Process's
- * Stream lacks becomes an Input again. `recipes` are the Bundle's.
- */
-export function removeProcess(
-	flowsheet: Flowsheet,
-	index: number,
-	recipes: Recipe[],
-): Flowsheet {
-	const removed = new Set(processesRemovedWith(flowsheet, index, recipes));
-	return {
+export function removeProcess(flowsheet: Flowsheet, index: number): Flowsheet {
+	const removed = new Set(processesRemovedWith(flowsheet, index));
+	const kept = [...flowsheet.processes.keys()].filter((i) => !removed.has(i));
+	/** The index each Process that stays moves to. */
+	const moved = new Map(kept.map((old, i) => [old, i]));
+	const reconnected = (connections: Connection[]) =>
+		connections.flatMap((connection) => {
+			const process = moved.get(connection.process);
+			return process === undefined ? [] : [{ ...connection, process }];
+		});
+	return withoutLooseStreams({
 		...flowsheet,
 		processes: flowsheet.processes.filter((_, i) => !removed.has(i)),
-	};
+		draws: reconnected(flowsheet.draws),
+		puts: reconnected(flowsheet.puts),
+	});
 }
 
 /**
  * The indexes of the Processes that removing the Process at `index` removes,
  * in the Flowsheet's order: it, and every Process that then no longer leads to
- * any Target. A Process leads to a Target when a Target draws from the Stream
- * it fills, or when a Process that leads to a Target does.
+ * any Target. A Process leads to a Target when a Target takes from a Stream it
+ * puts into, or when a Process that leads to a Target draws from one.
  */
 export function processesRemovedWith(
 	flowsheet: Flowsheet,
 	index: number,
-	recipes: Recipe[],
 ): number[] {
-	const { targets, processes } = flowsheet;
-	const streams = streamsOf(flowsheet, recipes);
-	/** The Process that fills each Stream, by `streamKey`, once the one at `index` is gone. */
-	const fillers = new Map<string, number>();
-	processes.forEach((process, i) => {
-		if (i !== index) fillers.set(streamKey(process), i);
-	});
-	/** The Processes that lead to a Target. */
 	const kept = new Set<number>();
-	const keepFillerOf = (stream: Stream) => {
-		const filler = fillers.get(streamKey(stream));
-		if (filler === undefined || kept.has(filler)) return;
-		kept.add(filler);
-		const process = processes[filler];
-		if (!process) return;
-		for (const { item } of recipes[process.recipe]?.ingredients ?? []) {
-			keepFillerOf({ item, stream: drawnStream(process, item, streams) });
+	const reached = new Set<string>();
+	const reach = (stream: Stream) => {
+		const key = streamKey(stream);
+		if (reached.has(key)) return;
+		reached.add(key);
+		for (const { process, ...into } of flowsheet.puts) {
+			if (process === index || kept.has(process)) continue;
+			if (streamKey(into) !== key) continue;
+			kept.add(process);
+			for (const draw of flowsheet.draws) {
+				if (draw.process === process) reach(draw);
+			}
 		}
 	};
-	for (const target of targets) keepFillerOf(target);
-	return [...processes.keys()].filter((i) => !kept.has(i));
+	for (const target of flowsheet.targets) reach(target);
+	return [...flowsheet.processes.keys()].filter((i) => !kept.has(i));
 }
 
 /**
