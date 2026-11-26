@@ -64,11 +64,6 @@ export const en = {
 		needsMachine: "Name the Machine.",
 		needsItem: "Enter a Minecraft ID, such as minecraft:iron_ingot.",
 		needsAmount: "Enter a whole number above 0.",
-		timePerRun: "Time per Run (seconds)",
-		timePerRunHint:
-			"Leave it empty for a Recipe without a fixed time, such as a Crafting Table Recipe.",
-		needsTimePerRun: "Enter a number of seconds above 0, or leave it empty.",
-		secondsPerRun: "{{time}} s per Run",
 		chance: "Chance",
 		chancePercent: "Chance in percent",
 		percent: "%",
@@ -100,6 +95,8 @@ export const en = {
 		name: "Name",
 		delete: "Delete this Flowsheet",
 		confirmDelete: "Delete {{name}}?",
+		chooseMode: "Which mode should the new Flowsheet use?",
+		cancel: "Cancel",
 	},
 	design: {
 		noItems:
@@ -112,6 +109,8 @@ export const en = {
 		total: "Total",
 		rate: "Rate",
 		rateUnit: "Unit",
+		modeKept:
+			"A Flowsheet keeps its mode. To plan in the other mode, add a new Flowsheet.",
 		per: {
 			second: "per second",
 			minute: "per minute",
@@ -141,13 +140,7 @@ export const en = {
 		noProcesses: "No Processes yet. Make an Input with a Recipe to add one.",
 		runs: "Runs: {{runs}}",
 		runsPer: "Runs: {{runs}} {{per}}",
-		machines: "Machines: {{machines}}",
 		amountPer: "{{amount}} {{per}}",
-		timePerRun: "Time per Run",
-		timePerRunOf: "Time per Run of the Process {{process}}, in seconds",
-		seconds: "s",
-		recipeTime: "(Recipe: {{time}} s)",
-		recipeNoTime: "(Recipe: none)",
 		removeProcessOf: "Remove the Process {{process}}",
 		confirmRemoveProcess: "Remove the Process {{process}}?",
 		alsoRemoved:
@@ -158,6 +151,19 @@ export const en = {
 		alsoDrawFrom: "Also draw from…",
 		alsoDrawFromOf: "Draw {{item}} from another Stream too",
 		outputGoesInto: "{{item}} goes into",
+		fixed: "{{amount}} · fixed",
+		fixedRuns: "Fixed Runs",
+		fixedRunsOf: "Fixed Runs of the Process {{process}}",
+		fixedOutput: "Fixed output",
+		fixedOutputOf: "Fixed output of {{item}} from the Process {{process}}",
+		fixedOutputItemOf: "Output the Process {{process}} is fixed by",
+		fixedAmount: "Fixed amount",
+		fixedAmountOf: "Fixed amount of {{stream}}",
+		unfix: "Unfix",
+		unfixOf: "Unfix {{name}}",
+		needsWhole: "Enter a whole number, 0 or above.",
+		needsNumber: "Enter a number, 0 or above.",
+		made: "Made: {{amount}}",
 		invalidDraw:
 			"Draws {{item}} from {{stream}}, but the Recipe no longer has {{item}} as an Ingredient, so this connection carries nothing.",
 		invalidPut:
@@ -167,7 +173,7 @@ export const en = {
 			"These Processes no longer lead to any Target, so this change removes them: {{processes}}. Go ahead?",
 		streams: "Streams",
 		streamsHint:
-			"Draw from moves everything that draws from a Stream onto another Stream of its Item at once. Making a Stream with a Recipe adds a Process that puts into it, also when one does already.",
+			"Fix how much a Stream gets from the Processes that put into it, and the rest is worked out around it; an empty field shows the worked-out amount. Draw from moves everything that draws from a Stream onto another Stream of its Item at once. Making a Stream with a Recipe adds a Process that puts into it, also when one does already.",
 		drawFrom: "Draw from…",
 		drawFromOf:
 			"Make everything that draws from {{stream}} draw from another Stream",

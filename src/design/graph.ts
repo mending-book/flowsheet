@@ -29,6 +29,8 @@ export type GraphNode =
 			id: string;
 			item: ItemId;
 			stream: number;
+			/** What the Processes put into the Stream. */
+			made: Fraction;
 			/** Everything put into the Stream. */
 			putIn: Fraction;
 			/** What is put in beyond what is drawn out. */
@@ -96,7 +98,13 @@ export function flowsheetGraph(
 		if (!streams.has(key)) {
 			const { item, stream: number } = stream;
 			const zero = Fraction.zero;
-			streams.set(key, { item, stream: number, putIn: zero, leftover: zero });
+			streams.set(key, {
+				item,
+				stream: number,
+				made: zero,
+				putIn: zero,
+				leftover: zero,
+			});
 		}
 		return `stream:${key}`;
 	};
@@ -131,9 +139,9 @@ export function flowsheetGraph(
 		nodes.push({ kind: "target", id, index, item, stream, amount });
 		connect(streamId({ item, stream }), id);
 	});
-	for (const { item, stream, putIn, leftover } of streams.values()) {
+	for (const { item, stream, made, putIn, leftover } of streams.values()) {
 		const id = streamId({ item, stream });
-		nodes.push({ kind: "stream", id, item, stream, putIn, leftover });
+		nodes.push({ kind: "stream", id, item, stream, made, putIn, leftover });
 	}
 
 	return { nodes, edges: [...edges.values()] };

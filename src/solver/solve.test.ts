@@ -5,14 +5,14 @@ import {
 	type Connection,
 	changeConnections,
 	changeFlowsheet,
-	changeMode,
 	changeRateUnit,
-	changeTimePerRun,
 	deleteRecipe,
 	disconnect,
 	drawFrom,
 	expandItem,
 	type Flowsheet,
+	fixProcess,
+	fixStream,
 	type ItemId,
 	moveDraw,
 	newStream,
@@ -61,11 +61,6 @@ function show(solution: Solution) {
 		inputs: amounts(solution.inputs),
 		leftovers: amounts(solution.leftovers),
 	};
-}
-
-/** The Machine count of each Process in `solution`, or null where it has none. */
-function machines(solution: Solution) {
-	return solution.processes.map(({ machines }) => machines?.toString() ?? null);
 }
 
 /** The exact amount written as `text`, such as `2.5`. */
@@ -384,6 +379,7 @@ describe("choosing how the Processes run", () => {
 		expect(solution.streams).toContainEqual({
 			item: c,
 			stream: 2,
+			made: Fraction.zero,
 			putIn: Fraction.zero,
 			leftover: Fraction.zero,
 		});
@@ -441,15 +437,14 @@ describe("separate Streams of the same Item", () => {
 describe("solving a Flowsheet in rate mode", () => {
 	const ingot = "minecraft:iron_ingot";
 	const sheet = "create:iron_sheet";
-	/** Makes 1 Iron Sheet per Run, in 2.5 seconds. */
+	/** Makes 1 Iron Sheet per Run. */
 	const pressing: Recipe = {
 		machine: "Pressing",
 		ingredients: [{ item: ingot, amount: 1 }],
 		outputs: [{ item: sheet, amount: 1 }],
-		timePerRun: decimal("2.5"),
 	};
 
-	it("needs 0.5 Runs per second and 2 Machines for 30 per minute from a Recipe that makes 1 per Run in 2.5 seconds", () => {
+	it("needs 30 Runs per minute for 30 per minute from a Recipe that makes 1 per Run", () => {
 		const bundle = bundleOf([pressing], {
 			mode: "rate",
 			rateUnit: "minute",
@@ -457,15 +452,11 @@ describe("solving a Flowsheet in rate mode", () => {
 			processes: [fills(0, [sheet, 1], [[ingot, 1]])],
 		});
 
-		const solution = solveFirst(bundle);
-		expect(show(solution)).toEqual({
-			// per minute: 0.5 Runs per second
+		expect(show(solveFirst(bundle))).toEqual({
 			runs: ["30"],
 			inputs: [[ingot, 1, "30"]],
 			leftovers: [],
 		});
-		// 0.5 Runs per second × 2.5 seconds = 1.25, rounded up
-		expect(machines(solution)).toEqual(["2"]);
 	});
 
 	it("keeps each Target's rate when the rate unit changes, and gives Runs per the new unit", () => {
@@ -479,16 +470,14 @@ describe("solving a Flowsheet in rate mode", () => {
 			changeRateUnit(flowsheet, "second"),
 		);
 
-		const solution = solveFirst(perSecond);
 		expect(perSecond.flowsheets[0]?.targets).toEqual([
 			target([sheet, 1], decimal("0.5")),
 		]);
-		expect(show(solution)).toEqual({
+		expect(show(solveFirst(perSecond))).toEqual({
 			runs: ["1/2"],
 			inputs: [[ingot, 1, "1/2"]],
 			leftovers: [],
 		});
-		expect(machines(solution)).toEqual(["2"]);
 	});
 
 	it("keeps a Target's rate exactly, even where the new unit can't write it as a decimal", () => {
@@ -511,56 +500,6 @@ describe("solving a Flowsheet in rate mode", () => {
 		expect(show(solveFirst(perSecond))).toMatchObject({ runs: ["1/60"] });
 		expect(show(solveFirst(perHour))).toMatchObject({ runs: ["60"] });
 		expect(perMinute.flowsheets[0]?.targets).toEqual([target([sheet, 1], 1)]);
-	});
-
-	/** Makes 1 Iron Ingot per Run, in 10 seconds. */
-	const smelting: Recipe = {
-		machine: "Furnace",
-		ingredients: [{ item: "minecraft:raw_iron", amount: 1 }],
-		outputs: [{ item: ingot, amount: 1 }],
-		timePerRun: decimal("10"),
-	};
-	const sheets: FlowsheetSketch = {
-		mode: "rate",
-		rateUnit: "minute",
-		targets: [target([sheet, 1], 30)],
-		processes: [
-			fills(0, [sheet, 1], [[ingot, 1]]),
-			fills(1, [ingot, 1], [["minecraft:raw_iron", 1]]),
-		],
-	};
-
-	it("counts a Process's Machines with its own time per Run, in place of its Recipe's", () => {
-		const bundle = bundleOf([pressing, smelting], sheets);
-		const faster = changeFlowsheet(bundle, 0, (flowsheet) =>
-			changeTimePerRun(flowsheet, 0, decimal("1")),
-		);
-
-		expect(machines(solveFirst(bundle))).toEqual(["2", "5"]);
-		// 0.5 Runs per second × 1 second
-		expect(machines(solveFirst(faster))).toEqual(["1", "5"]);
-	});
-
-	const sticks: FlowsheetSketch = {
-		mode: "rate",
-		rateUnit: "minute",
-		targets: [target([stick, 1], 60)],
-		processes: [fills(makeSticks, [stick, 1], [[planks, 1]])],
-	};
-
-	it("counts no Machines for a Process whose Recipe has no time per Run", () => {
-		expect(machines(solveFirst(bundleOf(woodworking, sticks)))).toEqual([null]);
-	});
-
-	it("counts Machines for a Process with its own time per Run, even when its Recipe has none", () => {
-		const bundle = changeFlowsheet(
-			bundleOf(woodworking, sticks),
-			0,
-			(flowsheet) => changeTimePerRun(flowsheet, 0, decimal("0.5")),
-		);
-
-		// 15 Runs per minute is 0.25 per second, × 0.5 seconds = 0.125, rounded up
-		expect(machines(solveFirst(bundle))).toEqual(["1"]);
 	});
 
 	it("doesn't round Runs, and gives Inputs and Leftovers per the rate unit", () => {
@@ -586,46 +525,6 @@ describe("solving a Flowsheet in rate mode", () => {
 			runs: ["3/2"],
 			inputs: [[water, 1, "3"]],
 			leftovers: [[oxygen, 1, "3/2"]],
-		});
-	});
-
-	describe("switching modes", () => {
-		it("rounds each Target up to a whole number when switching to total mode, and counts no Machines", () => {
-			const bundle = bundleOf([pressing], {
-				mode: "rate",
-				rateUnit: "second",
-				targets: [target([sheet, 1], decimal("0.5"))],
-				processes: [fills(0, [sheet, 1], [[ingot, 1]])],
-			});
-			const total = changeFlowsheet(bundle, 0, (flowsheet) =>
-				changeMode(flowsheet, "total"),
-			);
-
-			const solution = solveFirst(total);
-			expect(total.flowsheets[0]?.targets).toEqual([target([sheet, 1], 1)]);
-			expect(show(solution)).toEqual({
-				runs: ["1"],
-				inputs: [[ingot, 1, "1"]],
-				leftovers: [],
-			});
-			expect(machines(solution)).toEqual([null]);
-		});
-
-		it("keeps each Target's number when switching to rate mode, as a rate per the rate unit", () => {
-			const bundle = bundleOf([pressing], {
-				mode: "total",
-				rateUnit: "minute",
-				targets: [target([sheet, 1], 64)],
-				processes: [fills(0, [sheet, 1], [[ingot, 1]])],
-			});
-			const rate = changeFlowsheet(bundle, 0, (flowsheet) =>
-				changeMode(flowsheet, "rate"),
-			);
-
-			const solution = solveFirst(rate);
-			expect(show(solution)).toMatchObject({ runs: ["64"] });
-			// 64 per minute is 16/15 Runs per second, × 2.5 seconds = 8/3, rounded up
-			expect(machines(solution)).toEqual(["3"]);
 		});
 	});
 });
@@ -1051,6 +950,32 @@ describe("the Streams of a solved Flowsheet", () => {
 			[`${planks} 1`]: "8 put in, 3 left over",
 			// An Input covers exactly what is drawn.
 			[`${log} 1`]: "2 put in, 0 left over",
+		});
+	});
+
+	it("says how much of what is put in the Processes make, which a fixed Stream counts beyond its amount as left over", () => {
+		const bundle = bundleOf(woodworking, {
+			targets: [target([stick, 1], 12)],
+			processes: [fills(makeSticks, [stick, 1], [[planks, 1]])],
+		});
+		const fixed = changeFlowsheet(bundle, 0, (flowsheet) =>
+			fixStream(flowsheet, { item: stick, stream: 1 }, Fraction.of(10)),
+		);
+		const made = (solution: Solution) =>
+			solution.streams.map(({ item, made }) => [item, made.toString()]);
+
+		expect(made(solveFirst(bundle))).toEqual([
+			[stick, "12"],
+			[planks, "0"],
+		]);
+		// 3 Runs make 12 Sticks, 2 beyond the 10 fixed; an Input of 2 makes up
+		// the 12 taken out.
+		expect(made(solveFirst(fixed))).toEqual([
+			[stick, "12"],
+			[planks, "0"],
+		]);
+		expect(streamsOf(solveFirst(fixed))).toMatchObject({
+			[`${stick} 1`]: "14 put in, 2 left over",
 		});
 	});
 
@@ -1801,6 +1726,311 @@ describe("a Flowsheet with a Loop", () => {
 		});
 		// The Iron Block Process only fed the Iron Ingot Process.
 		expect(removeAt(0).flowsheets[0]?.processes).toEqual([]);
+	});
+});
+
+describe("fixed amounts", () => {
+	/** `bundle` with its first Flowsheet's Process at `index` fixed at `amount`, or unfixed with null. */
+	const fixAt = (bundle: Bundle, index: number, amount: Fraction | null) =>
+		changeFlowsheet(bundle, 0, (flowsheet) =>
+			fixProcess(flowsheet, index, amount && { runs: amount }, bundle.recipes),
+		);
+
+	describe("a Process fixed at its Runs, beside another that puts into its Stream", () => {
+		const [a, b, c, d] = ["a", "b", "c", "d"].map((name) => `test:${name}`) as [
+			ItemId,
+			ItemId,
+			ItemId,
+			ItemId,
+		];
+		// 1 a → 1 c, added first, and 1 b → 1 c + 1 d.
+		const bundle = bundleOf(
+			[
+				crafting([[a, 1]], [[c, 1]]),
+				crafting(
+					[[b, 1]],
+					[
+						[c, 1],
+						[d, 1],
+					],
+				),
+			],
+			{
+				targets: [target([c, 1], 5)],
+				processes: [fills(0, [c, 1], [[a, 1]]), fills(1, [c, 1], [[b, 1]])],
+			},
+		);
+
+		it("leaves the need to the Process added first while nothing is fixed", () => {
+			expect(show(solveFirst(bundle))).toEqual({
+				runs: ["5", "0"],
+				inputs: [
+					[a, 1, "5"],
+					[b, 1, "0"],
+				],
+				leftovers: [],
+			});
+		});
+
+		it("runs as fixed, and the other Process covers the rest", () => {
+			expect(show(solveFirst(fixAt(bundle, 1, Fraction.of(2))))).toEqual({
+				runs: ["3", "2"],
+				inputs: [
+					[a, 1, "3"],
+					[b, 1, "2"],
+				],
+				leftovers: [[d, 1, "2"]],
+			});
+		});
+
+		it("goes back to the worked-out Runs once unfixed", () => {
+			const unfixed = fixAt(fixAt(bundle, 1, Fraction.of(2)), 1, null);
+
+			expect(unfixed).toEqual(bundle);
+		});
+	});
+
+	describe("a Stream fixed at an amount, with 12 Sticks taken out of it", () => {
+		// 2 Planks → 4 Sticks fills Stick 1 in 3 Runs while nothing is fixed.
+		const sticks: FlowsheetSketch = {
+			targets: [target([stick, 1], 12)],
+			processes: [fills(makeSticks, [stick, 1], [[planks, 1]])],
+		};
+		const fixStick1 = (bundle: Bundle, amount: Fraction | null) =>
+			changeFlowsheet(bundle, 0, (flowsheet) =>
+				fixStream(flowsheet, { item: stick, stream: 1 }, amount),
+			);
+		const bundle = bundleOf(woodworking, sticks);
+
+		it("leaves what it has beyond what is taken out over: 20 Sticks take 5 Runs and leave 8", () => {
+			expect(show(solveFirst(fixStick1(bundle, Fraction.of(20))))).toEqual({
+				runs: ["5"],
+				inputs: [[planks, 1, "10"]],
+				leftovers: [[stick, 1, "8"]],
+			});
+		});
+
+		it("needs what is taken out beyond it as Input: 8 Sticks take 2 Runs and need 4 more", () => {
+			expect(show(solveFirst(fixStick1(bundle, Fraction.of(8))))).toEqual({
+				runs: ["2"],
+				inputs: [
+					[stick, 1, "4"],
+					[planks, 1, "4"],
+				],
+				leftovers: [],
+			});
+		});
+
+		it("in total mode, runs the fewest whole Runs that make it, and leaves what they make beyond it over", () => {
+			// 3 Runs make 12 Sticks: 10 go into Stick 1, which lacks 2 of the 12 taken out.
+			expect(show(solveFirst(fixStick1(bundle, Fraction.of(10))))).toEqual({
+				runs: ["3"],
+				inputs: [
+					[stick, 1, "2"],
+					[planks, 1, "6"],
+				],
+				leftovers: [[stick, 1, "2"]],
+			});
+		});
+
+		it("in rate mode, runs exactly for it", () => {
+			const perMinute = bundleOf(woodworking, { ...sticks, mode: "rate" });
+
+			expect(show(solveFirst(fixStick1(perMinute, Fraction.of(10))))).toEqual({
+				runs: ["5/2"],
+				inputs: [
+					[stick, 1, "2"],
+					[planks, 1, "5"],
+				],
+				leftovers: [],
+			});
+		});
+
+		it("keeps its rate when the rate unit changes", () => {
+			const perMinute = bundleOf(woodworking, { ...sticks, mode: "rate" });
+			const perHour = changeFlowsheet(
+				fixStick1(perMinute, Fraction.of(10)),
+				0,
+				(flowsheet) => changeRateUnit(flowsheet, "hour"),
+			);
+
+			expect(show(solveFirst(perHour))).toEqual({
+				runs: ["150"],
+				inputs: [
+					[stick, 1, "120"],
+					[planks, 1, "300"],
+				],
+				leftovers: [],
+			});
+		});
+
+		it("gets only what its Processes make when they are fixed to make less", () => {
+			const fixed = changeFlowsheet(
+				fixStick1(bundle, Fraction.of(20)),
+				0,
+				(flowsheet) =>
+					fixProcess(flowsheet, 0, { runs: Fraction.of(2) }, woodworking),
+			);
+
+			expect(show(solveFirst(fixed))).toEqual({
+				runs: ["2"],
+				inputs: [
+					[stick, 1, "4"],
+					[planks, 1, "4"],
+				],
+				leftovers: [],
+			});
+		});
+
+		it("leaves over what its Processes are fixed to make beyond it", () => {
+			const fixed = changeFlowsheet(
+				fixStick1(bundle, Fraction.of(10)),
+				0,
+				(flowsheet) =>
+					fixProcess(flowsheet, 0, { runs: Fraction.of(5) }, woodworking),
+			);
+
+			// 5 Runs make 20 Sticks: 10 go into Stick 1, which lacks 2 of the 12 taken out.
+			expect(show(solveFirst(fixed))).toEqual({
+				runs: ["5"],
+				inputs: [
+					[stick, 1, "2"],
+					[planks, 1, "10"],
+				],
+				leftovers: [[stick, 1, "10"]],
+			});
+		});
+
+		it("is unfixed once no Process puts into it", () => {
+			const fixed = fixStick1(bundle, Fraction.of(20));
+			const removed = changeFlowsheet(fixed, 0, (flowsheet) =>
+				removeProcess(flowsheet, 0),
+			);
+			const moved = sendOutput(fixed, 0, { item: stick, stream: 2 });
+
+			// A Process that puts into it again finds it worked out.
+			const madeAgain = expandItem(
+				removed,
+				0,
+				{ item: stick, stream: 1 },
+				makeSticks,
+				{},
+			);
+			const movedBack = sendOutput(moved, 0, { item: stick, stream: 1 });
+			for (const again of [madeAgain, movedBack]) {
+				expect(show(solveFirst(again))).toMatchObject({ runs: ["3"] });
+			}
+		});
+
+		it("can't be fixed while no Process puts into it", () => {
+			const planks1 = { item: planks, stream: 1 };
+			const fixed = changeFlowsheet(bundle, 0, (flowsheet) =>
+				fixStream(flowsheet, planks1, Fraction.of(4)),
+			);
+
+			expect(fixed).toEqual(bundle);
+		});
+
+		it("goes back to the worked-out amount once unfixed", () => {
+			expect(fixStick1(fixStick1(bundle, Fraction.of(20)), null)).toEqual(
+				bundle,
+			);
+		});
+	});
+
+	describe("a Process in rate mode", () => {
+		const sawdust = "mekanism:sawdust";
+		/** 1 Log → 6 Oak Planks + 1 Sawdust. */
+		const sawmill = recipe(
+			"Precision Sawmill",
+			[[log, 1]],
+			[
+				[planks, 6],
+				[sawdust, 1],
+			],
+		);
+		/** 180 Planks per minute, which the sawmill makes in 30 Runs per minute. */
+		const sawing = (recipes: Recipe[]) =>
+			bundleOf(recipes, {
+				mode: "rate",
+				rateUnit: "minute",
+				targets: [target([planks, 1], 180)],
+				processes: [
+					process(
+						0,
+						[[log, 1]],
+						[
+							[planks, 1],
+							[sawdust, 1],
+						],
+					),
+				],
+			});
+		const bundle = sawing([sawmill]);
+		/** `bundle` with its Process fixed at `rate` of its `output` per minute, or unfixed with null. */
+		const fixRate = (bundle: Bundle, output: ItemId, rate: Fraction | null) =>
+			changeFlowsheet(bundle, 0, (flowsheet) =>
+				fixProcess(flowsheet, 0, rate && { output, rate }, bundle.recipes),
+			);
+		const at120Planks = {
+			runs: ["20"],
+			// The 60 Planks per minute the sawmill doesn't make of the 180
+			inputs: [
+				[planks, 1, "60"],
+				[log, 1, "20"],
+			],
+			leftovers: [[sawdust, 1, "20"]],
+		};
+
+		it("is fixed at how much of one of its Outputs it makes per the rate unit: 120 Planks per minute, 6 a Run, are 20 Runs", () => {
+			expect(
+				show(solveFirst(fixRate(bundle, planks, Fraction.of(120)))),
+			).toEqual(at120Planks);
+		});
+
+		it("can be fixed by any of its Outputs: 30 Sawdust per minute are 30 Runs", () => {
+			expect(
+				show(solveFirst(fixRate(bundle, sawdust, Fraction.of(30)))),
+			).toEqual({
+				runs: ["30"],
+				inputs: [[log, 1, "30"]],
+				leftovers: [[sawdust, 1, "30"]],
+			});
+		});
+
+		it("keeps its rate when the rate unit changes", () => {
+			const perHour = changeFlowsheet(
+				fixRate(bundle, planks, Fraction.of(120)),
+				0,
+				(flowsheet) => changeRateUnit(flowsheet, "hour"),
+			);
+
+			expect(show(solveFirst(perHour))).toMatchObject({ runs: ["1200"] });
+		});
+
+		it("can't be fixed by an Item it doesn't make", () => {
+			expect(fixRate(bundle, log, Fraction.of(10))).toEqual(bundle);
+		});
+
+		it("is unfixed when its Recipe no longer makes the Output it is fixed by", () => {
+			const fixed = fixRate(bundle, sawdust, Fraction.of(30));
+			const withoutSawdust = replaceRecipe(fixed, 0, {
+				...sawmill,
+				outputs: [{ item: planks, amount: 6 }],
+			});
+			const withSawdustAgain = replaceRecipe(withoutSawdust, 0, sawmill);
+
+			// 180 Planks per minute, worked out
+			expect(show(solveFirst(withSawdustAgain))).toMatchObject({
+				runs: ["30"],
+			});
+		});
+
+		it("goes back to the worked-out Runs once unfixed", () => {
+			const fixed = fixRate(bundle, planks, Fraction.of(120));
+
+			expect(fixRate(fixed, planks, null)).toEqual(bundle);
+		});
 	});
 });
 

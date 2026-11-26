@@ -4,10 +4,9 @@ import {
 	type Flowsheet,
 	type ItemId,
 	type Output,
+	type Recipe,
 	type Stream,
-	secondsPer,
 	streamKey,
-	timePerRun,
 } from "../bundle";
 import { Fraction } from "../fraction";
 import { type Linear, solveProgram } from "./lp";
@@ -21,8 +20,7 @@ export interface StreamAmount extends Stream {
 export interface Solution {
 	/**
 	 * What came of each of the Flowsheet's Processes, in the same order: its
-	 * Runs, in total or in rate mode per the Flowsheet's rate unit, and its
-	 * Machines.
+	 * Runs, in total or in rate mode per the Flowsheet's rate unit.
 	 */
 	processes: ProcessResult[];
 	/**
@@ -42,29 +40,33 @@ export interface Solution {
  * out plus `leftover`.
  */
 export interface StreamBalance extends Stream {
+	/** What the Processes put into the Stream. */
+	made: Fraction;
 	/** Everything put into the Stream: by the Processes, and as an Input. */
 	putIn: Fraction;
 	/** What is put in beyond what is drawn out. */
 	leftover: Fraction;
 }
 
-/** What a Process comes to: its Runs and its Machines. */
+/** What a Process comes to: its Runs. */
 export interface ProcessResult {
 	runs: Fraction;
-	/** How many Machines it needs: null in total mode, and with no time per Run. */
-	machines: Fraction | null;
 }
 
 /**
  * Solves a Flowsheet of `bundle`: how many Runs each Process needs, the
- * Inputs, and the Leftovers, and in rate mode how many Machines each Process
- * needs. Each Stream balances: what goes in equals what is drawn out plus
- * Leftover. A connection whose Item the Process's Recipe no longer has
- * carries nothing.
+ * Inputs, and the Leftovers. Each Stream balances: what goes in equals what
+ * is drawn out plus Leftover. A connection whose Item the Process's Recipe no
+ * longer has carries nothing.
  *
- * The Targets usually leave many ways to run the Processes. Of those, the
- * solution is the first that is best in each of these, in turn (ADR-0006):
+ * A fixed Process runs exactly as fixed: in rate mode, as often as makes its
+ * fixed rate of its fixed Output. The Targets usually leave many ways to run
+ * the other Processes. Of those, the solution is the first that is best in
+ * each of these, in turn (ADR-0006):
  *
+ * 0. Each fixed Stream gets its amount from its Processes, as near as they
+ *    can make it: first the least they fall short of it, then the least they
+ *    make beyond it. What they make beyond it is left over, not drawn.
  * 1. Processes cover what they can: a Stream that a Process puts into gets
  *    Input only for what its Processes can't make, as when a Loop uses more
  *    than it makes. The Streams nearer the Targets are covered first, so such
@@ -138,6 +140,14 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 	const inputOf = (stream: number) => firstOfStreams + 2 * stream;
 	const leftoverOf = (stream: number) => firstOfStreams + 2 * stream + 1;
 	variables += 2 * streams.length;
+	/**
+	 * The variables of each fixed Stream, by its index: how much its Processes
+	 * put in short of its amount, and beyond it.
+	 */
+	const fixedStreams = new Map<number, { short: number; over: number }>();
+	streams.forEach(({ fixed }, s) => {
+		if (fixed) fixedStreams.set(s, { short: variables++, over: variables++ });
+	});
 
 	const indexOf = new Map(streams.map((stream, i) => [streamKey(stream), i]));
 	const streamAt = (stream: Stream) => {
@@ -184,6 +194,26 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 		const key = `${draw.process} ${draw.item}`;
 		const row = shareRows.get(key) ?? new Map([[runsOf(draw.process), amount]]);
 		shareRows.set(key, addTo(row, share, Fraction.of(-1)));
+	});
+	// A fixed Stream gets its amount from its Processes, as near as they can
+	// make it: what they put in, plus what they fall short, less what they put
+	// in beyond it, is its amount. What they put in beyond it doesn't go to what
+	// is drawn from the Stream: it is left over.
+	const fixedRows = [...fixedStreams].map(([s, { short, over }]) => {
+		const stream = streams[s];
+		if (!stream?.fixed) throw new Error(`No fixed Stream ${s}`);
+		const expression: Linear = new Map([
+			[short, one],
+			[over, Fraction.of(-1)],
+		]);
+		for (const put of puts) {
+			if (streamKey(put) !== streamKey(stream)) continue;
+			const amount =
+				perRunAt(put.process).outputs.get(put.item) ?? Fraction.zero;
+			addTo(expression, runsOf(put.process), amount);
+		}
+		addTo(balanceOf(stream).expression, over, Fraction.of(-1));
+		return { expression, value: stream.fixed };
 	});
 
 	// In total mode, once Runs are whole, each Stream's Input comes in steps of
@@ -248,7 +278,18 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 	const runsByDistance = allRuns.toSorted(
 		(a, b) => distanceOf(a) - distanceOf(b),
 	);
+	/** The `which` variable of each fixed Stream, each by what one of its Items counts for. */
+	const ofFixed = (which: "short" | "over"): Linear =>
+		new Map(
+			[...fixedStreams].map(([s, variables]) => {
+				const stream = streams[s];
+				if (!stream) throw new Error(`No Stream ${s}`);
+				return [variables[which], weightOf(stream)];
+			}),
+		);
 	const objectives: Linear[] = [
+		ofFixed("short"),
+		ofFixed("over"),
 		...levels.map((level) =>
 			inputOfAll(level.filter((stream) => covered.has(streamKey(stream)))),
 		),
@@ -260,6 +301,19 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 		),
 	];
 
+	/**
+	 * The Runs the player fixed the Process at `index` at: in rate mode, those
+	 * that make its fixed rate of its fixed Output. Null when it isn't fixed, or
+	 * its Recipe makes none of that Output.
+	 */
+	const fixedRuns = (index: number) => {
+		const fixed = processes[index]?.fixed;
+		if (!fixed) return null;
+		if ("runs" in fixed) return fixed.runs;
+		const perRunMade = perRunAt(index).outputs.get(fixed.output);
+		return perRunMade?.isPositive() ? fixed.rate.dividedBy(perRunMade) : null;
+	};
+
 	const x = solveProgram({
 		variables,
 		rows: [
@@ -268,6 +322,13 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 				expression,
 				value: Fraction.zero,
 			})),
+			...fixedRows,
+			...processes.flatMap((_, p) => {
+				const runs = fixedRuns(p);
+				return runs
+					? [{ expression: new Map([[runsOf(p), one]]), value: runs }]
+					: [];
+			}),
 		],
 		objectives,
 		whole: [
@@ -281,36 +342,31 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 	/** The value of `variable` in the solution. */
 	const solved = (variable: number) => x[variable] ?? Fraction.zero;
 
-	const rateMode = flowsheet.mode === "rate";
-	const unitSeconds = Fraction.of(secondsPer[flowsheet.rateUnit]);
-	/** How many Machines the Process at `index` needs to run `runs` times per the rate unit. */
-	const machinesFor = (index: number, runs: Fraction) => {
-		const process = processes[index];
-		if (!process) throw new Error(`No Process ${index}`);
-		const time = timePerRun(process, perRunAt(index).recipe);
-		if (!rateMode || !time) return null;
-		return runs.dividedBy(unitSeconds).times(time).ceil();
+	/** What is left over in the Stream at `s`: with a fixed amount, also what its Processes put in beyond it. */
+	const leftoverAt = (s: number) => {
+		const over = fixedStreams.get(s)?.over;
+		const leftover = solved(leftoverOf(s));
+		return over === undefined ? leftover : leftover.plus(solved(over));
 	};
 	const drawn = new Set([...targets, ...draws].map(streamKey));
 	const ordered = byItem(streams);
 	const amountsOf = (of: (stream: number) => Fraction) =>
 		ordered.map((stream) => ({ ...stream, amount: of(streamAt(stream)) }));
 	return {
-		processes: processes.map((_, index): ProcessResult => {
-			const runs = solved(runsOf(index));
-			return { runs, machines: machinesFor(index, runs) };
-		}),
+		processes: processes.map(
+			(_, index): ProcessResult => ({ runs: solved(runsOf(index)) }),
+		),
 		inputs: amountsOf(inputAt).filter(
 			(input) =>
 				input.amount.isPositive() ||
 				(drawn.has(streamKey(input)) && !covered.has(streamKey(input))),
 		),
-		leftovers: amountsOf((s) => solved(leftoverOf(s))).filter(({ amount }) =>
+		leftovers: amountsOf(leftoverAt).filter(({ amount }) =>
 			amount.isPositive(),
 		),
 		streams: ordered.map((stream): StreamBalance => {
 			const key = streamKey(stream);
-			const putIn = puts
+			const made = puts
 				.filter((put) => streamKey(put) === key)
 				.reduce(
 					(total, put) =>
@@ -319,12 +375,13 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 								perRunAt(put.process).outputs.get(put.item) ?? Fraction.zero,
 							),
 						),
-					inputAt(streamAt(stream)),
+					Fraction.zero,
 				);
 			return {
 				...stream,
-				putIn,
-				leftover: solved(leftoverOf(streamAt(stream))),
+				made,
+				putIn: made.plus(inputAt(streamAt(stream))),
+				leftover: leftoverAt(streamAt(stream)),
 			};
 		}),
 	};
@@ -337,6 +394,16 @@ function addTo<K>(
 	amount: Fraction,
 ): Map<K, Fraction> {
 	return map.set(key, (map.get(key) ?? Fraction.zero).plus(amount));
+}
+
+/**
+ * How much of `item` a Run of `recipe` makes, adding up its Outputs of the
+ * Item. A Chance Output counts at its expected amount.
+ */
+export function madePerRun(recipe: Recipe, item: ItemId): Fraction {
+	return recipe.outputs
+		.filter((output) => output.item === item)
+		.reduce((made, output) => made.plus(outputPerRun(output)), Fraction.zero);
 }
 
 /** How much an Output makes per Run. A Chance Output counts at its expected amount. */

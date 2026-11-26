@@ -71,7 +71,6 @@ export interface ProcessSketch {
 	recipe: number;
 	draws: StreamTuple[];
 	puts: StreamTuple[];
-	timePerRun?: Fraction;
 }
 
 /**
@@ -138,9 +137,7 @@ export function flowsheetOf(
 			...rest,
 			targets,
 			streams,
-			processes: processes.map(({ recipe, timePerRun }) =>
-				timePerRun ? { recipe, timePerRun } : { recipe },
-			),
+			processes: processes.map(({ recipe }) => ({ recipe })),
 			draws,
 			puts,
 		},

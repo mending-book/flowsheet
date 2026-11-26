@@ -4,7 +4,9 @@ import {
 	addRecipe,
 	addTarget,
 	type Bundle,
+	canChangeMode,
 	changeFlowsheet,
+	changeMode,
 	choosableOutputs,
 	defaultRecipe,
 	deleteFlowsheet,
@@ -18,6 +20,7 @@ import {
 	flowsheetsUsing,
 	type ItemId,
 	outputStream,
+	parseFixedAmount,
 	type Recipe,
 	removeTarget,
 	renameFlowsheet,
@@ -26,6 +29,7 @@ import {
 	setDefaultRecipe,
 	setOutputStream,
 } from "./bundle";
+import { Fraction } from "./fraction";
 import {
 	bundleOf,
 	crafting,
@@ -44,6 +48,13 @@ import {
 	target,
 	woodworking,
 } from "./testing/woodworking";
+
+/** The exact amount written as `text`, such as `2.5`. */
+function decimal(text: string): Fraction {
+	const amount = Fraction.parseDecimal(text);
+	if (!amount) throw new Error(`${text} isn't a decimal`);
+	return amount;
+}
 
 const sawdust = "mekanism:sawdust";
 const sapling = "minecraft:oak_sapling";
@@ -292,16 +303,14 @@ describe("Output Items with a Default Recipe to choose", () => {
 
 describe("a Bundle's Flowsheets", () => {
 	it("gain an empty Flowsheet after the others, which keep their own Targets and Processes", () => {
-		expect(addFlowsheet(bundleWith(brassLine, zincLine)).flowsheets).toEqual([
-			brassLine,
-			zincLine,
-			emptyFlowsheet,
-		]);
+		expect(
+			addFlowsheet(bundleWith(brassLine, zincLine), "total").flowsheets,
+		).toEqual([brassLine, zincLine, emptyFlowsheet]);
 	});
 
 	it("of a Bundle that has none are one empty Flowsheet, so adding one makes two", () => {
 		expect(flowsheetsOf(emptyBundle)).toEqual([emptyFlowsheet]);
-		expect(flowsheetsOf(addFlowsheet(emptyBundle))).toEqual([
+		expect(flowsheetsOf(addFlowsheet(emptyBundle, "total"))).toEqual([
 			emptyFlowsheet,
 			emptyFlowsheet,
 		]);
@@ -333,6 +342,62 @@ describe("a Bundle's Flowsheets", () => {
 		expect(renameFlowsheet(emptyBundle, 0, "철 공장").flowsheets).toEqual([
 			{ ...emptyFlowsheet, name: "철 공장" },
 		]);
+	});
+});
+
+describe("a Flowsheet's mode", () => {
+	it("is chosen when the Flowsheet is added", () => {
+		expect(addFlowsheet(bundleWith(brassLine), "rate").flowsheets).toEqual([
+			brassLine,
+			{ ...emptyFlowsheet, mode: "rate" },
+		]);
+	});
+
+	it("can change on the first Flowsheet, which a Bundle starts on, while it has no Target and no Process", () => {
+		const rate = changeMode(emptyBundle, 0, "rate");
+
+		expect(canChangeMode(emptyBundle, 0)).toBe(true);
+		expect(rate.flowsheets).toEqual([{ ...emptyFlowsheet, mode: "rate" }]);
+		expect(canChangeMode(rate, 0)).toBe(true);
+		expect(changeMode(rate, 0, "total").flowsheets).toEqual([emptyFlowsheet]);
+	});
+
+	it("stays once the first Flowsheet has a Target or a Process", () => {
+		const targeted = bundleWith(brassLine);
+		// Removing the Target leaves its Processes.
+		const processed = changeFlowsheet(targeted, 0, (flowsheet) =>
+			removeTarget(flowsheet, 0),
+		);
+
+		for (const bundle of [targeted, processed]) {
+			expect(canChangeMode(bundle, 0)).toBe(false);
+			expect(changeMode(bundle, 0, "rate")).toEqual(bundle);
+		}
+	});
+
+	it("stays on every other Flowsheet, even an empty one", () => {
+		const bundle = addFlowsheet(emptyBundle, "rate");
+
+		expect(canChangeMode(bundle, 1)).toBe(false);
+		expect(changeMode(bundle, 1, "total")).toEqual(bundle);
+	});
+});
+
+describe("a Fixed amount the player types", () => {
+	it("is a whole number, 0 or above, where it must be whole", () => {
+		expect(parseFixedAmount("12", true)).toEqual(Fraction.of(12));
+		expect(parseFixedAmount(" 0 ", true)).toEqual(Fraction.zero);
+		for (const text of ["2.5", "-1", "", "a"]) {
+			expect(parseFixedAmount(text, true)).toBeNull();
+		}
+	});
+
+	it("is a decimal, 0 or above, where it can be a rate", () => {
+		expect(parseFixedAmount("2.5", false)).toEqual(decimal("2.5"));
+		expect(parseFixedAmount("0", false)).toEqual(Fraction.zero);
+		for (const text of ["-1", "", "1/2"]) {
+			expect(parseFixedAmount(text, false)).toBeNull();
+		}
 	});
 });
 

@@ -32,12 +32,11 @@ import {
 	type Bundle,
 	changeConnections,
 	type Flowsheet,
+	fixedAmount,
 	type ItemId,
 	recipesMaking,
 	replaceTarget,
 } from "../bundle";
-import { formatAmount } from "../format";
-import type { Fraction } from "../fraction";
 import { graphFrameClass } from "../styles";
 import { useItemText } from "../useItemText";
 import { elkInWorker } from "./elk";
@@ -52,11 +51,12 @@ import {
 import {
 	MakeInput,
 	ProcessConnections,
+	ProcessFixField,
 	RemoveProcessButton,
 	type ResultActions,
 	StreamActions,
+	StreamFixField,
 	TargetStream,
-	TimePerRunField,
 	useResultText,
 } from "./ResultControls";
 
@@ -395,23 +395,19 @@ function InputBox({ node, selected, bundle, flowsheet }: BoxProps<"input">) {
 function StreamBox({ node, selected, bundle, flowsheet }: BoxProps<"stream">) {
 	const { t } = useTranslation();
 	const actions = useActions();
-	const { streamName, unitOf } = useItemText(bundle.items);
-	const { per } = useResultText(bundle, flowsheet);
+	const { streamName } = useItemText(bundle.items);
+	const { perUnit, quantityText } = useResultText(bundle, flowsheet);
 	const name = streamName(node);
-	/** An amount of the Stream's Item, in its unit, such as `8` or `250 mB`. */
-	const quantity = (amount: Fraction) =>
-		unitOf(node.item) === "mB"
-			? `${formatAmount(amount)} ${t("units.mB")}`
-			: formatAmount(amount);
-	const putIn = per
-		? t("design.amountPer", { amount: quantity(node.putIn), per })
-		: quantity(node.putIn);
-	const amounts = node.leftover.isZero()
+	const putIn = perUnit(quantityText(node.item, node.putIn));
+	const carried = node.leftover.isZero()
 		? putIn
 		: t("graph.leftover", {
 				amount: putIn,
-				leftover: quantity(node.leftover),
+				leftover: quantityText(node.item, node.leftover),
 			});
+	const amounts = fixedAmount(flowsheet, node)
+		? t("design.fixed", { amount: carried })
+		: carried;
 	return (
 		<>
 			<Frame
@@ -431,6 +427,12 @@ function StreamBox({ node, selected, bundle, flowsheet }: BoxProps<"stream">) {
 			<Offer selected={selected}>
 				<div className="space-y-2">
 					<p className="font-medium">{name}</p>
+					<StreamFixField
+						bundle={bundle}
+						flowsheet={flowsheet}
+						balance={node}
+						onFix={actions.fixStream}
+					/>
 					<StreamActions
 						bundle={bundle}
 						flowsheet={flowsheet}
@@ -456,19 +458,13 @@ function ProcessBox({
 }: BoxProps<"process">) {
 	const actions = useActions();
 	const { recipeText, streamName } = useItemText(bundle.items);
-	const { per, processName, runsText, machinesText } = useResultText(
-		bundle,
-		flowsheet,
-	);
+	const { processName, runsText } = useResultText(bundle, flowsheet);
 	const { index, recipe, outputs, result } = node;
 	const process = flowsheet.processes[index];
 	if (!process) throw new Error(`No Process ${index}`);
 	const name = processName(index);
 	const into = outputs.map(streamName).join(" + ");
-	const amounts = [
-		runsText(result.runs),
-		...(result.machines ? [machinesText(result.machines)] : []),
-	].join(" · ");
+	const amounts = runsText(index, result.runs);
 	return (
 		<>
 			<Frame
@@ -497,14 +493,13 @@ function ProcessBox({
 						index={index}
 						onReconnect={actions.reconnect}
 					/>
-					{per && (
-						<TimePerRunField
-							process={process}
-							recipe={recipe}
-							name={name}
-							onChange={(time) => actions.changeTimePerRun(index, time)}
-						/>
-					)}
+					<ProcessFixField
+						bundle={bundle}
+						flowsheet={flowsheet}
+						index={index}
+						result={result}
+						onFix={actions.fixProcess}
+					/>
 					<div className="flex justify-end">
 						<RemoveProcessButton
 							name={name}
