@@ -1,14 +1,22 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+	addDraw,
 	type Bundle,
+	type Connection,
+	carries,
+	changeConnections,
 	changeFlowsheet,
 	changeTimePerRun,
 	defaultRecipe,
+	disconnect,
+	drawFrom,
 	expandItem,
 	type Flowsheet,
+	type FlowsheetChange,
 	firstStream,
 	type ItemId,
+	moveDraw,
 	outputStream,
 	outputStreams,
 	type Process,
@@ -19,7 +27,10 @@ import {
 	removeProcess,
 	type Stream,
 	setOutputStream,
+	streamKey,
 	streamsOfItem,
+	type Target,
+	type Way,
 } from "../bundle";
 import { fieldAmount, formatAmount } from "../format";
 import type { Fraction } from "../fraction";
@@ -50,8 +61,13 @@ export interface ResultActions {
 		recipe: number,
 		draws: Record<ItemId, number>,
 	) => void;
-	/** Sends the Output of the Process at index `process` whose Item is `stream`'s into `stream`. */
-	chooseOutputStream: (process: number, stream: Stream) => void;
+	/**
+	 * Changes the Flowsheet's connections or Targets by `change`, which keeps
+	 * its Processes in their places. When that leaves Processes leading to no
+	 * Target, asks the player first, naming them, and removes them too. Says
+	 * whether the player went ahead.
+	 */
+	reconnect: (change: FlowsheetChange) => boolean;
 	/**
 	 * Asks the player first, naming the Processes the removal takes with it,
 	 * then removes the Process at `index` and every Process that then no longer
@@ -71,14 +87,29 @@ export function useResultActions(
 ): ResultActions {
 	const { t } = useTranslation();
 	const { processName } = useResultText(bundle, flowsheet);
-	const change = (change: (flowsheet: Flowsheet) => Flowsheet) =>
+	const change = (change: FlowsheetChange) =>
 		edit((bundle) => changeFlowsheet(bundle, at, change));
 
 	return {
 		expand: (stream, recipe, draws) =>
 			edit((bundle) => expandItem(bundle, at, stream, recipe, draws)),
-		chooseOutputStream: (process, stream) =>
-			change((flowsheet) => setOutputStream(flowsheet, process, stream)),
+		reconnect: (reconnection) => {
+			const { removed } = changeConnections(flowsheet, reconnection);
+			if (
+				removed.length > 0 &&
+				!window.confirm(
+					t("design.confirmCutOff", {
+						processes: removed.map(processName).join(", "),
+					}),
+				)
+			) {
+				return false;
+			}
+			change(
+				(flowsheet) => changeConnections(flowsheet, reconnection).flowsheet,
+			);
+			return true;
+		},
 		remove: (index) => {
 			const others = processesRemovedWith(flowsheet, index)
 				.filter((removed) => removed !== index)
@@ -334,35 +365,188 @@ function MakeWith({
 }
 
 /**
- * The Stream each Output of the Process at `index` goes into, which the
- * player can change to another Stream of its Item or a new one.
+ * The connections of the Process at `index`, which the player can change:
+ * the Streams each Ingredient draws from, which can be several, and the
+ * Stream each Output goes into, each another Stream of its Item or a new
+ * one. A connection to an Item the Recipe no longer has shows as invalid,
+ * and the player can remove it.
  */
-export function OutputStreams({
+export function ProcessConnections({
 	bundle,
 	flowsheet,
-	process,
 	index,
-	onChoose,
+	onReconnect,
 }: {
 	bundle: Bundle;
 	flowsheet: Flowsheet;
-	process: Process;
 	index: number;
-	onChoose: ResultActions["chooseOutputStream"];
+	onReconnect: ResultActions["reconnect"];
 }) {
-	const outputs = recipeAt(bundle, process.recipe).outputs.map(
-		({ item }) => item,
+	const process = flowsheet.processes[index];
+	if (!process) throw new Error(`No Process ${index}`);
+	const recipe = recipeAt(bundle, process.recipe);
+	const { items, recipes } = bundle;
+	const { streams } = flowsheet;
+	const itemsOf = (uses: { item: ItemId }[]) => [
+		...new Set(uses.map(({ item }) => item)),
+	];
+	const own = (connections: Connection[]) =>
+		connections.filter((connection) => connection.process === index);
+	const invalid = (way: Way) =>
+		own(flowsheet[way])
+			.filter(({ item }) => !carries(recipe, way, item))
+			.map((connection) => ({ way, connection }));
+
+	return (
+		<div className="space-y-1">
+			{itemsOf(recipe.ingredients).map((item) => (
+				<IngredientStreams
+					key={item}
+					process={index}
+					item={item}
+					draws={own(flowsheet.draws).filter((draw) => draw.item === item)}
+					items={items}
+					streams={streams}
+					onReconnect={onReconnect}
+					onRemove={(draw) =>
+						onReconnect((flowsheet) =>
+							disconnect(flowsheet, recipes, "draws", draw),
+						)
+					}
+				/>
+			))}
+			{itemsOf(recipe.outputs).map((item) => (
+				<OutputStream
+					key={item}
+					item={item}
+					items={items}
+					streams={streams}
+					stream={outputStream(flowsheet, index, item)?.stream}
+					onChoose={(choice) =>
+						onReconnect((flowsheet) =>
+							setOutputStream(flowsheet, index, {
+								item,
+								stream: chosenStream(choice, flowsheet.streams, item),
+							}),
+						)
+					}
+				/>
+			))}
+			{[...invalid("draws"), ...invalid("puts")].map(({ way, connection }) => (
+				<InvalidConnection
+					key={`${way} ${streamKey(connection)}`}
+					way={way}
+					connection={connection}
+					items={items}
+					onRemove={() =>
+						onReconnect((flowsheet) =>
+							disconnect(flowsheet, recipes, way, connection),
+						)
+					}
+				/>
+			))}
+		</div>
 	);
-	return [...new Set(outputs)].map((item) => (
-		<OutputStream
-			key={item}
-			item={item}
-			items={bundle.items}
-			streams={flowsheet.streams}
-			stream={outputStream(flowsheet, index, item)?.stream}
-			onChoose={(stream) => onChoose(index, { item, stream })}
-		/>
-	));
+}
+
+/**
+ * The Streams one Ingredient of the Process at `process` draws from: each can
+ * be changed to another Stream of its Item or a new one, and removed while
+ * there is another. The Ingredient can draw from one more.
+ */
+function IngredientStreams({
+	process,
+	item,
+	draws,
+	items,
+	streams,
+	onReconnect,
+	onRemove,
+}: {
+	process: number;
+	/** The Ingredient's Item. */
+	item: ItemId;
+	/** Each Stream it draws from, in the order it was connected. */
+	draws: Connection[];
+	items: Bundle["items"];
+	streams: Stream[];
+	onReconnect: ResultActions["reconnect"];
+	onRemove: (draw: Connection) => void;
+}) {
+	const { t } = useTranslation();
+	const { nameOf, streamName } = useItemText(items);
+	const id = useId();
+	const name = nameOf(item);
+	const drawn = new Set(draws.map(streamKey));
+	const others = streamsOfItem(streams, item).filter(
+		(stream) => !drawn.has(streamKey(stream)),
+	);
+
+	return (
+		<div className="flex flex-wrap items-center gap-2 text-sm">
+			<span>{t("design.ingredientDrawsFrom", { item: name })}</span>
+			{draws.map((draw) => (
+				<span key={draw.stream} className="flex items-center gap-1">
+					<StreamSelect
+						id={`${id}-${draw.stream}`}
+						label={t("design.ingredientStreamOf", { item: name })}
+						item={item}
+						items={items}
+						streams={streams}
+						value={draw.stream}
+						onChange={(choice) =>
+							onReconnect((flowsheet) =>
+								moveDraw(
+									flowsheet,
+									draw,
+									chosenStream(choice, flowsheet.streams, item),
+								),
+							)
+						}
+						className={`${fieldClass()} max-w-full`}
+					/>
+					{draws.length > 1 && (
+						<button
+							type="button"
+							onClick={() => onRemove(draw)}
+							aria-label={t("design.stopDrawingFrom", {
+								item: name,
+								stream: streamName(draw),
+							})}
+							className={buttonClass}
+						>
+							{t("design.remove")}
+						</button>
+					)}
+				</span>
+			))}
+			<select
+				value=""
+				onChange={({ target }) => {
+					const choice = target.value === "new" ? "new" : Number(target.value);
+					onReconnect((flowsheet) =>
+						addDraw(flowsheet, {
+							process,
+							item,
+							stream: chosenStream(choice, flowsheet.streams, item),
+						}),
+					);
+				}}
+				aria-label={t("design.alsoDrawFromOf", { item: name })}
+				className={`${fieldClass()} max-w-full`}
+			>
+				<option value="" disabled>
+					{t("design.alsoDrawFrom")}
+				</option>
+				{others.map((stream) => (
+					<option key={stream.stream} value={stream.stream}>
+						{streamName(stream)}
+					</option>
+				))}
+				<option value="new">{t("design.newStream")}</option>
+			</select>
+		</div>
+	);
 }
 
 /** The Stream of `item` that one Output goes into, which the player can change. */
@@ -379,7 +563,7 @@ function OutputStream({
 	streams: Stream[];
 	/** The number of the Stream it goes into, if it goes into one. */
 	stream: number | undefined;
-	onChoose: (stream: number) => void;
+	onChoose: (choice: StreamChoice) => void;
 }) {
 	const { t } = useTranslation();
 	const { nameOf } = useItemText(items);
@@ -396,10 +580,152 @@ function OutputStream({
 				items={items}
 				streams={streams}
 				value={stream ?? "new"}
-				onChange={(choice) => onChoose(chosenStream(choice, streams, item))}
+				onChange={onChoose}
 				className={`${fieldClass()} max-w-full`}
 			/>
 		</div>
+	);
+}
+
+/** A connection to an Item the Recipe no longer has, which carries nothing until the player removes it. */
+function InvalidConnection({
+	way,
+	connection,
+	items,
+	onRemove,
+}: {
+	way: Way;
+	connection: Connection;
+	items: Bundle["items"];
+	onRemove: () => void;
+}) {
+	const { t } = useTranslation();
+	const { nameOf, streamName } = useItemText(items);
+	const values = {
+		item: nameOf(connection.item),
+		stream: streamName(connection),
+	};
+
+	return (
+		<div className="flex flex-wrap items-center gap-2 text-sm text-red-700">
+			<span>
+				{way === "draws"
+					? t("design.invalidDraw", values)
+					: t("design.invalidPut", values)}
+			</span>
+			<button
+				type="button"
+				onClick={onRemove}
+				aria-label={t("design.removeConnectionTo", values)}
+				className={buttonClass}
+			>
+				{t("design.remove")}
+			</button>
+		</div>
+	);
+}
+
+/**
+ * What the player can do with a Stream that something draws from or a Target
+ * takes from: move all of that onto another Stream of its Item at once, and
+ * make it with a Recipe, which adds a Process that puts into it, also when one
+ * does already. A Stream nothing takes from offers neither: a Process added
+ * for it would lead to no Target.
+ */
+export function StreamActions({
+	bundle,
+	flowsheet,
+	stream,
+	actions,
+	className = "",
+}: {
+	bundle: Bundle;
+	flowsheet: Flowsheet;
+	stream: Stream;
+	actions: ResultActions;
+	className?: string;
+}) {
+	const { t } = useTranslation();
+	const { streamName } = useItemText(bundle.items);
+	const key = streamKey(stream);
+	const others = streamsOfItem(flowsheet.streams, stream.item).filter(
+		(other) => streamKey(other) !== key,
+	);
+	const drawn = [...flowsheet.targets, ...flowsheet.draws].some(
+		(use) => streamKey(use) === key,
+	);
+	if (!drawn) return null;
+
+	return (
+		<div className={`space-y-1 ${className}`}>
+			{others.length > 0 && (
+				<select
+					value=""
+					onChange={({ target }) =>
+						actions.reconnect((flowsheet) =>
+							drawFrom(flowsheet, stream, Number(target.value)),
+						)
+					}
+					aria-label={t("design.drawFromOf", { stream: streamName(stream) })}
+					className={`${fieldClass()} max-w-full text-sm`}
+				>
+					<option value="" disabled>
+						{t("design.drawFrom")}
+					</option>
+					{others.map((other) => (
+						<option key={other.stream} value={other.stream}>
+							{streamName(other)}
+						</option>
+					))}
+				</select>
+			)}
+			<MakeInput
+				bundle={bundle}
+				flowsheet={flowsheet}
+				input={stream}
+				onExpand={actions.expand}
+			/>
+		</div>
+	);
+}
+
+/**
+ * The Stream a Target takes from, which the player can change to another
+ * Stream of its Item or a new one.
+ */
+export function TargetStream({
+	target,
+	number,
+	items,
+	streams,
+	onChoose,
+}: {
+	target: Target;
+	/** The Target's place among the Flowsheet's Targets, from 1. */
+	number: number;
+	items: Bundle["items"];
+	streams: Stream[];
+	onChoose: (stream: number) => void;
+}) {
+	const { t } = useTranslation();
+	const id = useId();
+
+	return (
+		<span className="flex items-center gap-1 text-sm">
+			<span aria-hidden="true">{t("design.drawsFrom")}</span>
+			<StreamSelect
+				id={id}
+				label={t("design.streamOf", { number })}
+				item={target.item}
+				items={items}
+				streams={streams}
+				value={target.stream}
+				onChange={(choice) =>
+					onChoose(chosenStream(choice, streams, target.item))
+				}
+				className={`${fieldClass()} max-w-full`}
+			/>
+		</span>
 	);
 }
 

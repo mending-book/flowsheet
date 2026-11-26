@@ -1,5 +1,6 @@
 import {
 	type Bundle,
+	carries,
 	type Flowsheet,
 	type ItemId,
 	outputStreams,
@@ -46,16 +47,23 @@ export type GraphNode =
 	| {
 			kind: "target";
 			id: string;
+			/** The Target's index in the Flowsheet. */
+			index: number;
 			item: ItemId;
 			stream: number;
 			amount: Fraction;
 	  };
 
-/** A connection along which Items flow, from one node to another. */
+/**
+ * A connection along which Items flow, from one node to another. An invalid
+ * one connects a Process to an Item its Recipe no longer has, and carries
+ * nothing.
+ */
 export interface GraphEdge {
 	id: string;
 	from: string;
 	to: string;
+	invalid: boolean;
 }
 
 /** A Flowsheet as a graph: what the Design screen draws. */
@@ -92,9 +100,9 @@ export function flowsheetGraph(
 		}
 		return `stream:${key}`;
 	};
-	const connect = (from: string, to: string) => {
+	const connect = (from: string, to: string, invalid = false) => {
 		const id = `${from}->${to}`;
-		edges.set(id, { id, from, to });
+		edges.set(id, { id, from, to, invalid });
 	};
 
 	for (const { item, stream, amount } of solution.inputs) {
@@ -111,13 +119,16 @@ export function flowsheetGraph(
 		const outputs = outputStreams(flowsheet, index);
 		nodes.push({ kind: "process", id, index, recipe, outputs, result });
 		for (const draw of flowsheet.draws) {
-			if (draw.process === index) connect(streamId(draw), id);
+			if (draw.process !== index) continue;
+			connect(streamId(draw), id, !carries(recipe, "draws", draw.item));
 		}
-		for (const into of outputs) connect(id, streamId(into));
+		for (const into of outputs) {
+			connect(id, streamId(into), !carries(recipe, "puts", into.item));
+		}
 	});
 	flowsheet.targets.forEach(({ item, stream, amount }, index) => {
 		const id = `target:${index}`;
-		nodes.push({ kind: "target", id, item, stream, amount });
+		nodes.push({ kind: "target", id, index, item, stream, amount });
 		connect(streamId({ item, stream }), id);
 	});
 	for (const { item, stream, putIn, leftover } of streams.values()) {
