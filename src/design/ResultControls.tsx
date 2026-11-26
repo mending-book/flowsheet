@@ -1,17 +1,22 @@
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	type Bundle,
+	canFix,
 	changeFlowsheet,
 	changeTimePerRun,
-	defaultRecipe,
 	expandItem,
 	type Flowsheet,
 	firstStream,
+	fixedAmount,
+	fixProcess,
+	fixStream,
 	type ItemId,
+	isPutInto,
 	outputStream,
 	outputStreams,
 	type Process,
+	parseFixedAmount,
 	parseTimePerRun,
 	processesRemovedWith,
 	type Recipe,
@@ -20,16 +25,22 @@ import {
 	type Stream,
 	setOutputStream,
 	streamsOfItem,
+	usableRecipesMaking,
 } from "../bundle";
-import { fieldAmount, formatAmount } from "../format";
-import type { Fraction } from "../fraction";
-import type { StreamAmount } from "../solver/solve";
+import { approximately, fieldAmount, formatAmount } from "../format";
+import { Fraction } from "../fraction";
+import type {
+	ProcessResult,
+	StreamAmount,
+	StreamBalance,
+} from "../solver/solve";
 import {
 	buttonClass,
 	fieldClass,
 	primaryButtonClass,
 	problemClass,
 } from "../styles";
+import { UnitSuffix } from "../UnitSuffix";
 import type { Edit } from "../url/useBundleInUrl";
 import { useItemText } from "../useItemText";
 import { chosenStream, type StreamChoice, StreamSelect } from "./StreamSelect";
@@ -60,6 +71,10 @@ export interface ResultActions {
 	remove: (index: number) => boolean;
 	/** Gives the Process at `index` its own time per Run, or null to follow its Recipe. */
 	changeTimePerRun: (index: number, time: Fraction | null) => void;
+	/** Fixes the Process at `index` at `amount` of Runs, or in rate mode Machines; null unfixes it. */
+	fixProcess: (index: number, amount: Fraction | null) => void;
+	/** Fixes how much `stream` gets from its Processes at `amount`; null unfixes it. */
+	fixStream: (stream: Stream, amount: Fraction | null) => void;
 }
 
 /** What the player can do with the results of `flowsheet`, at index `at` among the Bundle's Flowsheets. */
@@ -98,14 +113,26 @@ export function useResultActions(
 			return true;
 		},
 		changeTimePerRun: (index, time) =>
-			change((flowsheet) => changeTimePerRun(flowsheet, index, time)),
+			edit((bundle) =>
+				changeFlowsheet(bundle, at, (flowsheet) =>
+					changeTimePerRun(flowsheet, index, time, bundle.recipes),
+				),
+			),
+		fixProcess: (index, amount) =>
+			edit((bundle) =>
+				changeFlowsheet(bundle, at, (flowsheet) =>
+					fixProcess(flowsheet, index, amount, bundle.recipes),
+				),
+			),
+		fixStream: (stream, amount) =>
+			change((flowsheet) => fixStream(flowsheet, stream, amount)),
 	};
 }
 
 /** Writes the results of `flowsheet` as the player reads them. */
 export function useResultText(bundle: Bundle, flowsheet: Flowsheet) {
 	const { t } = useTranslation();
-	const { streamName, streamAmountText } = useItemText(bundle.items);
+	const { streamName, streamAmountText, unitOf } = useItemText(bundle.items);
 	/** In rate mode the rate unit, such as "per minute"; null in total mode. */
 	const per =
 		flowsheet.mode === "rate" ? t(`design.per.${flowsheet.rateUnit}`) : null;
@@ -124,11 +151,19 @@ export function useResultText(bundle: Bundle, flowsheet: Flowsheet) {
 		});
 	};
 
+	/** `amount`, such as `3 × Stick 1`: in rate mode, per the rate unit. */
+	const perUnit = (amount: string) =>
+		per ? t("design.amountPer", { amount, per }) : amount;
+
 	/** An amount the Flowsheet uses or makes, in its Stream: in rate mode, per the rate unit. */
 	const resultText = (amount: StreamAmount) =>
-		per
-			? t("design.amountPer", { amount: streamAmountText(amount), per })
-			: streamAmountText(amount);
+		perUnit(streamAmountText(amount));
+
+	/** An amount of `item` in its unit, without its name, such as `8` or `250 mB`. */
+	const quantityText = (item: ItemId, amount: Fraction) =>
+		unitOf(item) === "mB"
+			? `${formatAmount(amount)} ${t("units.mB")}`
+			: formatAmount(amount);
 
 	/** A Process's Runs: in rate mode, per the rate unit. */
 	const runsText = (runs: Fraction) =>
@@ -139,7 +174,30 @@ export function useResultText(bundle: Bundle, flowsheet: Flowsheet) {
 	const machinesText = (machines: Fraction) =>
 		t("design.machines", { machines: machines.toString() });
 
-	return { per, processName, resultText, runsText, machinesText };
+	/**
+	 * What came of the Process at `index`: its Runs, and in rate mode its
+	 * Machines, the one the player fixed marked as fixed.
+	 */
+	const processResultTexts = (index: number, result: ProcessResult) => {
+		const fixed = !!flowsheet.processes[index]?.fixed;
+		const marked = (text: string, isFixed: boolean) =>
+			isFixed ? t("design.fixed", { amount: text }) : text;
+		return [
+			marked(runsText(result.runs), fixed && !per),
+			...(result.machines
+				? [marked(machinesText(result.machines), fixed && !!per)]
+				: []),
+		];
+	};
+
+	return {
+		per,
+		perUnit,
+		processName,
+		resultText,
+		quantityText,
+		processResultTexts,
+	};
 }
 
 /** The Recipe at `index` in the Bundle. */
@@ -156,7 +214,9 @@ export function recipeAt(bundle: Bundle, index: number): Recipe {
  * first picks the Stream each of them draws from: by default the Item's first
  * Stream, or a new one. Every other Ingredient draws from a new Stream.
  *
- * Shows nothing when no Recipe makes the Item.
+ * In rate mode it offers only the Recipes with a time per Run (ADR-0007), and
+ * says so when the Item has none of those. Shows nothing when no Recipe makes
+ * the Item.
  */
 export function MakeInput({
 	bundle,
@@ -180,8 +240,18 @@ export function MakeInput({
 		choices: Map<ItemId, StreamChoice>;
 	} | null>(null);
 	const { streams } = flowsheet;
-	const chosen = defaultRecipe(bundle, input.item);
-	if (chosen === undefined) return null;
+	const [chosen, ...others] = usableRecipesMaking(
+		bundle,
+		input.item,
+		flowsheet.mode,
+	);
+	if (chosen === undefined) {
+		return recipesMaking(bundle, input.item).length > 0 ? (
+			<p className={`text-sm text-gray-600 ${className}`}>
+				{t("design.noTimedRecipe")}
+			</p>
+		) : null;
+	}
 
 	const recipeTextAt = (index: number) => recipeText(recipeAt(bundle, index));
 	/** The Items the Recipe at `recipe` has as Ingredients. */
@@ -211,9 +281,7 @@ export function MakeInput({
 			<MakeWith
 				itemName={streamName(input)}
 				recipe={{ index: chosen, text: recipeTextAt(chosen) }}
-				others={recipesMaking(bundle, input.item)
-					.filter((index) => index !== chosen)
-					.map((index) => ({ index, text: recipeTextAt(index) }))}
+				others={others.map((index) => ({ index, text: recipeTextAt(index) }))}
 				onMake={pick}
 			/>
 			{picked !== null && (
@@ -426,9 +494,10 @@ export function RemoveProcessButton({
 
 /**
  * A Process's own time per Run, which counts its Machines in place of its
- * Recipe's. Left empty, the Process follows its Recipe, whose time shows as
- * the placeholder. A time that isn't valid is shown with its problem until
- * the field loses focus, and then goes back to the Process's time.
+ * Recipe's, or its own instant Runs. Left empty, the Process follows its
+ * Recipe, whose time shows as the placeholder. A time that isn't valid is
+ * shown with its problem until the field loses focus, and then goes back to
+ * the Process's time.
  */
 export function TimePerRunField({
 	process,
@@ -448,10 +517,10 @@ export function TimePerRunField({
 	const [typed, setTyped] = useState<string | null>(null);
 	const problem =
 		typed !== null && typed.trim() !== "" && !parseTimePerRun(typed);
-	const ownTime = process.timePerRun
-		? fieldAmount(process.timePerRun).text
-		: "";
-	const recipeTime = recipe.timePerRun
+	const instant = process.timePerRun?.isZero() ?? false;
+	const ownTime =
+		process.timePerRun && !instant ? fieldAmount(process.timePerRun).text : "";
+	const recipeTime = recipe.timePerRun?.isPositive()
 		? fieldAmount(recipe.timePerRun).text
 		: null;
 
@@ -468,7 +537,8 @@ export function TimePerRunField({
 					step="any"
 					inputMode="decimal"
 					value={typed ?? ownTime}
-					placeholder={recipeTime ?? ""}
+					placeholder={instant ? "" : (recipeTime ?? "")}
+					disabled={instant}
 					onChange={(event) => {
 						const text = event.target.value;
 						setTyped(text);
@@ -485,10 +555,24 @@ export function TimePerRunField({
 					className={`${fieldClass(problem)} w-20`}
 				/>
 				<span>{t("design.seconds")}</span>
+				<label className="flex items-center gap-1">
+					<input
+						type="checkbox"
+						checked={instant}
+						onChange={(event) => {
+							setTyped(null);
+							onChange(event.target.checked ? Fraction.zero : null);
+						}}
+						aria-label={t("design.instantOf", { process: name })}
+					/>
+					{t("design.instant")}
+				</label>
 				<span className="text-gray-600">
 					{recipeTime
 						? t("design.recipeTime", { time: recipeTime })
-						: t("design.recipeNoTime")}
+						: recipe.timePerRun
+							? t("design.recipeInstant")
+							: t("design.recipeNoTime")}
 				</span>
 			</div>
 			{problem && (
@@ -497,5 +581,187 @@ export function TimePerRunField({
 				</p>
 			)}
 		</div>
+	);
+}
+
+/**
+ * A Fixed amount the player can set in place of the worked-out one, which
+ * shows as the placeholder while nothing is fixed. A change applies as soon
+ * as it is valid; an amount that isn't is shown with its problem until the
+ * field loses focus, and then goes back to the fixed amount. Emptying the
+ * field, or Unfix, unfixes it.
+ */
+function FixedAmountField({
+	label,
+	ariaLabel,
+	unfixLabel,
+	fixed,
+	worked,
+	whole,
+	after,
+	onChange,
+}: {
+	label: string;
+	/** The field's accessible name, which says what it fixes. */
+	ariaLabel: string;
+	/** The Unfix button's accessible name. */
+	unfixLabel: string;
+	fixed: Fraction | undefined;
+	/** The worked-out amount. */
+	worked: Fraction;
+	/** Whether the amount must be a whole number. */
+	whole: boolean;
+	/** What follows the field, such as the unit. */
+	after?: ReactNode;
+	onChange: (amount: Fraction | null) => void;
+}) {
+	const { t } = useTranslation();
+	const id = useId();
+	const [typed, setTyped] = useState<string | null>(null);
+	const problem =
+		typed !== null && typed.trim() !== "" && !parseFixedAmount(typed, whole);
+	const fieldValue = fixed ? fieldAmount(fixed) : null;
+
+	return (
+		<div className="text-sm">
+			<div className="flex flex-wrap items-center gap-2">
+				<label htmlFor={id} className="font-medium">
+					{label}
+				</label>
+				<span className="flex items-center gap-1">
+					{fieldValue?.approximate && typed === null && (
+						<span>{approximately}</span>
+					)}
+					<input
+						id={id}
+						type="number"
+						min={0}
+						step={whole ? 1 : "any"}
+						inputMode={whole ? "numeric" : "decimal"}
+						value={typed ?? fieldValue?.text ?? ""}
+						placeholder={formatAmount(worked)}
+						onChange={(event) => {
+							const text = event.target.value;
+							setTyped(text);
+							if (text.trim() === "") onChange(null);
+							else {
+								const amount = parseFixedAmount(text, whole);
+								if (amount) onChange(amount);
+							}
+						}}
+						onBlur={() => setTyped(null)}
+						aria-label={ariaLabel}
+						aria-invalid={problem}
+						aria-describedby={problem ? `${id}-problem` : undefined}
+						className={`${fieldClass(problem)} w-24`}
+					/>
+					{after}
+				</span>
+				{fixed && (
+					<button
+						type="button"
+						onClick={() => {
+							setTyped(null);
+							onChange(null);
+						}}
+						aria-label={unfixLabel}
+						className={buttonClass}
+					>
+						{t("design.unfix")}
+					</button>
+				)}
+			</div>
+			{problem && (
+				<p id={`${id}-problem`} className={problemClass}>
+					{whole ? t("design.needsWhole") : t("design.needsNumber")}
+				</p>
+			)}
+		</div>
+	);
+}
+
+/**
+ * The Fixed amount of the Process at `index`: its Runs in total mode, its
+ * Machine count in rate mode. An instant Process in rate mode has nothing to
+ * fix, so it shows nothing.
+ */
+export function ProcessFixField({
+	bundle,
+	flowsheet,
+	index,
+	result,
+	onFix,
+}: {
+	bundle: Bundle;
+	flowsheet: Flowsheet;
+	index: number;
+	result: ProcessResult;
+	onFix: ResultActions["fixProcess"];
+}) {
+	const { t } = useTranslation();
+	const { processName } = useResultText(bundle, flowsheet);
+	const process = flowsheet.processes[index];
+	if (!process) throw new Error(`No Process ${index}`);
+	if (!canFix(flowsheet, process, recipeAt(bundle, process.recipe)))
+		return null;
+	const rate = flowsheet.mode === "rate";
+	const name = processName(index);
+
+	return (
+		<FixedAmountField
+			label={rate ? t("design.fixedMachines") : t("design.fixedRuns")}
+			ariaLabel={
+				rate
+					? t("design.fixedMachinesOf", { process: name })
+					: t("design.fixedRunsOf", { process: name })
+			}
+			unfixLabel={t("design.unfixOf", { name })}
+			fixed={process.fixed}
+			worked={rate ? (result.machines ?? Fraction.zero) : result.runs}
+			whole
+			onChange={(amount) => onFix(index, amount)}
+		/>
+	);
+}
+
+/**
+ * The Fixed amount of a Stream: how much it gets from the Processes that put
+ * into it, in rate mode per the rate unit. Shows nothing for a Stream that no
+ * Process puts into.
+ */
+export function StreamFixField({
+	bundle,
+	flowsheet,
+	balance,
+	onFix,
+}: {
+	bundle: Bundle;
+	flowsheet: Flowsheet;
+	balance: StreamBalance;
+	onFix: ResultActions["fixStream"];
+}) {
+	const { t } = useTranslation();
+	const { streamName, unitOf } = useItemText(bundle.items);
+	const { per } = useResultText(bundle, flowsheet);
+	const stream = { item: balance.item, stream: balance.stream };
+	if (!isPutInto(flowsheet, stream)) return null;
+	const name = streamName(stream);
+
+	return (
+		<FixedAmountField
+			label={t("design.fixedAmount")}
+			ariaLabel={t("design.fixedAmountOf", { stream: name })}
+			unfixLabel={t("design.unfixOf", { name })}
+			fixed={fixedAmount(flowsheet, stream)}
+			worked={balance.made}
+			whole={flowsheet.mode === "total"}
+			after={
+				<>
+					<UnitSuffix unit={unitOf(balance.item)} />
+					{per && <span>{per}</span>}
+				</>
+			}
+			onChange={(amount) => onFix(stream, amount)}
+		/>
 	);
 }

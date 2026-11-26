@@ -66,7 +66,10 @@ export const en = {
 		needsAmount: "Enter a whole number above 0.",
 		timePerRun: "Time per Run (seconds)",
 		timePerRunHint:
-			"Leave it empty for a Recipe without a fixed time, such as a Crafting Table Recipe.",
+			"Leave it empty when a Run's time isn't fixed. A Flowsheet in rate mode only uses Recipes with a time per Run, so check Instant for Runs that take no time, such as crafting by hand.",
+		instant: "Instant",
+		neededByRate:
+			"A Flowsheet in rate mode uses this Recipe, so it needs a time per Run: {{flowsheets}}.",
 		needsTimePerRun: "Enter a number of seconds above 0, or leave it empty.",
 		secondsPerRun: "{{time}} s per Run",
 		chance: "Chance",
@@ -100,6 +103,8 @@ export const en = {
 		name: "Name",
 		delete: "Delete this Flowsheet",
 		confirmDelete: "Delete {{name}}?",
+		chooseMode: "Which mode should the new Flowsheet use?",
+		cancel: "Cancel",
 	},
 	design: {
 		noItems:
@@ -112,6 +117,8 @@ export const en = {
 		total: "Total",
 		rate: "Rate",
 		rateUnit: "Unit",
+		modeKept:
+			"A Flowsheet keeps its mode. To plan in the other mode, add a new Flowsheet.",
 		per: {
 			second: "per second",
 			minute: "per minute",
@@ -147,11 +154,29 @@ export const en = {
 		seconds: "s",
 		recipeTime: "(Recipe: {{time}} s)",
 		recipeNoTime: "(Recipe: none)",
+		recipeInstant: "(Recipe: instant)",
+		instant: "Instant",
+		instantOf: "Runs of the Process {{process}} are instant",
 		removeProcessOf: "Remove the Process {{process}}",
 		confirmRemoveProcess: "Remove the Process {{process}}?",
 		alsoRemoved:
 			"These Processes are no longer needed, so they are removed too: {{processes}}.",
 		outputGoesInto: "{{item}} goes into",
+		fixed: "{{amount}} · fixed",
+		fixedRuns: "Fixed Runs",
+		fixedRunsOf: "Fixed Runs of the Process {{process}}",
+		fixedMachines: "Fixed Machines",
+		fixedMachinesOf: "Fixed Machines of the Process {{process}}",
+		fixedAmount: "Fixed amount",
+		fixedAmountOf: "Fixed amount of {{stream}}",
+		unfix: "Unfix",
+		unfixOf: "Unfix {{name}}",
+		needsWhole: "Enter a whole number, 0 or above.",
+		needsNumber: "Enter a number, 0 or above.",
+		streams: "Streams",
+		streamsHint:
+			"How much each Stream gets from the Processes that put into it. Fix an amount to work the rest out around it; an empty field shows the worked-out amount.",
+		made: "Made: {{amount}}",
 		inputs: "Inputs",
 		inputsHint:
 			"What you have to gather. Make an Input with a Recipe to stop gathering it.",
@@ -161,12 +186,14 @@ export const en = {
 		makeWithDefaultOf: "Make {{item}} with the Default Recipe",
 		makeWithAnother: "Another Recipe…",
 		makeWithAnotherOf: "Make {{item}} with another Recipe",
+		noTimedRecipe:
+			"No Recipe with a time per Run makes this Item yet. A Flowsheet in rate mode only uses those: give one a time on the Recipe screen.",
 		leftovers: "Leftovers",
 		noLeftovers: "Nothing is left over.",
 	},
 	graph: {
 		heading: "Graph",
-		hint: "Select an Input or a Process to do what the lists below offer for it. Ctrl+scroll or pinch to zoom, and drag to move around.",
+		hint: "Select an Input, a Stream, or a Process to do what the lists below offer for it. Ctrl+scroll or pinch to zoom, and drag to move around.",
 		input: "Input",
 		stream: "Stream",
 		process: "Process",

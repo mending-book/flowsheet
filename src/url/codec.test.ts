@@ -6,6 +6,8 @@ import {
 	deleteItem,
 	emptyBundle,
 	emptyFlowsheet,
+	fixProcess,
+	fixStream,
 	type Mode,
 	type RateUnit,
 	type Recipe,
@@ -177,7 +179,7 @@ describe("URL fragment", () => {
 	it("keeps a Process's own time per Run, and a Process without one", async () => {
 		const sheet = "create:brass_sheet";
 		const recipes: Recipe[] = [
-			mixing,
+			{ ...mixing, timePerRun: decimal("5") },
 			{
 				machine: "Pressing",
 				ingredients: [{ item: brassIngot, amount: 1 }],
@@ -207,6 +209,100 @@ describe("URL fragment", () => {
 									[zinc, 1],
 								],
 							),
+						],
+					},
+					recipes,
+				),
+			],
+		};
+		expect(await roundTrip(planned)).toEqual(planned);
+	});
+
+	describe("fixed amounts", () => {
+		const timedMixing = { ...mixing, timePerRun: decimal("2.5") };
+		const brassLine = (mode: Mode) =>
+			flowsheetOf(
+				{
+					mode,
+					targets: [target([brassIngot, 1], 64)],
+					processes: [
+						fills(
+							0,
+							[brassIngot, 1],
+							[
+								[copper, 1],
+								[zinc, 1],
+							],
+						),
+					],
+				},
+				[timedMixing],
+			);
+		const brass1 = { item: brassIngot, stream: 1 };
+		const fixed = (mode: Mode, stream: Fraction, machines: Fraction) =>
+			fixProcess(fixStream(brassLine(mode), brass1, stream), 0, machines, [
+				timedMixing,
+			]);
+		const planned: Bundle = {
+			...brass,
+			recipes: [timedMixing],
+			flowsheets: [
+				fixed("total", Fraction.of(70), Fraction.of(36)),
+				fixed("rate", Fraction.of(1).dividedBy(Fraction.of(3)), Fraction.of(2)),
+				fixed("total", Fraction.zero, Fraction.zero),
+				brassLine("rate"),
+			],
+		};
+
+		it("keeps the fixed amounts of Streams and Processes, in total and in rate mode", async () => {
+			expect(await roundTrip(planned)).toEqual(planned);
+		});
+
+		it("writes a Stream's fixed amount after its number, and a Process's after its time per Run, with null for none", async () => {
+			const json = JSON.parse(await readVersion1(await encodeBundle(planned)));
+			const [streams, , processes] = json.flowsheets[0].slice(1, 4);
+			expect(streams).toEqual([
+				[2, 1, "70"],
+				[0, 1],
+				[1, 1],
+			]);
+			expect(processes).toEqual([[0, null, "36"]]);
+			expect(json.flowsheets[3].slice(1, 4)).toEqual([
+				[
+					[2, 1],
+					[0, 1],
+					[1, 1],
+				],
+				[[0, "64"]],
+				[[0]],
+			]);
+		});
+	});
+
+	it("keeps instant Runs, of Recipes and of Processes", async () => {
+		const sheet = "create:brass_sheet";
+		const recipes: Recipe[] = [
+			{ ...mixing, timePerRun: Fraction.zero },
+			{
+				machine: "Pressing",
+				ingredients: [{ item: brassIngot, amount: 1 }],
+				outputs: [{ item: sheet, amount: 1 }],
+				timePerRun: decimal("2.5"),
+			},
+		];
+		const planned: Bundle = {
+			items: [...brass.items, { id: sheet, name: "", unit: "pieces" }],
+			recipes,
+			flowsheets: [
+				flowsheetOf(
+					{
+						mode: "rate",
+						targets: [target([sheet, 1], 30)],
+						processes: [
+							{
+								...fills(1, [sheet, 1], [[brassIngot, 1]]),
+								timePerRun: Fraction.zero,
+							},
 						],
 					},
 					recipes,
@@ -340,16 +436,19 @@ describe("URL fragment", () => {
 					{ item: log, amount: 4 },
 					{ item: sapling, amount: 2 },
 				],
+				timePerRun: Fraction.of(60),
 			},
 			{
 				machine: "Composter",
 				ingredients: [{ item: seeds, amount: 7 }],
 				outputs: [{ item: boneMeal, amount: 1 }],
+				timePerRun: Fraction.zero,
 			},
 			{
 				machine: "Wheat Farm",
 				ingredients: [{ item: boneMeal, amount: 2 }],
 				outputs: [{ item: seeds, amount: 16 }],
+				timePerRun: decimal("30.5"),
 			},
 			{
 				machine: "Crafting Table",
@@ -717,6 +816,54 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		});
 	});
 
+	it("opens a well-formed version-1 Flowsheet with fixed amounts", async () => {
+		const fragment = await version1(
+			flowsheet({
+				streams: [
+					[1, 1, "12"],
+					[0, 1],
+				],
+				processes: [[0, null, "3"]],
+			}),
+		);
+		expect((await decodeBundle(fragment)).flowsheets[0]).toMatchObject({
+			streams: [
+				{ item: planks, stream: 1, fixed: Fraction.of(12) },
+				{ item: log, stream: 1 },
+			],
+			processes: [{ recipe: 0, fixed: Fraction.of(3) }],
+		});
+	});
+
+	it("opens a well-formed version-1 Flowsheet in rate mode with instant Runs and fixed Machines", async () => {
+		const fragment = await version1({
+			...flowsheet({
+				streams: [
+					[1, 1, "1/3"],
+					[0, 1],
+				],
+				processes: [[0, "5", "2"]],
+				mode: "rate",
+			}),
+			recipes: [["Crafting Table", [[0, 1]], [[1, 4]], "0"]],
+		});
+		const bundle = await decodeBundle(fragment);
+		expect(bundle.recipes[0]?.timePerRun).toEqual(Fraction.zero);
+		expect(bundle.flowsheets[0]).toMatchObject({
+			streams: [
+				{
+					item: planks,
+					stream: 1,
+					fixed: Fraction.of(1).dividedBy(Fraction.of(3)),
+				},
+				{ item: log, stream: 1 },
+			],
+			processes: [
+				{ recipe: 0, timePerRun: Fraction.of(5), fixed: Fraction.of(2) },
+			],
+		});
+	});
+
 	it("opens a connection to an Item its Recipe doesn't have, which carries nothing", async () => {
 		// The Recipe makes Planks from Logs; this Process also draws Planks.
 		const fragment = await version1(
@@ -844,9 +991,71 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 			"a rate unit the app doesn't have",
 			flowsheet({ mode: "rate", rateUnit: "day" }),
 		],
-		["a Process's time per Run of 0", flowsheet({ processes: [[0, "0"]] })],
-		["a time per Run of 0", recipe([[0, 1]], [[1, 4]], "0")],
+		["a Process's time per Run below 0", flowsheet({ processes: [[0, "-1"]] })],
+		["a time per Run below 0", recipe([[0, 1]], [[1, 4]], "-1")],
 		["a time per Run that isn't text", recipe([[0, 1]], [[1, 4]], 2.5)],
+		[
+			"a Process in rate mode whose Recipe has no time per Run",
+			flowsheet({ mode: "rate" }),
+		],
+		[
+			"a Process in rate mode whose Recipe has no time per Run, though it has its own",
+			flowsheet({ mode: "rate", processes: [[0, "5"]] }),
+		],
+		[
+			"a fixed amount below 0",
+			flowsheet({
+				streams: [
+					[1, 1, "-1"],
+					[0, 1],
+				],
+			}),
+		],
+		[
+			"a fixed amount that isn't text",
+			flowsheet({
+				streams: [
+					[1, 1, 12],
+					[0, 1],
+				],
+			}),
+		],
+		[
+			"a fixed amount of a Stream that isn't whole in total mode",
+			flowsheet({
+				streams: [
+					[1, 1, "1/2"],
+					[0, 1],
+				],
+			}),
+		],
+		[
+			"a fixed amount of a Stream no Process puts into",
+			flowsheet({
+				streams: [
+					[1, 1],
+					[0, 1, "2"],
+				],
+			}),
+		],
+		[
+			"a fixed Process that isn't whole",
+			flowsheet({ processes: [[0, null, "3/2"]] }),
+		],
+		[
+			"a fixed Machine count that isn't whole",
+			{
+				...flowsheet({ processes: [[0, null, "3/2"]], mode: "rate" }),
+				recipes: [["Crafting Table", [[0, 1]], [[1, 4]], "5"]],
+			},
+		],
+		[
+			"a fixed Process in rate mode whose Runs are instant",
+			{
+				...flowsheet({ processes: [[0, null, "2"]], mode: "rate" }),
+				recipes: [["Crafting Table", [[0, 1]], [[1, 4]], "0"]],
+			},
+		],
 		["a Process of a Recipe not listed", flowsheet({ processes: [[1]] })],
 		["an Ingredient that draws from no Stream", flowsheet({ draws: [] })],
 		["an Output that goes into no Stream", flowsheet({ puts: [] })],

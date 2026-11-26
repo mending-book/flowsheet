@@ -58,6 +58,17 @@ export interface Stream {
 	stream: number;
 }
 
+/** A Stream as its Flowsheet holds it, with the amount the player fixed for it. */
+export interface FlowsheetStream extends Stream {
+	/**
+	 * The Fixed amount the player set in place of the worked-out one: how much
+	 * the Stream gets from the Processes that put into it, in rate mode per the
+	 * rate unit. Missing while it is worked out, and on a Stream no Process
+	 * puts into.
+	 */
+	fixed?: Fraction;
+}
+
 /**
  * An Item, and how much of it a Flowsheet is meant to produce, taken out of
  * the Stream of `item` numbered `stream`: in total mode a whole number above
@@ -84,6 +95,12 @@ export interface Process {
 	 * time per Run, for example for the RPM chosen for this Process.
 	 */
 	timePerRun?: Fraction;
+	/**
+	 * The Fixed amount the player set in place of the worked-out one, a whole
+	 * number: in total mode its Runs, in rate mode its Machine count. Missing
+	 * while it is worked out. An instant Process in rate mode has none.
+	 */
+	fixed?: Fraction;
 }
 
 /**
@@ -141,7 +158,7 @@ export interface Flowsheet {
 	rateUnit: RateUnit;
 	targets: Target[];
 	/** In the order they came into the Flowsheet. */
-	streams: Stream[];
+	streams: FlowsheetStream[];
 	processes: Process[];
 	/** Each Stream an Ingredient of a Process draws from. */
 	draws: Connection[];
@@ -209,6 +226,20 @@ export function parseTargetAmount(text: string, mode: Mode): Fraction | null {
 	return mode === "rate" || amount.isWhole() ? amount : null;
 }
 
+/**
+ * The Fixed amount the player typed as `text`: a whole number of 0 or above
+ * when it must be `whole`, otherwise a decimal of 0 or above. Null when
+ * `text` is anything else.
+ */
+export function parseFixedAmount(
+	text: string,
+	whole: boolean,
+): Fraction | null {
+	const amount = Fraction.parseDecimal(text);
+	if (!amount || (whole && !amount.isWhole())) return null;
+	return amount;
+}
+
 /** The time per Run the player typed as `text`, in seconds: a decimal above 0, or null. */
 export function parseTimePerRun(text: string): Fraction | null {
 	const time = Fraction.parseDecimal(text);
@@ -241,13 +272,21 @@ export function addRecipe(bundle: Bundle, recipe: Recipe): Bundle {
  * Puts `recipe` in place of the Recipe at `index`. Each Process that uses it
  * connects an Ingredient or Output the Recipe gains as when the Process was
  * added. A connection whose Item the Recipe no longer has stays, carrying
- * nothing, and carries again once the Recipe has the Item again.
+ * nothing, and carries again once the Recipe has the Item again. In rate
+ * mode, a Process whose Runs become instant is unfixed. Nothing changes when
+ * a Flowsheet in rate mode uses the Recipe and `recipe` has no time per Run.
  */
 export function replaceRecipe(
 	bundle: Bundle,
 	index: number,
 	recipe: Recipe,
 ): Bundle {
+	if (
+		recipe.timePerRun === undefined &&
+		rateFlowsheetsUsing(bundle, index).length > 0
+	) {
+		return bundle;
+	}
 	const replaced = withRecipes(
 		bundle,
 		bundle.recipes.map((old, i) => (i === index ? recipe : old)),
@@ -255,7 +294,10 @@ export function replaceRecipe(
 	return {
 		...replaced,
 		flowsheets: replaced.flowsheets.map((flowsheet) =>
-			connectUnconnected(flowsheet, replaced.recipes),
+			withoutVainFixes(
+				connectUnconnected(flowsheet, replaced.recipes),
+				replaced.recipes,
+			),
 		),
 	};
 }
@@ -386,6 +428,44 @@ export function defaultRecipe(
 }
 
 /**
+ * Whether a Flowsheet in `mode` can use `recipe`: in rate mode, only a Recipe
+ * with a time per Run, instant included (ADR-0007).
+ */
+export function canUse(mode: Mode, recipe: Recipe): boolean {
+	return mode === "total" || recipe.timePerRun !== undefined;
+}
+
+/**
+ * The indexes of the Recipes that make `item` and that a Flowsheet in `mode`
+ * can use: the Item's Default Recipe first, when it can use it, then the
+ * others in order.
+ */
+export function usableRecipesMaking(
+	bundle: Bundle,
+	item: ItemId,
+	mode: Mode,
+): number[] {
+	const chosen = defaultRecipe(bundle, item);
+	const usable = recipesMaking(bundle, item).filter((index) => {
+		const recipe = bundle.recipes[index];
+		return !!recipe && canUse(mode, recipe);
+	});
+	return usable.includes(chosen ?? -1)
+		? [chosen ?? -1, ...usable.filter((index) => index !== chosen)]
+		: usable;
+}
+
+/**
+ * The indexes of the Flowsheets in rate mode that use the Recipe at index
+ * `recipe`, in order: they keep it from losing its time per Run.
+ */
+export function rateFlowsheetsUsing(bundle: Bundle, recipe: number): number[] {
+	return flowsheetsUsing(bundle, recipe).filter(
+		(index) => bundle.flowsheets[index]?.mode === "rate",
+	);
+}
+
+/**
  * Makes the Recipe at index `recipe` the Default Recipe of `item`, unless it
  * doesn't make the Item.
  */
@@ -440,9 +520,39 @@ export function flowsheetsOf(bundle: Bundle): Flowsheet[] {
 	return bundle.flowsheets.length > 0 ? bundle.flowsheets : [emptyFlowsheet];
 }
 
-/** Adds an empty Flowsheet after the ones the player designs. */
-export function addFlowsheet(bundle: Bundle): Bundle {
-	return { ...bundle, flowsheets: [...flowsheetsOf(bundle), emptyFlowsheet] };
+/**
+ * Adds an empty Flowsheet in `mode` after the ones the player designs. It
+ * keeps that mode (ADR-0007).
+ */
+export function addFlowsheet(bundle: Bundle, mode: Mode): Bundle {
+	return {
+		...bundle,
+		flowsheets: [...flowsheetsOf(bundle), { ...emptyFlowsheet, mode }],
+	};
+}
+
+/**
+ * Whether the Flowsheet at `index` can still change its mode: only the first
+ * Flowsheet, which a Bundle starts on, while it has no Target and no Process
+ * (ADR-0007).
+ */
+export function canChangeMode(bundle: Bundle, index: number): boolean {
+	const flowsheet = flowsheetsOf(bundle)[index];
+	return (
+		index === 0 &&
+		!!flowsheet &&
+		flowsheet.targets.length === 0 &&
+		flowsheet.processes.length === 0
+	);
+}
+
+/** Switches the Flowsheet at `index` to `mode`, when it can still change its mode. */
+export function changeMode(bundle: Bundle, index: number, mode: Mode): Bundle {
+	if (!canChangeMode(bundle, index)) return bundle;
+	return changeFlowsheet(bundle, index, (flowsheet) => ({
+		...flowsheet,
+		mode,
+	}));
 }
 
 /** Changes the name of the Flowsheet at `index`. */
@@ -524,7 +634,7 @@ export function removeTarget(flowsheet: Flowsheet, index: number): Flowsheet {
  * Ingredient draws from the Stream of its Item numbered in `draws`, or else
  * from its Item's first Stream, or a new one when the Item has none. The
  * Recipe becomes the Item's Default Recipe. Nothing changes when the Recipe
- * doesn't make the Item.
+ * doesn't make the Item, or the Flowsheet can't use it.
  */
 export function expandItem(
 	bundle: Bundle,
@@ -534,7 +644,8 @@ export function expandItem(
 	draws: Record<ItemId, number>,
 ): Bundle {
 	const used = bundle.recipes[recipe];
-	if (!used || !makes(used, stream.item)) return bundle;
+	const mode = flowsheetsOf(bundle)[index]?.mode ?? "total";
+	if (!used || !makes(used, stream.item) || !canUse(mode, used)) return bundle;
 	const expanded = changeFlowsheet(bundle, index, (flowsheet) => {
 		const added = withStreams(
 			{ ...flowsheet, processes: [...flowsheet.processes, { recipe }] },
@@ -677,8 +788,9 @@ function withStreams(flowsheet: Flowsheet, streams: Stream[]): Flowsheet {
 }
 
 /**
- * `flowsheet` without the Streams that no Target or connection uses; itself
- * when every Stream has one.
+ * `flowsheet` without the Streams that no Target or connection uses, and with
+ * the Streams that no Process puts into unfixed; itself when every Stream has
+ * a use and every fixed Stream a Process.
  */
 export function withoutLooseStreams(flowsheet: Flowsheet): Flowsheet {
 	const used = new Set(
@@ -686,10 +798,18 @@ export function withoutLooseStreams(flowsheet: Flowsheet): Flowsheet {
 			streamKey,
 		),
 	);
-	const streams = flowsheet.streams.filter((stream) =>
-		used.has(streamKey(stream)),
-	);
-	return streams.length === flowsheet.streams.length
+	const putInto = new Set(flowsheet.puts.map(streamKey));
+	const isLooseFix = (stream: FlowsheetStream) =>
+		!!stream.fixed && !putInto.has(streamKey(stream));
+	const streams = flowsheet.streams
+		.filter((stream) => used.has(streamKey(stream)))
+		.map((stream) => {
+			if (!isLooseFix(stream)) return stream;
+			const { fixed: _, ...unfixed } = stream;
+			return unfixed;
+		});
+	return streams.length === flowsheet.streams.length &&
+		!flowsheet.streams.some(isLooseFix)
 		? flowsheet
 		: { ...flowsheet, streams };
 }
@@ -769,28 +889,9 @@ export function processesRemovedWith(
 }
 
 /**
- * Switches the Flowsheet to `mode`. Each Target keeps its number, except that
- * total mode rounds it up to a whole number, so it never falls short: 0.5 per
- * second becomes 1 in total.
- */
-export function changeMode(flowsheet: Flowsheet, mode: Mode): Flowsheet {
-	if (mode === flowsheet.mode) return flowsheet;
-	return {
-		...flowsheet,
-		mode,
-		targets:
-			mode === "total"
-				? flowsheet.targets.map((target) => ({
-						...target,
-						amount: target.amount.ceil(),
-					}))
-				: flowsheet.targets,
-	};
-}
-
-/**
- * Changes the rate unit. In rate mode each Target keeps its rate, so its
- * amount changes with the unit: 30 per minute becomes 0.5 per second.
+ * Changes the rate unit. In rate mode each Target and each fixed Stream keeps
+ * its rate, so its amount changes with the unit: 30 per minute becomes 0.5
+ * per second. A Machine count has no unit, so it stays.
  */
 export function changeRateUnit(
 	flowsheet: Flowsheet,
@@ -807,22 +908,124 @@ export function changeRateUnit(
 			...target,
 			amount: target.amount.times(factor),
 		})),
+		streams: flowsheet.streams.map((stream) =>
+			stream.fixed ? { ...stream, fixed: stream.fixed.times(factor) } : stream,
+		),
 	};
 }
 
 /**
  * Gives the Process at `index` its own time per Run, in place of its Recipe's,
- * or with null takes it away, so the Process follows its Recipe again.
+ * or with null takes it away, so the Process follows its Recipe again. In rate
+ * mode, a Process whose Runs become instant is unfixed. `recipes` are the
+ * Bundle's.
  */
 export function changeTimePerRun(
 	flowsheet: Flowsheet,
 	index: number,
 	time: Fraction | null,
+	recipes: Recipe[],
 ): Flowsheet {
-	return changeProcess(flowsheet, index, (process) => {
+	const changed = changeProcess(flowsheet, index, (process) => {
 		const { timePerRun: _, ...rest } = process;
 		return time ? { ...rest, timePerRun: time } : rest;
 	});
+	return withoutVainFixes(changed, recipes);
+}
+
+/**
+ * `flowsheet` with the Processes it can't fix unfixed, such as an instant
+ * Process in rate mode; itself when none of those is fixed.
+ */
+function withoutVainFixes(flowsheet: Flowsheet, recipes: Recipe[]): Flowsheet {
+	const isFixedInVain = (process: Process) => {
+		const recipe = recipes[process.recipe];
+		return !!process.fixed && !!recipe && !canFix(flowsheet, process, recipe);
+	};
+	if (!flowsheet.processes.some(isFixedInVain)) return flowsheet;
+	return {
+		...flowsheet,
+		processes: flowsheet.processes.map((process) => {
+			if (!isFixedInVain(process)) return process;
+			const { fixed: _, ...unfixed } = process;
+			return unfixed;
+		}),
+	};
+}
+
+/**
+ * Whether the player can fix `process` of `flowsheet`, whose Recipe is
+ * `recipe`: always in total mode, where its Runs are fixed, and in rate mode
+ * when its Runs take time, as its Machine count is fixed there (ADR-0007).
+ */
+export function canFix(
+	flowsheet: Flowsheet,
+	process: Process,
+	recipe: Recipe,
+): boolean {
+	return (
+		flowsheet.mode === "total" ||
+		(timePerRun(process, recipe)?.isPositive() ?? false)
+	);
+}
+
+/**
+ * Fixes the Process at `index` at `amount`, a whole number: in total mode its
+ * Runs, in rate mode its Machine count. With null, unfixes it, so its Runs are
+ * worked out again. A Process the player can't fix, such as an instant one in
+ * rate mode, stays as it is. `recipes` are the Bundle's.
+ */
+export function fixProcess(
+	flowsheet: Flowsheet,
+	index: number,
+	amount: Fraction | null,
+	recipes: Recipe[],
+): Flowsheet {
+	return changeProcess(flowsheet, index, (process) => {
+		const { fixed: _, ...unfixed } = process;
+		if (!amount) return unfixed;
+		const recipe = recipes[process.recipe];
+		if (recipe && !canFix(flowsheet, process, recipe)) return process;
+		return { ...unfixed, fixed: amount };
+	});
+}
+
+/** Whether a Process of `flowsheet` puts into `stream`. */
+export function isPutInto(flowsheet: Flowsheet, stream: Stream): boolean {
+	const key = streamKey(stream);
+	return flowsheet.puts.some((put) => streamKey(put) === key);
+}
+
+/** The Fixed amount of `stream` in `flowsheet`, when the player fixed one. */
+export function fixedAmount(
+	flowsheet: Flowsheet,
+	stream: Stream,
+): Fraction | undefined {
+	const key = streamKey(stream);
+	return flowsheet.streams.find((listed) => streamKey(listed) === key)?.fixed;
+}
+
+/**
+ * Fixes how much `stream` gets from the Processes that put into it at
+ * `amount`, in rate mode per the rate unit; with null, unfixes it, so the
+ * amount is worked out again. A Stream that no Process puts into has nothing
+ * to fix, so it stays as it is.
+ */
+export function fixStream(
+	flowsheet: Flowsheet,
+	stream: Stream,
+	amount: Fraction | null,
+): Flowsheet {
+	if (amount && !isPutInto(flowsheet, stream)) return flowsheet;
+	const key = streamKey(stream);
+	return {
+		...flowsheet,
+		streams: flowsheet.streams.map((listed) => {
+			if (streamKey(listed) !== key) return listed;
+			const { fixed: _, ...unfixed } = listed;
+			return amount ? { ...unfixed, fixed: amount } : unfixed;
+		}),
+	};
 }
 
 /**

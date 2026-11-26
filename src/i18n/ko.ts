@@ -66,7 +66,11 @@ export const ko: PartialMessages = {
 		needsItem: "minecraft:iron_ingot 같은 Minecraft ID를 입력하세요.",
 		needsAmount: "1 이상의 정수를 입력하세요.",
 		timePerRun: "1회 시간(초)",
-		timePerRunHint: "제작대 레시피처럼 시간이 정해져 있지 않으면 비워 두세요.",
+		timePerRunHint:
+			"1회 시간이 정해져 있지 않으면 비워 두세요. 속도 방식 설계는 1회 시간이 있는 레시피만 쓰므로, 손으로 만드는 것처럼 시간이 걸리지 않으면 즉시를 고르세요.",
+		instant: "즉시",
+		neededByRate:
+			"속도 방식 설계에서 쓰는 레시피라 1회 시간이 필요합니다: {{flowsheets}}.",
 		needsTimePerRun: "0보다 큰 초를 입력하거나 비워 두세요.",
 		secondsPerRun: "1회 {{time}}초",
 		chance: "확률",
@@ -100,6 +104,8 @@ export const ko: PartialMessages = {
 		name: "이름",
 		delete: "이 설계 삭제",
 		confirmDelete: "'{{name}}'을(를) 삭제할까요?",
+		chooseMode: "새 설계를 어떤 방식으로 만들까요?",
+		cancel: "취소",
 	},
 	design: {
 		noItems:
@@ -112,6 +118,8 @@ export const ko: PartialMessages = {
 		total: "총량",
 		rate: "속도",
 		rateUnit: "단위",
+		modeKept:
+			"설계의 방식은 바꿀 수 없습니다. 다른 방식으로 계획하려면 새 설계를 추가하세요.",
 		per: {
 			second: "초당",
 			minute: "분당",
@@ -143,9 +151,24 @@ export const ko: PartialMessages = {
 		seconds: "초",
 		recipeTime: "(레시피: {{time}}초)",
 		recipeNoTime: "(레시피: 없음)",
+		recipeInstant: "(레시피: 즉시)",
+		instant: "즉시",
+		instantOf: "{{process}} 공정을 즉시 실행",
 		removeProcessOf: "{{process}} 공정 빼기",
 		confirmRemoveProcess: "{{process}} 공정을 뺄까요?",
 		alsoRemoved: "더 이상 필요 없는 공정도 함께 빠집니다: {{processes}}.",
+		fixed: "{{amount}} · 고정",
+		fixedRuns: "고정 횟수",
+		fixedRunsOf: "{{process}} 공정의 고정 횟수",
+		fixedMachines: "고정 기계 수",
+		fixedMachinesOf: "{{process}} 공정의 고정 기계 수",
+		fixedAmount: "고정량",
+		fixedAmountOf: "{{stream}}의 고정량",
+		unfix: "고정 풀기",
+		unfixOf: "{{name}} 고정 풀기",
+		needsWhole: "0 이상의 정수를 입력하세요.",
+		needsNumber: "0 이상의 수를 입력하세요.",
+		made: "만드는 양: {{amount}}",
 		inputs: "투입",
 		inputsHint:
 			"직접 모아야 하는 것입니다. 레시피로 만들면 더 이상 모으지 않아도 됩니다.",
@@ -155,6 +178,8 @@ export const ko: PartialMessages = {
 		makeWithDefaultOf: "{{item}}: 기본 레시피로 만들기",
 		makeWithAnother: "다른 레시피로…",
 		makeWithAnotherOf: "{{item}}: 다른 레시피로 만들기",
+		noTimedRecipe:
+			"이 아이템을 만드는 레시피 중 1회 시간이 있는 것이 아직 없습니다. 속도 방식 설계는 그런 레시피만 씁니다. 레시피 화면에서 시간을 넣으세요.",
 		leftovers: "남는 것",
 		noLeftovers: "남는 것이 없습니다.",
 	},

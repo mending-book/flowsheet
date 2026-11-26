@@ -4,6 +4,7 @@ import {
 	addFlowsheet,
 	addTarget,
 	type Bundle,
+	canChangeMode,
 	changeFlowsheet,
 	changeMode,
 	changeRateUnit,
@@ -14,6 +15,7 @@ import {
 	firstStream,
 	flowsheetsOf,
 	type Item,
+	isPutInto,
 	type Mode,
 	modes,
 	parseTargetAmount,
@@ -46,9 +48,11 @@ import { LazyFlowsheetGraph } from "./LazyFlowsheetGraph";
 import {
 	MakeInput,
 	OutputStreams,
+	ProcessFixField,
 	RemoveProcessButton,
 	type ResultActions,
 	recipeAt,
+	StreamFixField,
 	TimePerRunField,
 	useResultActions,
 	useResultText,
@@ -130,9 +134,12 @@ function FlowsheetTabs({
 	const id = useId();
 	const { flowsheetName, numberedName } = useFlowsheetNames();
 	const count = flowsheetsOf(bundle).length;
+	/** Whether the player is choosing the mode of a new Flowsheet. */
+	const [adding, setAdding] = useState(false);
 
-	const add = () => {
-		edit(addFlowsheet);
+	const add = (mode: Mode) => {
+		edit((bundle) => addFlowsheet(bundle, mode));
+		setAdding(false);
 		onOpen(count);
 	};
 
@@ -165,7 +172,8 @@ function FlowsheetTabs({
 				))}
 				<button
 					type="button"
-					onClick={add}
+					onClick={() => setAdding(!adding)}
+					aria-expanded={adding}
 					className="flex items-center gap-1 px-3 py-2 font-medium text-blue-700 hover:text-blue-900"
 				>
 					<svg viewBox="0 0 16 16" aria-hidden="true" className="size-3.5">
@@ -179,6 +187,32 @@ function FlowsheetTabs({
 					{t("flowsheets.add")}
 				</button>
 			</nav>
+			{adding && (
+				<fieldset className="space-y-2 rounded-lg border border-gray-300 p-3">
+					<legend className="px-1 text-sm font-medium">
+						{t("flowsheets.chooseMode")}
+					</legend>
+					<div className="flex flex-wrap gap-2">
+						{modes.map((mode) => (
+							<button
+								key={mode}
+								type="button"
+								onClick={() => add(mode)}
+								className={primaryButtonClass}
+							>
+								{t(`design.${mode}`)}
+							</button>
+						))}
+						<button
+							type="button"
+							onClick={() => setAdding(false)}
+							className={buttonClass}
+						>
+							{t("flowsheets.cancel")}
+						</button>
+					</div>
+				</fieldset>
+			)}
 			<div className="flex flex-wrap items-end gap-2">
 				<div>
 					<label htmlFor={`${id}-name`} className="block text-sm font-medium">
@@ -239,7 +273,8 @@ function FlowsheetDesign({
 					flowsheet={flowsheet}
 					items={bundle.items}
 					streams={streams}
-					onMode={(mode) => change((flowsheet) => changeMode(flowsheet, mode))}
+					modeCanChange={canChangeMode(bundle, at)}
+					onMode={(mode) => edit((bundle) => changeMode(bundle, at, mode))}
 					onRateUnit={(unit) =>
 						change((flowsheet) => changeRateUnit(flowsheet, unit))
 					}
@@ -265,6 +300,7 @@ function Targets({
 	flowsheet: { mode, rateUnit, targets },
 	items,
 	streams,
+	modeCanChange,
 	onMode,
 	onRateUnit,
 	onAdd,
@@ -274,6 +310,8 @@ function Targets({
 	flowsheet: Flowsheet;
 	items: Item[];
 	streams: Stream[];
+	/** Whether the Flowsheet can still change its mode (ADR-0007). */
+	modeCanChange: boolean;
 	onMode: (mode: Mode) => void;
 	onRateUnit: (unit: RateUnit) => void;
 	onAdd: (target: Target) => void;
@@ -299,6 +337,7 @@ function Targets({
 			<ModePicker
 				mode={mode}
 				rateUnit={rateUnit}
+				canChange={modeCanChange}
 				onMode={onMode}
 				onRateUnit={onRateUnit}
 			/>
@@ -338,15 +377,20 @@ function Targets({
 	);
 }
 
-/** Total mode or rate mode, and in rate mode the rate unit. */
+/**
+ * Total mode or rate mode, which the player picks only while the Flowsheet
+ * can still change its mode, and in rate mode the rate unit.
+ */
 function ModePicker({
 	mode,
 	rateUnit,
+	canChange,
 	onMode,
 	onRateUnit,
 }: {
 	mode: Mode;
 	rateUnit: RateUnit;
+	canChange: boolean;
 	onMode: (mode: Mode) => void;
 	onRateUnit: (unit: RateUnit) => void;
 }) {
@@ -355,23 +399,31 @@ function ModePicker({
 
 	return (
 		<div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-			<fieldset className="flex flex-wrap items-center gap-x-3">
-				{/* Floated, so the legend sits in line with the choices. */}
-				<legend className="float-left text-sm font-medium">
-					{t("design.mode")}
-				</legend>
-				{modes.map((option) => (
-					<label key={option} className="flex items-center gap-1">
-						<input
-							type="radio"
-							name={`${id}-mode`}
-							checked={mode === option}
-							onChange={() => onMode(option)}
-						/>
-						{t(`design.${option}`)}
-					</label>
-				))}
-			</fieldset>
+			{canChange ? (
+				<fieldset className="flex flex-wrap items-center gap-x-3">
+					{/* Floated, so the legend sits in line with the choices. */}
+					<legend className="float-left text-sm font-medium">
+						{t("design.mode")}
+					</legend>
+					{modes.map((option) => (
+						<label key={option} className="flex items-center gap-1">
+							<input
+								type="radio"
+								name={`${id}-mode`}
+								checked={mode === option}
+								onChange={() => onMode(option)}
+							/>
+							{t(`design.${option}`)}
+						</label>
+					))}
+				</fieldset>
+			) : (
+				<p className="text-sm">
+					<span className="font-medium">{t("design.mode")}</span>{" "}
+					{t(`design.${mode}`)}{" "}
+					<span className="text-gray-600">{t("design.modeKept")}</span>
+				</p>
+			)}
 			{mode === "rate" && (
 				<div className="flex items-center gap-2">
 					<label htmlFor={`${id}-unit`} className="text-sm font-medium">
@@ -676,10 +728,20 @@ function Results({
 	actions: ResultActions;
 }) {
 	const { t } = useTranslation();
-	const { recipeText } = useItemText(bundle.items);
-	const { per, processName, resultText, runsText, machinesText } =
-		useResultText(bundle, flowsheet);
+	const { recipeText, streamName } = useItemText(bundle.items);
+	const {
+		per,
+		perUnit,
+		processName,
+		resultText,
+		quantityText,
+		processResultTexts,
+	} = useResultText(bundle, flowsheet);
 	const solution = solve(bundle, flowsheet);
+	/** The Streams a Process puts into, which the player can fix. */
+	const fixable = solution.streams.filter((balance) =>
+		isPutInto(flowsheet, balance),
+	);
 
 	return (
 		<>
@@ -736,10 +798,9 @@ function Results({
 											</div>
 											<div className="flex items-center gap-3">
 												<span className="flex gap-3 font-semibold">
-													<span>{runsText(result.runs)}</span>
-													{result.machines && (
-														<span>{machinesText(result.machines)}</span>
-													)}
+													{processResultTexts(index, result).map((text) => (
+														<span key={text}>{text}</span>
+													))}
 												</span>
 												<RemoveProcessButton
 													name={name}
@@ -747,6 +808,13 @@ function Results({
 												/>
 											</div>
 										</div>
+										<ProcessFixField
+											bundle={bundle}
+											flowsheet={flowsheet}
+											index={index}
+											result={result}
+											onFix={actions.fixProcess}
+										/>
 										{per && (
 											<TimePerRunField
 												process={process}
@@ -763,6 +831,42 @@ function Results({
 						</ul>
 					)}
 				</section>
+
+				{fixable.length > 0 && (
+					<section aria-labelledby="streams-heading" className="space-y-3">
+						<h2 id="streams-heading" className="text-xl font-semibold">
+							{t("design.streams")}
+						</h2>
+						<p className="text-sm text-gray-600">{t("design.streamsHint")}</p>
+						<ul className="space-y-2">
+							{fixable.map((balance) => (
+								<li
+									key={streamKey(balance)}
+									className="space-y-1 rounded-lg border border-gray-300 px-4 py-2"
+								>
+									<div className="flex flex-wrap items-baseline justify-between gap-x-4">
+										<h3 className="font-semibold" title={balance.item}>
+											{streamName(balance)}
+										</h3>
+										<span className="text-sm">
+											{t("design.made", {
+												amount: perUnit(
+													quantityText(balance.item, balance.made),
+												),
+											})}
+										</span>
+									</div>
+									<StreamFixField
+										bundle={bundle}
+										flowsheet={flowsheet}
+										balance={balance}
+										onFix={actions.fixStream}
+									/>
+								</li>
+							))}
+						</ul>
+					</section>
+				)}
 
 				<section aria-labelledby="inputs-heading" className="space-y-3">
 					<h2 id="inputs-heading" className="text-xl font-semibold">

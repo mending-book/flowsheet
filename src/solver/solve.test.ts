@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
 	type Bundle,
 	changeFlowsheet,
-	changeMode,
 	changeRateUnit,
 	changeTimePerRun,
 	deleteRecipe,
 	expandItem,
+	fixProcess,
+	fixStream,
 	type ItemId,
 	processesRemovedWith,
 	type Recipe,
@@ -368,6 +369,7 @@ describe("choosing how the Processes run", () => {
 		expect(solution.streams).toContainEqual({
 			item: c,
 			stream: 2,
+			made: Fraction.zero,
 			putIn: Fraction.zero,
 			leftover: Fraction.zero,
 		});
@@ -517,7 +519,7 @@ describe("solving a Flowsheet in rate mode", () => {
 	it("counts a Process's Machines with its own time per Run, in place of its Recipe's", () => {
 		const bundle = bundleOf([pressing, smelting], sheets);
 		const faster = changeFlowsheet(bundle, 0, (flowsheet) =>
-			changeTimePerRun(flowsheet, 0, decimal("1")),
+			changeTimePerRun(flowsheet, 0, decimal("1"), bundle.recipes),
 		);
 
 		expect(machines(solveFirst(bundle))).toEqual(["2", "5"]);
@@ -525,6 +527,11 @@ describe("solving a Flowsheet in rate mode", () => {
 		expect(machines(solveFirst(faster))).toEqual(["1", "5"]);
 	});
 
+	/** The wooden tools, crafted by hand: every Run is instant. */
+	const byHand = woodworking.map((recipe) => ({
+		...recipe,
+		timePerRun: Fraction.zero,
+	}));
 	const sticks: FlowsheetSketch = {
 		mode: "rate",
 		rateUnit: "minute",
@@ -532,15 +539,13 @@ describe("solving a Flowsheet in rate mode", () => {
 		processes: [fills(makeSticks, [stick, 1], [[planks, 1]])],
 	};
 
-	it("counts no Machines for a Process whose Recipe has no time per Run", () => {
-		expect(machines(solveFirst(bundleOf(woodworking, sticks)))).toEqual([null]);
+	it("counts 0 Machines for a Process whose Runs are instant", () => {
+		expect(machines(solveFirst(bundleOf(byHand, sticks)))).toEqual(["0"]);
 	});
 
-	it("counts Machines for a Process with its own time per Run, even when its Recipe has none", () => {
-		const bundle = changeFlowsheet(
-			bundleOf(woodworking, sticks),
-			0,
-			(flowsheet) => changeTimePerRun(flowsheet, 0, decimal("0.5")),
+	it("counts Machines for a Process with its own time per Run, even when its Recipe's Runs are instant", () => {
+		const bundle = changeFlowsheet(bundleOf(byHand, sticks), 0, (flowsheet) =>
+			changeTimePerRun(flowsheet, 0, decimal("0.5"), byHand),
 		);
 
 		// 15 Runs per minute is 0.25 per second, × 0.5 seconds = 0.125, rounded up
@@ -570,46 +575,6 @@ describe("solving a Flowsheet in rate mode", () => {
 			runs: ["3/2"],
 			inputs: [[water, 1, "3"]],
 			leftovers: [[oxygen, 1, "3/2"]],
-		});
-	});
-
-	describe("switching modes", () => {
-		it("rounds each Target up to a whole number when switching to total mode, and counts no Machines", () => {
-			const bundle = bundleOf([pressing], {
-				mode: "rate",
-				rateUnit: "second",
-				targets: [target([sheet, 1], decimal("0.5"))],
-				processes: [fills(0, [sheet, 1], [[ingot, 1]])],
-			});
-			const total = changeFlowsheet(bundle, 0, (flowsheet) =>
-				changeMode(flowsheet, "total"),
-			);
-
-			const solution = solveFirst(total);
-			expect(total.flowsheets[0]?.targets).toEqual([target([sheet, 1], 1)]);
-			expect(show(solution)).toEqual({
-				runs: ["1"],
-				inputs: [[ingot, 1, "1"]],
-				leftovers: [],
-			});
-			expect(machines(solution)).toEqual([null]);
-		});
-
-		it("keeps each Target's number when switching to rate mode, as a rate per the rate unit", () => {
-			const bundle = bundleOf([pressing], {
-				mode: "total",
-				rateUnit: "minute",
-				targets: [target([sheet, 1], 64)],
-				processes: [fills(0, [sheet, 1], [[ingot, 1]])],
-			});
-			const rate = changeFlowsheet(bundle, 0, (flowsheet) =>
-				changeMode(flowsheet, "rate"),
-			);
-
-			const solution = solveFirst(rate);
-			expect(show(solution)).toMatchObject({ runs: ["64"] });
-			// 64 per minute is 16/15 Runs per second, × 2.5 seconds = 8/3, rounded up
-			expect(machines(solution)).toEqual(["3"]);
 		});
 	});
 });
@@ -1035,6 +1000,32 @@ describe("the Streams of a solved Flowsheet", () => {
 			[`${planks} 1`]: "8 put in, 3 left over",
 			// An Input covers exactly what is drawn.
 			[`${log} 1`]: "2 put in, 0 left over",
+		});
+	});
+
+	it("says how much of what is put in the Processes make, which a fixed Stream counts beyond its amount as left over", () => {
+		const bundle = bundleOf(woodworking, {
+			targets: [target([stick, 1], 12)],
+			processes: [fills(makeSticks, [stick, 1], [[planks, 1]])],
+		});
+		const fixed = changeFlowsheet(bundle, 0, (flowsheet) =>
+			fixStream(flowsheet, { item: stick, stream: 1 }, Fraction.of(10)),
+		);
+		const made = (solution: Solution) =>
+			solution.streams.map(({ item, made }) => [item, made.toString()]);
+
+		expect(made(solveFirst(bundle))).toEqual([
+			[stick, "12"],
+			[planks, "0"],
+		]);
+		// 3 Runs make 12 Sticks, 2 beyond the 10 fixed; an Input of 2 makes up
+		// the 12 taken out.
+		expect(made(solveFirst(fixed))).toEqual([
+			[stick, "12"],
+			[planks, "0"],
+		]);
+		expect(streamsOf(solveFirst(fixed))).toMatchObject({
+			[`${stick} 1`]: "14 put in, 2 left over",
 		});
 	});
 
@@ -1785,5 +1776,310 @@ describe("a Flowsheet with a Loop", () => {
 		});
 		// The Iron Block Process only fed the Iron Ingot Process.
 		expect(removeAt(0).flowsheets[0]?.processes).toEqual([]);
+	});
+});
+
+describe("fixed amounts", () => {
+	/** `bundle` with its first Flowsheet's Process at `index` fixed at `amount`, or unfixed with null. */
+	const fixAt = (bundle: Bundle, index: number, amount: Fraction | null) =>
+		changeFlowsheet(bundle, 0, (flowsheet) =>
+			fixProcess(flowsheet, index, amount, bundle.recipes),
+		);
+
+	describe("a Process fixed at its Runs, beside another that puts into its Stream", () => {
+		const [a, b, c, d] = ["a", "b", "c", "d"].map((name) => `test:${name}`) as [
+			ItemId,
+			ItemId,
+			ItemId,
+			ItemId,
+		];
+		// 1 a → 1 c, added first, and 1 b → 1 c + 1 d.
+		const bundle = bundleOf(
+			[
+				crafting([[a, 1]], [[c, 1]]),
+				crafting(
+					[[b, 1]],
+					[
+						[c, 1],
+						[d, 1],
+					],
+				),
+			],
+			{
+				targets: [target([c, 1], 5)],
+				processes: [fills(0, [c, 1], [[a, 1]]), fills(1, [c, 1], [[b, 1]])],
+			},
+		);
+
+		it("leaves the need to the Process added first while nothing is fixed", () => {
+			expect(show(solveFirst(bundle))).toEqual({
+				runs: ["5", "0"],
+				inputs: [
+					[a, 1, "5"],
+					[b, 1, "0"],
+				],
+				leftovers: [],
+			});
+		});
+
+		it("runs as fixed, and the other Process covers the rest", () => {
+			expect(show(solveFirst(fixAt(bundle, 1, Fraction.of(2))))).toEqual({
+				runs: ["3", "2"],
+				inputs: [
+					[a, 1, "3"],
+					[b, 1, "2"],
+				],
+				leftovers: [[d, 1, "2"]],
+			});
+		});
+
+		it("goes back to the worked-out Runs once unfixed", () => {
+			const unfixed = fixAt(fixAt(bundle, 1, Fraction.of(2)), 1, null);
+
+			expect(unfixed).toEqual(bundle);
+		});
+	});
+
+	describe("a Stream fixed at an amount, with 12 Sticks taken out of it", () => {
+		// 2 Planks → 4 Sticks fills Stick 1 in 3 Runs while nothing is fixed.
+		const sticks: FlowsheetSketch = {
+			targets: [target([stick, 1], 12)],
+			processes: [fills(makeSticks, [stick, 1], [[planks, 1]])],
+		};
+		const fixStick1 = (bundle: Bundle, amount: Fraction | null) =>
+			changeFlowsheet(bundle, 0, (flowsheet) =>
+				fixStream(flowsheet, { item: stick, stream: 1 }, amount),
+			);
+		const bundle = bundleOf(woodworking, sticks);
+
+		it("leaves what it has beyond what is taken out over: 20 Sticks take 5 Runs and leave 8", () => {
+			expect(show(solveFirst(fixStick1(bundle, Fraction.of(20))))).toEqual({
+				runs: ["5"],
+				inputs: [[planks, 1, "10"]],
+				leftovers: [[stick, 1, "8"]],
+			});
+		});
+
+		it("needs what is taken out beyond it as Input: 8 Sticks take 2 Runs and need 4 more", () => {
+			expect(show(solveFirst(fixStick1(bundle, Fraction.of(8))))).toEqual({
+				runs: ["2"],
+				inputs: [
+					[stick, 1, "4"],
+					[planks, 1, "4"],
+				],
+				leftovers: [],
+			});
+		});
+
+		it("in total mode, runs the fewest whole Runs that make it, and leaves what they make beyond it over", () => {
+			// 3 Runs make 12 Sticks: 10 go into Stick 1, which lacks 2 of the 12 taken out.
+			expect(show(solveFirst(fixStick1(bundle, Fraction.of(10))))).toEqual({
+				runs: ["3"],
+				inputs: [
+					[stick, 1, "2"],
+					[planks, 1, "6"],
+				],
+				leftovers: [[stick, 1, "2"]],
+			});
+		});
+
+		it("in rate mode, runs exactly for it", () => {
+			const instant = woodworking.map((recipe) => ({
+				...recipe,
+				timePerRun: Fraction.zero,
+			}));
+			const perMinute = bundleOf(instant, { ...sticks, mode: "rate" });
+
+			expect(show(solveFirst(fixStick1(perMinute, Fraction.of(10))))).toEqual({
+				runs: ["5/2"],
+				inputs: [
+					[stick, 1, "2"],
+					[planks, 1, "5"],
+				],
+				leftovers: [],
+			});
+		});
+
+		it("keeps its rate when the rate unit changes", () => {
+			const instant = woodworking.map((recipe) => ({
+				...recipe,
+				timePerRun: Fraction.zero,
+			}));
+			const perMinute = bundleOf(instant, { ...sticks, mode: "rate" });
+			const perHour = changeFlowsheet(
+				fixStick1(perMinute, Fraction.of(10)),
+				0,
+				(flowsheet) => changeRateUnit(flowsheet, "hour"),
+			);
+
+			expect(show(solveFirst(perHour))).toEqual({
+				runs: ["150"],
+				inputs: [
+					[stick, 1, "120"],
+					[planks, 1, "300"],
+				],
+				leftovers: [],
+			});
+		});
+
+		it("gets only what its Processes make when they are fixed to make less", () => {
+			const fixed = changeFlowsheet(
+				fixStick1(bundle, Fraction.of(20)),
+				0,
+				(flowsheet) => fixProcess(flowsheet, 0, Fraction.of(2), woodworking),
+			);
+
+			expect(show(solveFirst(fixed))).toEqual({
+				runs: ["2"],
+				inputs: [
+					[stick, 1, "4"],
+					[planks, 1, "4"],
+				],
+				leftovers: [],
+			});
+		});
+
+		it("leaves over what its Processes are fixed to make beyond it", () => {
+			const fixed = changeFlowsheet(
+				fixStick1(bundle, Fraction.of(10)),
+				0,
+				(flowsheet) => fixProcess(flowsheet, 0, Fraction.of(5), woodworking),
+			);
+
+			// 5 Runs make 20 Sticks: 10 go into Stick 1, which lacks 2 of the 12 taken out.
+			expect(show(solveFirst(fixed))).toEqual({
+				runs: ["5"],
+				inputs: [
+					[stick, 1, "2"],
+					[planks, 1, "10"],
+				],
+				leftovers: [[stick, 1, "10"]],
+			});
+		});
+
+		it("is unfixed once no Process puts into it", () => {
+			const fixed = fixStick1(bundle, Fraction.of(20));
+			const removed = changeFlowsheet(fixed, 0, (flowsheet) =>
+				removeProcess(flowsheet, 0),
+			);
+			const moved = sendOutput(fixed, 0, { item: stick, stream: 2 });
+
+			// A Process that puts into it again finds it worked out.
+			const madeAgain = expandItem(
+				removed,
+				0,
+				{ item: stick, stream: 1 },
+				makeSticks,
+				{},
+			);
+			const movedBack = sendOutput(moved, 0, { item: stick, stream: 1 });
+			for (const again of [madeAgain, movedBack]) {
+				expect(show(solveFirst(again))).toMatchObject({ runs: ["3"] });
+			}
+		});
+
+		it("can't be fixed while no Process puts into it", () => {
+			const planks1 = { item: planks, stream: 1 };
+			const fixed = changeFlowsheet(bundle, 0, (flowsheet) =>
+				fixStream(flowsheet, planks1, Fraction.of(4)),
+			);
+
+			expect(fixed).toEqual(bundle);
+		});
+
+		it("goes back to the worked-out amount once unfixed", () => {
+			expect(fixStick1(fixStick1(bundle, Fraction.of(20)), null)).toEqual(
+				bundle,
+			);
+		});
+	});
+
+	describe("a Process in rate mode", () => {
+		const rawIron = "minecraft:raw_iron";
+		const ingot = "minecraft:iron_ingot";
+		const smelting: Recipe = {
+			...crafting([[rawIron, 1]], [[ingot, 1]]),
+			machine: "Furnace",
+			timePerRun: Fraction.of(10),
+		};
+		/** 30 Iron Ingots per minute, which 5 Furnaces make. */
+		const bundle = bundleOf([smelting], {
+			mode: "rate",
+			rateUnit: "minute",
+			targets: [target([ingot, 1], 30)],
+			processes: [fills(0, [ingot, 1], [[rawIron, 1]])],
+		});
+		/** `bundle` with its Process taking `time` seconds a Run of its own. */
+		const timed = (bundle: Bundle, time: Fraction | null) =>
+			changeFlowsheet(bundle, 0, (flowsheet) =>
+				changeTimePerRun(flowsheet, 0, time, bundle.recipes),
+			);
+		const worked = {
+			runs: ["30"],
+			inputs: [[rawIron, 1, "30"]],
+			leftovers: [],
+		};
+
+		it("is fixed at its Machine count: 2 Machines that take 10 seconds a Run run 12 times per minute", () => {
+			const solution = solveFirst(fixAt(bundle, 0, Fraction.of(2)));
+			expect(show(solution)).toEqual({
+				runs: ["12"],
+				// What the 2 Furnaces don't make of the 30 Iron Ingots per minute
+				inputs: [
+					[ingot, 1, "18"],
+					[rawIron, 1, "12"],
+				],
+				leftovers: [],
+			});
+			expect(machines(solution)).toEqual(["2"]);
+		});
+
+		it("keeps its Machine count when the rate unit changes", () => {
+			const perHour = changeFlowsheet(
+				fixAt(bundle, 0, Fraction.of(2)),
+				0,
+				(flowsheet) => changeRateUnit(flowsheet, "hour"),
+			);
+
+			const solution = solveFirst(perHour);
+			expect(show(solution)).toMatchObject({ runs: ["720"] });
+			expect(machines(solution)).toEqual(["2"]);
+		});
+
+		it("keeps its Machine count when its time per Run changes, and runs as often as they can", () => {
+			const fixed = fixAt(bundle, 0, Fraction.of(2));
+
+			// 2 Machines that take 5 seconds a Run
+			expect(show(solveFirst(timed(fixed, Fraction.of(5))))).toEqual({
+				runs: ["24"],
+				inputs: [
+					[ingot, 1, "6"],
+					[rawIron, 1, "24"],
+				],
+				leftovers: [],
+			});
+		});
+
+		it("has nothing to fix when its Runs are instant", () => {
+			const instant = timed(bundle, Fraction.zero);
+
+			expect(fixAt(instant, 0, Fraction.of(2))).toEqual(instant);
+		});
+
+		it("is unfixed when its Runs become instant, its own or its Recipe's", () => {
+			const fixed = fixAt(bundle, 0, Fraction.of(2));
+			const instantRecipe = replaceRecipe(fixed, 0, {
+				...smelting,
+				timePerRun: Fraction.zero,
+			});
+
+			expect(show(solveFirst(timed(fixed, Fraction.zero)))).toEqual(worked);
+			expect(show(solveFirst(instantRecipe))).toEqual(worked);
+			// Taking time again, it stays unfixed.
+			const timedAgain = timed(timed(fixed, Fraction.zero), null);
+			expect(show(solveFirst(timedAgain))).toEqual(worked);
+			const recipeTimedAgain = replaceRecipe(instantRecipe, 0, smelting);
+			expect(show(solveFirst(recipeTimedAgain))).toEqual(worked);
+		});
 	});
 });

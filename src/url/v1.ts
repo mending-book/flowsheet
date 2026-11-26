@@ -1,8 +1,11 @@
 import {
 	type Bundle,
 	type Connection,
+	canFix,
+	canUse,
 	connectUnconnected,
 	type Flowsheet,
+	type FlowsheetStream,
 	type Item,
 	type ItemId,
 	isAmount,
@@ -12,6 +15,7 @@ import {
 	makes,
 	modes,
 	type Output,
+	type Process,
 	type RateUnit,
 	rateUnits,
 	type Stream,
@@ -47,7 +51,7 @@ type Compact = {
 	 * [Machine, Ingredients, Outputs, time per Run in seconds], each Ingredient
 	 * [Item index, amount] and each Output [Item index, amount], with a third
 	 * entry for a Chance Output: its chance in percent. A Recipe without a time
-	 * per Run leaves it out.
+	 * per Run leaves it out; an instant one is "0".
 	 */
 	recipes: (
 		| [string, [number, number][], CompactOutput[]]
@@ -56,18 +60,19 @@ type Compact = {
 	/**
 	 * [name, Streams, Targets, Processes, draws, puts, mode, rate unit]: the
 	 * graph of the Flowsheet (ADR-0006). Each Stream is [Item index, Stream
-	 * number], and Targets and connections refer to Streams by their index in
-	 * that list. Each Target is [Stream index, amount]; each Process is [Recipe
-	 * index, its own time per Run in seconds], leaving out a time it lacks; and
-	 * each connection is [Process index, Stream index]: in draws, the Process
-	 * draws an Ingredient from the Stream, and in puts, it puts an Output into
-	 * it.
+	 * number, fixed amount], and Targets and connections refer to Streams by
+	 * their index in that list. Each Target is [Stream index, amount]; each
+	 * Process is [Recipe index, its own time per Run in seconds, fixed amount];
+	 * and each connection is [Process index, Stream index]: in draws, the
+	 * Process draws an Ingredient from the Stream, and in puts, it puts an
+	 * Output into it. Entries at the end that a Stream or Process lacks are left
+	 * off, and a time per Run it lacks before a fixed amount is null.
 	 */
 	flowsheets: [
 		string,
-		[number, number][],
+		([number, number] | [number, number, string])[],
 		[number, string][],
-		([number] | [number, string])[],
+		([number] | [number, string] | [number, string | null, string])[],
 		[number, number][],
 		[number, number][],
 		Mode,
@@ -126,17 +131,30 @@ export async function encodeV1(bundle: Bundle): Promise<string> {
 				]);
 			return [
 				flowsheet.name,
-				flowsheet.streams.map(({ item, stream }): [number, number] => [
-					indexOf(item),
-					stream,
-				]),
+				flowsheet.streams.map(
+					({
+						item,
+						stream,
+						fixed,
+					}): [number, number] | [number, number, string] =>
+						fixed
+							? [indexOf(item), stream, `${fixed}`]
+							: [indexOf(item), stream],
+				),
 				flowsheet.targets.map((target): [number, string] => [
 					streamIndexOf(target),
 					`${target.amount}`,
 				]),
 				flowsheet.processes.map(
-					({ recipe, timePerRun }): [number] | [number, string] =>
-						timePerRun ? [recipe, `${timePerRun}`] : [recipe],
+					({
+						recipe,
+						timePerRun,
+						fixed,
+					}): Compact["flowsheets"][number][3][number] => {
+						const time = timePerRun ? `${timePerRun}` : null;
+						if (fixed) return [recipe, time, `${fixed}`];
+						return time === null ? [recipe] : [recipe, time];
+					},
 				),
 				connections(flowsheet.draws),
 				connections(flowsheet.puts),
@@ -222,17 +240,24 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 			mode,
 			rateUnit,
 		] = asList(entry);
-		const streams = asList(streamList).map((stream): Stream => {
-			const [item, number] = asList(stream);
-			return { item: asListedItem(ids, item), stream: asStreamNumber(number) };
+		const streams = asList(streamList).map((stream): FlowsheetStream => {
+			const [item, number, fixed] = asList(stream);
+			return {
+				item: asListedItem(ids, item),
+				stream: asStreamNumber(number),
+				...asOptionalFixed(fixed),
+			};
 		});
 		const keys = streams.map(streamKey);
 		if (new Set(keys).size !== keys.length) fail("A Stream is listed twice");
-		const processes = asList(processList).map((process) => {
-			const [recipe, timePerRun] = asList(process);
+		const processes = asList(processList).map((process): Process => {
+			const [recipe, timePerRun, fixed] = asList(process);
 			return {
 				recipe: asListedRecipe(recipes, recipe),
-				...asOptionalTimePerRun(timePerRun),
+				...asOptionalTimePerRun(
+					timePerRun === null && fixed !== undefined ? undefined : timePerRun,
+				),
+				...asOptionalFixed(fixed),
 			};
 		});
 		const asConnections = (list: unknown) => {
@@ -275,6 +300,31 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 			!flowsheet.targets.every(({ amount }) => amount.isWhole())
 		) {
 			fail("A Target in total mode isn't a whole number");
+		}
+		// ADR-0007: a Flowsheet in rate mode only uses Recipes with a time per
+		// Run, and fixes a Process by its Machine count, which an instant one
+		// lacks.
+		for (const process of processes) {
+			const recipe = recipes[process.recipe];
+			if (!recipe) continue;
+			if (flowsheet.mode === "rate" && !canUse("rate", recipe)) {
+				fail("A Process in rate mode uses a Recipe without a time per Run");
+			}
+			if (!process.fixed) continue;
+			if (!process.fixed.isWhole()) fail("A fixed Process isn't whole");
+			if (!canFix(flowsheet, process, recipe)) {
+				fail("A Process that can't be fixed is fixed");
+			}
+		}
+		const putInto = new Set(puts.map(streamKey));
+		for (const stream of streams) {
+			if (!stream.fixed) continue;
+			if (!putInto.has(streamKey(stream))) {
+				fail("A Stream no Process puts into is fixed");
+			}
+			if (flowsheet.mode === "total" && !stream.fixed.isWhole()) {
+				fail("A fixed Stream in total mode isn't a whole number");
+			}
 		}
 		// The app connects every Ingredient and Output of a Process, and a Stream
 		// goes once nothing connects to it. A Flowsheet is read as it is stored,
@@ -367,11 +417,11 @@ function asIndex(value: unknown, length: number, what: string): number {
 	return value;
 }
 
-/** The Stream at `index` in `streams`. */
+/** The Stream at `index` in `streams`, without what the Flowsheet holds for it. */
 function asListedStream(streams: Stream[], index: unknown): Stream {
 	const stream = streams[asIndex(index, streams.length, "a listed Stream")];
 	if (!stream) fail("Expected the index of a listed Stream");
-	return stream;
+	return { item: stream.item, stream: stream.stream };
 }
 
 /** A number above 0, written as `Fraction.toString` writes it. */
@@ -381,9 +431,21 @@ function asPositive(value: unknown): Fraction {
 	return fraction;
 }
 
-/** The time per Run a Recipe or a Process lists last, when it lists one. */
+/** A number of 0 or above, written as `Fraction.toString` writes it. */
+function asNonNegative(value: unknown): Fraction {
+	const fraction = Fraction.parse(asText(value));
+	if (!fraction) fail("Expected a fraction of 0 or above");
+	return fraction;
+}
+
+/** The time per Run a Recipe or a Process lists, when it lists one: 0 for instant Runs. */
 function asOptionalTimePerRun(value: unknown): { timePerRun?: Fraction } {
-	return value === undefined ? {} : { timePerRun: asPositive(value) };
+	return value === undefined ? {} : { timePerRun: asNonNegative(value) };
+}
+
+/** The fixed amount a Stream or a Process lists last, when it lists one. */
+function asOptionalFixed(value: unknown): { fixed?: Fraction } {
+	return value === undefined ? {} : { fixed: asNonNegative(value) };
 }
 
 /** The ID of the Item at `index` in `ids`. */

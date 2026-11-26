@@ -31,11 +31,11 @@ import { useTranslation } from "react-i18next";
 import {
 	type Bundle,
 	type Flowsheet,
+	fixedAmount,
 	type ItemId,
+	isPutInto,
 	recipesMaking,
 } from "../bundle";
-import { formatAmount } from "../format";
-import type { Fraction } from "../fraction";
 import { graphFrameClass } from "../styles";
 import { useItemText } from "../useItemText";
 import { elkInWorker } from "./elk";
@@ -50,8 +50,10 @@ import {
 import {
 	MakeInput,
 	OutputStreams,
+	ProcessFixField,
 	RemoveProcessButton,
 	type ResultActions,
+	StreamFixField,
 	TimePerRunField,
 	useResultText,
 } from "./ResultControls";
@@ -361,41 +363,53 @@ function InputBox({ node, selected, bundle, flowsheet }: BoxProps<"input">) {
 	);
 }
 
-/** A Stream: everything put into it, and how much of that is left over. */
+/**
+ * A Stream: everything put into it, and how much of that is left over. A
+ * Stream that a Process puts into offers its Fixed amount when selected.
+ */
 function StreamBox({ node, selected, bundle, flowsheet }: BoxProps<"stream">) {
 	const { t } = useTranslation();
-	const { streamName, unitOf } = useItemText(bundle.items);
-	const { per } = useResultText(bundle, flowsheet);
+	const actions = useActions();
+	const { streamName } = useItemText(bundle.items);
+	const { perUnit, quantityText } = useResultText(bundle, flowsheet);
 	const name = streamName(node);
-	/** An amount of the Stream's Item, in its unit, such as `8` or `250 mB`. */
-	const quantity = (amount: Fraction) =>
-		unitOf(node.item) === "mB"
-			? `${formatAmount(amount)} ${t("units.mB")}`
-			: formatAmount(amount);
-	const putIn = per
-		? t("design.amountPer", { amount: quantity(node.putIn), per })
-		: quantity(node.putIn);
-	const amounts = node.leftover.isZero()
+	const putIn = perUnit(quantityText(node.item, node.putIn));
+	const carried = node.leftover.isZero()
 		? putIn
 		: t("graph.leftover", {
 				amount: putIn,
-				leftover: quantity(node.leftover),
+				leftover: quantityText(node.item, node.leftover),
 			});
+	const amounts = fixedAmount(flowsheet, node)
+		? t("design.fixed", { amount: carried })
+		: carried;
 	return (
-		<Frame
-			className="rounded-full border border-sky-500 bg-sky-50 px-5"
-			selected={selected}
-		>
-			<span
-				className="truncate text-sm font-medium"
-				title={withId(name, node.item)}
+		<>
+			<Frame
+				className="rounded-full border border-sky-500 bg-sky-50 px-5"
+				selected={selected}
 			>
-				{name}
-			</span>
-			<span className="truncate text-xs text-gray-700" title={amounts}>
-				{amounts}
-			</span>
-		</Frame>
+				<span
+					className="truncate text-sm font-medium"
+					title={withId(name, node.item)}
+				>
+					{name}
+				</span>
+				<span className="truncate text-xs text-gray-700" title={amounts}>
+					{amounts}
+				</span>
+			</Frame>
+			{isPutInto(flowsheet, node) && (
+				<Offer selected={selected}>
+					<StreamFixField
+						bundle={bundle}
+						flowsheet={flowsheet}
+						balance={node}
+						onFix={actions.fixStream}
+					/>
+				</Offer>
+			)}
+		</>
 	);
 }
 
@@ -412,7 +426,7 @@ function ProcessBox({
 }: BoxProps<"process">) {
 	const actions = useActions();
 	const { recipeText, streamName } = useItemText(bundle.items);
-	const { per, processName, runsText, machinesText } = useResultText(
+	const { per, processName, processResultTexts } = useResultText(
 		bundle,
 		flowsheet,
 	);
@@ -421,10 +435,7 @@ function ProcessBox({
 	if (!process) throw new Error(`No Process ${index}`);
 	const name = processName(index);
 	const into = outputs.map(streamName).join(" + ");
-	const amounts = [
-		runsText(result.runs),
-		...(result.machines ? [machinesText(result.machines)] : []),
-	].join(" · ");
+	const amounts = processResultTexts(index, result).join(" · ");
 	return (
 		<>
 			<Frame
@@ -453,6 +464,13 @@ function ProcessBox({
 						process={process}
 						index={index}
 						onChoose={actions.chooseOutputStream}
+					/>
+					<ProcessFixField
+						bundle={bundle}
+						flowsheet={flowsheet}
+						index={index}
+						result={result}
+						onFix={actions.fixProcess}
 					/>
 					{per && (
 						<TimePerRunField
