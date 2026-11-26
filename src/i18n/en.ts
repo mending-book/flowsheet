@@ -131,7 +131,8 @@ export const en = {
 		stream: "Stream",
 		streamName: "{{item}} {{number}}",
 		newStream: "New Stream",
-		drawsFrom: "Draws from {{stream}}",
+		drawsFrom: "Draws from",
+		streamOf: "Stream that Target {{number}} draws from",
 		chooseStreams: "Which Stream should each Ingredient draw from?",
 		confirmMake: "Make",
 		cancel: "Cancel",
@@ -151,7 +152,25 @@ export const en = {
 		confirmRemoveProcess: "Remove the Process {{process}}?",
 		alsoRemoved:
 			"These Processes are no longer needed, so they are removed too: {{processes}}.",
+		ingredientDrawsFrom: "{{item}} draws from",
+		ingredientStreamOf: "A Stream {{item}} draws from",
+		stopDrawingFrom: "Stop drawing {{item}} from {{stream}}",
+		alsoDrawFrom: "Also draw from…",
+		alsoDrawFromOf: "Draw {{item}} from another Stream too",
 		outputGoesInto: "{{item}} goes into",
+		invalidDraw:
+			"Draws {{item}} from {{stream}}, but the Recipe no longer has {{item}} as an Ingredient, so this connection carries nothing.",
+		invalidPut:
+			"Puts {{item}} into {{stream}}, but the Recipe no longer has {{item}} as an Output, so this connection carries nothing.",
+		removeConnectionTo: "Remove the connection to {{stream}}",
+		confirmCutOff:
+			"These Processes no longer lead to any Target, so this change removes them: {{processes}}. Go ahead?",
+		streams: "Streams",
+		streamsHint:
+			"Draw from moves everything that draws from a Stream onto another Stream of its Item at once. Making a Stream with a Recipe adds a Process that puts into it, also when one does already.",
+		drawFrom: "Draw from…",
+		drawFromOf:
+			"Make everything that draws from {{stream}} draw from another Stream",
 		inputs: "Inputs",
 		inputsHint:
 			"What you have to gather. Make an Input with a Recipe to stop gathering it.",
@@ -166,7 +185,7 @@ export const en = {
 	},
 	graph: {
 		heading: "Graph",
-		hint: "Select an Input or a Process to do what the lists below offer for it. Ctrl+scroll or pinch to zoom, and drag to move around.",
+		hint: "Select a box to do what the lists below offer for it. A dashed red arrow is a connection to an Item its Recipe no longer has. Ctrl+scroll or pinch to zoom, and drag to move around.",
 		input: "Input",
 		stream: "Stream",
 		process: "Process",

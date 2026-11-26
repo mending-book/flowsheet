@@ -1,20 +1,31 @@
 import { describe, expect, it } from "vitest";
 import {
+	addDraw,
 	type Bundle,
+	type Connection,
+	changeConnections,
 	changeFlowsheet,
 	changeMode,
 	changeRateUnit,
 	changeTimePerRun,
 	deleteRecipe,
+	disconnect,
+	drawFrom,
 	expandItem,
+	type Flowsheet,
 	type ItemId,
+	moveDraw,
+	newStream,
 	processesRemovedWith,
 	type Recipe,
 	removeProcess,
+	removeTarget,
 	replaceRecipe,
+	replaceTarget,
 	type Stream,
 	setItemUnit,
 	setOutputStream,
+	streamsOfItem,
 } from "../bundle";
 import { Fraction } from "../fraction";
 import {
@@ -64,10 +75,15 @@ function decimal(text: string): Fraction {
 	return amount;
 }
 
-function solveFirst(bundle: Bundle): Solution {
+/** The Bundle's first Flowsheet. */
+function first(bundle: Bundle): Flowsheet {
 	const [flowsheet] = bundle.flowsheets;
 	if (!flowsheet) throw new Error("The Bundle has no Flowsheet");
-	return solve(bundle, flowsheet);
+	return flowsheet;
+}
+
+function solveFirst(bundle: Bundle): Solution {
+	return solve(bundle, first(bundle));
 }
 
 /** `bundle` with its first Flowsheet's Process at `index` sending its `stream.item` Output into `stream`. */
@@ -1785,5 +1801,282 @@ describe("a Flowsheet with a Loop", () => {
 		});
 		// The Iron Block Process only fed the Iron Ingot Process.
 		expect(removeAt(0).flowsheets[0]?.processes).toEqual([]);
+	});
+});
+
+describe("changing a Flowsheet's connections", () => {
+	const sticks = bundleOf(woodworking, separateSticks);
+	/** The Wooden Sword Process of `separateSticks`, and the Stick 2 Process. */
+	const [toSword, toStick2] = [1, 3];
+	/** Where the Wooden Sword Process draws its Stick from. */
+	const swordStick: Connection = { process: toSword, item: stick, stream: 2 };
+
+	/** `bundle`'s first Flowsheet changed by `change`, and the Processes it removes. */
+	const changed = (
+		bundle: Bundle,
+		change: (flowsheet: Flowsheet) => Flowsheet,
+	) => changeConnections(first(bundle), change);
+
+	it("makes all 3 Sticks with 1 Stick Run once the Wooden Sword draws from Stick 1, removing the Stick 2 Process", () => {
+		const { flowsheet, removed } = changed(sticks, (flowsheet) =>
+			moveDraw(flowsheet, swordStick, 1),
+		);
+
+		expect(removed).toEqual([toStick2]);
+		expect(show(solve(sticks, flowsheet))).toEqual({
+			runs: ["1", "1", "1"],
+			// 3 + 2 for the tools, and 2 for the one Stick Run
+			inputs: [[planks, 1, "7"]],
+			leftovers: [[stick, 1, "1"]],
+		});
+	});
+
+	it("adds Stick 3 with an Input of 1 Stick once the Wooden Sword draws from a new Stream", () => {
+		const { flowsheet, removed } = changed(sticks, (flowsheet) =>
+			moveDraw(flowsheet, swordStick, newStream(flowsheet.streams, stick)),
+		);
+
+		expect(removed).toEqual([toStick2]);
+		expect(streamsOfItem(flowsheet.streams, stick)).toEqual([
+			{ item: stick, stream: 1 },
+			{ item: stick, stream: 3 },
+		]);
+		expect(show(solve(sticks, flowsheet))).toEqual({
+			runs: ["1", "1", "1"],
+			inputs: [
+				[planks, 1, "7"],
+				[stick, 3, "1"],
+			],
+			leftovers: [[stick, 1, "2"]],
+		});
+	});
+
+	it("moves a Target from Stick 2, which nothing puts into, onto Stick 1 with one Draw from, and Stick 1's Process makes the Sticks for both", () => {
+		const bundle = bundleOf(woodworking, {
+			...pickaxeFlowsheet,
+			targets: [target([pickaxe, 1], 1), target([stick, 2], 13)],
+		});
+
+		const { flowsheet, removed } = changed(bundle, (flowsheet) =>
+			drawFrom(flowsheet, { item: stick, stream: 2 }, 1),
+		);
+
+		expect(removed).toEqual([]);
+		expect(flowsheet.targets).toEqual([
+			target([pickaxe, 1], 1),
+			target([stick, 1], 13),
+		]);
+		expect(streamsOfItem(flowsheet.streams, stick)).toEqual([
+			{ item: stick, stream: 1 },
+		]);
+		expect(show(solve(bundle, flowsheet))).toEqual({
+			// 2 Sticks for the pickaxe and 13 for the Target: 4 Stick Runs
+			runs: ["1", "4", "3"],
+			inputs: [[log, 1, "3"]],
+			leftovers: [
+				[planks, 1, "1"],
+				[stick, 1, "1"],
+			],
+		});
+	});
+
+	it("leaves an Output going into a Stream that Draw from moves everything else off, and what it makes there is left over", () => {
+		const sawdust = "mekanism:sawdust";
+		const bundle = bundleOf(
+			[
+				recipe(
+					"Precision Sawmill",
+					[[log, 1]],
+					[
+						[planks, 6],
+						[sawdust, 1],
+					],
+				),
+			],
+			{
+				targets: [
+					target([planks, 1], 6),
+					target([sawdust, 2], 1),
+					target([sawdust, 1], 2),
+				],
+				processes: [
+					process(
+						0,
+						[[log, 1]],
+						[
+							[planks, 1],
+							[sawdust, 2],
+						],
+					),
+				],
+			},
+		);
+
+		const { flowsheet, removed } = changed(bundle, (flowsheet) =>
+			drawFrom(flowsheet, { item: sawdust, stream: 2 }, 1),
+		);
+
+		expect(removed).toEqual([]);
+		expect(flowsheet.puts).toEqual(first(bundle).puts);
+		expect(show(solve(bundle, flowsheet))).toEqual({
+			runs: ["1"],
+			inputs: [
+				[sawdust, 1, "3"],
+				[log, 1, "1"],
+			],
+			leftovers: [[sawdust, 2, "1"]],
+		});
+	});
+
+	it("lets an Ingredient draw from a second Stream, and from one again once either goes", () => {
+		const pickaxes = bundleOf(woodworking, pickaxeFlowsheet);
+		const { recipes } = pickaxes;
+		const stick1: Connection = { process: 0, item: stick, stream: 1 };
+		const stick2: Connection = { process: 0, item: stick, stream: 2 };
+
+		const { flowsheet: both } = changed(pickaxes, (flowsheet) =>
+			addDraw(flowsheet, stick2),
+		);
+
+		expect(both.draws.filter(({ item }) => item === stick)).toEqual([
+			stick1,
+			stick2,
+		]);
+		expect(show(solve(pickaxes, both))).toEqual({
+			runs: ["1", "1", "2"],
+			// Stick 1 needs no Input, so the pickaxe draws its Sticks from it.
+			inputs: [
+				[stick, 2, "0"],
+				[log, 1, "2"],
+			],
+			leftovers: [
+				[planks, 1, "3"],
+				[stick, 1, "2"],
+			],
+		});
+		expect(
+			changeConnections(both, (flowsheet) =>
+				disconnect(flowsheet, recipes, "draws", stick2),
+			),
+		).toEqual({ flowsheet: first(pickaxes), removed: [] });
+
+		const { flowsheet, removed } = changeConnections(both, (flowsheet) =>
+			disconnect(flowsheet, recipes, "draws", stick1),
+		);
+
+		// The Stick 1 Process fed only the pickaxe's Sticks.
+		expect(removed).toEqual([1]);
+		expect(show(solve(pickaxes, flowsheet))).toEqual({
+			runs: ["1", "1"],
+			inputs: [
+				[log, 1, "1"],
+				[stick, 2, "2"],
+			],
+			leftovers: [[planks, 1, "1"]],
+		});
+	});
+
+	it("removes a Process that only fed a Target the player removes, and what another Process still puts into its Stream is left over", () => {
+		const sawdust = "mekanism:sawdust";
+		// Log → Planks + Sawdust, Planks → Sticks, with Targets Sawdust and Sticks.
+		const bundle = bundleOf(
+			[
+				recipe(
+					"Precision Sawmill",
+					[[log, 1]],
+					[
+						[planks, 6],
+						[sawdust, 1],
+					],
+				),
+				crafting([[planks, 2]], [[stick, 4]]),
+			],
+			{
+				targets: [target([sawdust, 1], 1), target([stick, 1], 4)],
+				processes: [
+					process(
+						0,
+						[[log, 1]],
+						[
+							[planks, 1],
+							[sawdust, 1],
+						],
+					),
+					fills(1, [stick, 1], [[planks, 1]]),
+				],
+			},
+		);
+
+		const { flowsheet, removed } = changed(bundle, (flowsheet) =>
+			removeTarget(flowsheet, 1),
+		);
+
+		expect(removed).toEqual([1]);
+		expect(show(solve(bundle, flowsheet))).toEqual({
+			runs: ["1"],
+			inputs: [[log, 1, "1"]],
+			leftovers: [[planks, 1, "6"]],
+		});
+	});
+
+	it("removes a connection to an Output the Recipe no longer has, and the Process with it once it leads to no Target", () => {
+		const ladder = "minecraft:ladder";
+		const bundle = replaceRecipe(
+			bundleOf(woodworking, pickaxeFlowsheet),
+			makeSticks,
+			crafting([[planks, 2]], [[ladder, 1]]),
+		);
+		const sticksInto: Connection = { process: 1, item: stick, stream: 1 };
+
+		const { flowsheet, removed } = changed(bundle, (flowsheet) =>
+			disconnect(flowsheet, bundle.recipes, "puts", sticksInto),
+		);
+
+		expect(removed).toEqual([1]);
+		expect(flowsheet.puts).not.toContainEqual(sticksInto);
+		expect(show(solve(bundle, flowsheet))).toEqual({
+			runs: ["1", "1"],
+			inputs: [
+				[stick, 1, "2"],
+				[log, 1, "1"],
+			],
+			leftovers: [[planks, 1, "1"]],
+		});
+	});
+
+	it("keeps the Processes that led to no Target before the change", () => {
+		// The sword was a Target too, and the player removed it, keeping its Processes.
+		const bundle = bundleOf(woodworking, {
+			...separateSticks,
+			targets: [target([pickaxe, 1], 1)],
+		});
+
+		const { flowsheet, removed } = changed(bundle, (flowsheet) =>
+			replaceTarget(flowsheet, 0, target([pickaxe, 1], 2)),
+		);
+
+		expect(removed).toEqual([]);
+		expect(flowsheet.processes).toEqual(first(bundle).processes);
+	});
+
+	it("keeps the last Stream an Ingredient draws from, and the Stream an Output goes into", () => {
+		const pickaxes = bundleOf(woodworking, pickaxeFlowsheet);
+		const flowsheet = first(pickaxes);
+		const { recipes } = pickaxes;
+
+		expect(
+			disconnect(flowsheet, recipes, "draws", {
+				process: 0,
+				item: stick,
+				stream: 1,
+			}),
+		).toBe(flowsheet);
+		expect(
+			disconnect(flowsheet, recipes, "puts", {
+				process: 1,
+				item: stick,
+				stream: 1,
+			}),
+		).toBe(flowsheet);
 	});
 });

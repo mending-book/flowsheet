@@ -130,7 +130,9 @@ export const ko: PartialMessages = {
 		amountOf: "목표 {{number}}의 수량",
 		// The Korean word for Stream isn't chosen yet, so the text added with
 		// separate Streams shows in English, the buttons of its forms and the
-		// choice of the Stream each Output goes into included.
+		// choice of the Stream each Output goes into included. So does the text
+		// that changes connections: the Streams list, Draw from, the Streams an
+		// Ingredient draws from or a Target takes from, and invalid connections.
 		processes: "공정",
 		noProcesses:
 			"아직 공정이 없습니다. 투입을 레시피로 만들면 공정이 생깁니다.",
@@ -146,6 +148,8 @@ export const ko: PartialMessages = {
 		removeProcessOf: "{{process}} 공정 빼기",
 		confirmRemoveProcess: "{{process}} 공정을 뺄까요?",
 		alsoRemoved: "더 이상 필요 없는 공정도 함께 빠집니다: {{processes}}.",
+		confirmCutOff:
+			"더 이상 목표로 이어지지 않는 공정이 있어, 이 변경으로 함께 빠집니다: {{processes}}. 계속할까요?",
 		inputs: "투입",
 		inputsHint:
 			"직접 모아야 하는 것입니다. 레시피로 만들면 더 이상 모으지 않아도 됩니다.",
@@ -160,7 +164,7 @@ export const ko: PartialMessages = {
 	},
 	graph: {
 		heading: "그래프",
-		hint: "투입이나 공정을 선택하면 아래 목록에서 할 수 있는 일이 상자 위에 뜹니다. Ctrl+스크롤이나 두 손가락으로 확대·축소하고, 끌어서 움직입니다.",
+		hint: "상자를 선택하면 아래 목록에서 할 수 있는 일이 상자 위에 뜹니다. 빨간 점선 화살표는 레시피에 더 이상 없는 아이템으로 이어진 연결입니다. Ctrl+스크롤이나 두 손가락으로 확대·축소하고, 끌어서 움직입니다.",
 		input: "투입",
 		// stream is left in English until the Korean word for Stream is decided.
 		process: "공정",

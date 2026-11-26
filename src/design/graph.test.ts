@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { Bundle } from "../bundle";
+import { type Bundle, replaceRecipe } from "../bundle";
 import { solve } from "../solver/solve";
 import {
 	bundleOf,
 	crafting,
 	fills,
 	log,
+	makePickaxe,
+	makeSticks,
 	pickaxe,
 	pickaxeFlowsheet,
 	planks,
@@ -57,7 +59,10 @@ function graphOf(bundle: Bundle) {
 	return {
 		nodes: graph.nodes.map((node) => `${name(node)}: ${amounts(node)}`).sort(),
 		connections: graph.edges
-			.map(({ from, to }) => `${named(from)} → ${named(to)}`)
+			.map(
+				({ from, to, invalid }) =>
+					`${named(from)} → ${named(to)}${invalid ? " (invalid)" : ""}`,
+			)
 			.sort(),
 	};
 }
@@ -263,5 +268,58 @@ describe("the graph of a Flowsheet", () => {
 				`process ${ingot} 1 → stream ${ingot} 1`,
 			].sort(),
 		});
+	});
+});
+
+describe("a connection the Recipe no longer has", () => {
+	/** The connections of the graph of the Bundle's one Flowsheet that are invalid. */
+	const invalidConnections = (bundle: Bundle) =>
+		graphOf(bundle).connections.filter((connection) =>
+			connection.endsWith(" (invalid)"),
+		);
+
+	it("shows as invalid while the Recipe lacks the Output, and as it was once the Recipe has it again", () => {
+		const ladder = "minecraft:ladder";
+		const sticksAndLadder = crafting(
+			[[planks, 2]],
+			[
+				[stick, 4],
+				[ladder, 1],
+			],
+		);
+		const withLadder = replaceRecipe(
+			bundleOf(woodworking, pickaxeFlowsheet),
+			makeSticks,
+			sticksAndLadder,
+		);
+		const withoutSticks = replaceRecipe(
+			withLadder,
+			makeSticks,
+			crafting([[planks, 2]], [[ladder, 1]]),
+		);
+		const sticksBack = replaceRecipe(
+			withoutSticks,
+			makeSticks,
+			sticksAndLadder,
+		);
+
+		expect(invalidConnections(withLadder)).toEqual([]);
+		expect(invalidConnections(withoutSticks)).toEqual([
+			`process ${stick} 1 + ${ladder} 1 → stream ${stick} 1 (invalid)`,
+		]);
+		expect(sticksBack).toEqual(withLadder);
+		expect(invalidConnections(sticksBack)).toEqual([]);
+	});
+
+	it("shows as invalid while the Recipe lacks the Ingredient", () => {
+		const withoutSticks = replaceRecipe(
+			bundleOf(woodworking, pickaxeFlowsheet),
+			makePickaxe,
+			crafting([[planks, 3]], [[pickaxe, 1]]),
+		);
+
+		expect(invalidConnections(withoutSticks)).toEqual([
+			`stream ${stick} 1 → process ${pickaxe} 1 (invalid)`,
+		]);
 	});
 });
