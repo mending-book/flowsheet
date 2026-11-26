@@ -1,22 +1,19 @@
 import {
 	type Bundle,
-	drawnStream,
 	type Flowsheet,
 	type ItemId,
+	outputStreams,
 	type Recipe,
 	type Stream,
-	sentStreams,
 	streamKey,
-	streamsOf,
 } from "../bundle";
 import { Fraction } from "../fraction";
 import type { ProcessResult, Solution, StreamBalance } from "../solver/solve";
 
 /**
- * A box in the drawing of a Flowsheet, each of a Stream: the Stream itself,
- * the Input that covers it, the Process that fills it, or a Target that
- * draws from it. Its `id` names it among the graph's nodes, and stays the
- * same when only amounts change.
+ * A box in the drawing of a Flowsheet: a Stream, the Input into a Stream, a
+ * Process, or a Target that takes from a Stream. Its `id` names it among the
+ * graph's nodes, and stays the same when only amounts change.
  */
 export type GraphNode =
 	| {
@@ -41,11 +38,9 @@ export type GraphNode =
 			id: string;
 			/** The Process's index in the Flowsheet. */
 			index: number;
-			/** The Stream the Process fills. */
-			item: ItemId;
-			stream: number;
 			recipe: Recipe;
-			/** Its Runs, or the problem that leaves it out of the results. */
+			/** The Streams its Outputs go into. */
+			outputs: Stream[];
 			result: ProcessResult;
 	  }
 	| {
@@ -61,11 +56,6 @@ export interface GraphEdge {
 	id: string;
 	from: string;
 	to: string;
-	/**
-	 * Nothing flows along it, because the Process at one end is left out of the
-	 * results.
-	 */
-	leftOut: boolean;
 }
 
 /** A Flowsheet as a graph: what the Design screen draws. */
@@ -75,15 +65,10 @@ export interface Graph {
 }
 
 /**
- * The graph of a solved Flowsheet. Streams and Processes are nodes, and so
- * are Inputs and Targets. Each Input puts its Item into a Stream; each
- * Process draws from the Streams its Ingredients draw from, and puts into the
- * Stream it fills and those it sends Byproducts into; each Target draws from
- * a Stream.
- *
- * A Process left out of the results is drawn too, with its connections, so a
- * Loop shows as one. Nothing flows along them, and a Stream only they reach
- * carries nothing.
+ * The graph of a solved Flowsheet: its Streams, Processes, and connections,
+ * and the Inputs and Targets. Each Input puts its Item into a Stream; each
+ * Process draws from the Streams its draws connect it to and puts into those
+ * its puts connect it to; each Target takes from a Stream.
  */
 export function flowsheetGraph(
 	bundle: Bundle,
@@ -91,7 +76,7 @@ export function flowsheetGraph(
 	solution: Solution,
 ): Graph {
 	const nodes: GraphNode[] = [];
-	/** By ID: a Recipe can list an Ingredient twice, but it is connected once. */
+	/** By ID. */
 	const edges = new Map<string, GraphEdge>();
 	/** The Streams to draw, by `streamKey`. */
 	const streams = new Map<string, StreamBalance>(
@@ -107,9 +92,9 @@ export function flowsheetGraph(
 		}
 		return `stream:${key}`;
 	};
-	const connect = (from: string, to: string, leftOut = false) => {
+	const connect = (from: string, to: string) => {
 		const id = `${from}->${to}`;
-		edges.set(id, { id, from, to, leftOut });
+		edges.set(id, { id, from, to });
 	};
 
 	for (const { item, stream, amount } of solution.inputs) {
@@ -117,23 +102,18 @@ export function flowsheetGraph(
 		nodes.push({ kind: "input", id, item, stream, amount });
 		connect(id, streamId({ item, stream }));
 	}
-	const allStreams = streamsOf(flowsheet, bundle.recipes);
 	flowsheet.processes.forEach((process, index) => {
 		const recipe = bundle.recipes[process.recipe];
 		if (!recipe) throw new Error(`The Bundle has no Recipe ${process.recipe}`);
 		const result = solution.processes[index];
 		if (!result) throw new Error(`No result for Process ${index}`);
 		const id = `process:${index}`;
-		const { item, stream } = process;
-		nodes.push({ kind: "process", id, index, item, stream, recipe, result });
-		const leftOut = result.kind !== "runs";
-		for (const { item } of recipe.ingredients) {
-			const drawn = drawnStream(process, item, allStreams);
-			connect(streamId({ item, stream: drawn }), id, leftOut);
+		const outputs = outputStreams(flowsheet, index);
+		nodes.push({ kind: "process", id, index, recipe, outputs, result });
+		for (const draw of flowsheet.draws) {
+			if (draw.process === index) connect(streamId(draw), id);
 		}
-		for (const into of [process, ...sentStreams(process)]) {
-			connect(id, streamId(into), leftOut);
-		}
+		for (const into of outputs) connect(id, streamId(into));
 	});
 	flowsheet.targets.forEach(({ item, stream, amount }, index) => {
 		const id = `target:${index}`;

@@ -2,7 +2,6 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	type Bundle,
-	byproductsOf,
 	changeFlowsheet,
 	changeTimePerRun,
 	defaultRecipe,
@@ -10,8 +9,8 @@ import {
 	type Flowsheet,
 	firstStream,
 	type ItemId,
-	isFilled,
-	leaveByproduct,
+	outputStream,
+	outputStreams,
 	type Process,
 	parseTimePerRun,
 	processesRemovedWith,
@@ -19,13 +18,12 @@ import {
 	recipesMaking,
 	removeProcess,
 	type Stream,
-	sendByproduct,
-	streamsOf,
+	setOutputStream,
 	streamsOfItem,
 } from "../bundle";
 import { fieldAmount, formatAmount } from "../format";
 import type { Fraction } from "../fraction";
-import type { Leftover, ProcessProblem } from "../solver/solve";
+import type { StreamAmount } from "../solver/solve";
 import {
 	buttonClass,
 	fieldClass,
@@ -41,12 +39,6 @@ import { chosenStream, type StreamChoice, StreamSelect } from "./StreamSelect";
  * the same in the lists and in the graph.
  */
 
-/**
- * Where a Byproduct goes: into the Stream of its Item with this number, or
- * left as a Leftover.
- */
-export type Destination = number | "leftover";
-
 /** What the player can do with the open Flowsheet's results. */
 export interface ResultActions {
 	/**
@@ -58,12 +50,8 @@ export interface ResultActions {
 		recipe: number,
 		draws: Record<ItemId, number>,
 	) => void;
-	/** Chooses where the `item` Byproduct of the Process at index `process` goes. */
-	chooseByproduct: (
-		process: number,
-		item: ItemId,
-		destination: Destination,
-	) => void;
+	/** Sends the Output of the Process at index `process` whose Item is `stream`'s into `stream`. */
+	chooseOutputStream: (process: number, stream: Stream) => void;
 	/**
 	 * Asks the player first, naming the Processes the removal takes with it,
 	 * then removes the Process at `index` and every Process that then no longer
@@ -89,18 +77,14 @@ export function useResultActions(
 	return {
 		expand: (stream, recipe, draws) =>
 			edit((bundle) => expandItem(bundle, at, stream, recipe, draws)),
-		chooseByproduct: (process, item, destination) =>
-			change((flowsheet) =>
-				destination === "leftover"
-					? leaveByproduct(flowsheet, process, item)
-					: sendByproduct(flowsheet, process, { item, stream: destination }),
-			),
+		chooseOutputStream: (process, stream) =>
+			change((flowsheet) => setOutputStream(flowsheet, process, stream)),
 		remove: (index) => {
-			const others = processesRemovedWith(flowsheet, index, bundle.recipes)
+			const others = processesRemovedWith(flowsheet, index)
 				.filter((removed) => removed !== index)
 				.map(processName);
 			const question = [
-				t("design.confirmRemoveProcess", { item: processName(index) }),
+				t("design.confirmRemoveProcess", { process: processName(index) }),
 				...(others.length > 0
 					? [t("design.alsoRemoved", { processes: others.join(", ") })]
 					: []),
@@ -108,7 +92,7 @@ export function useResultActions(
 			if (!window.confirm(question)) return false;
 			edit((bundle) =>
 				changeFlowsheet(bundle, at, (flowsheet) =>
-					removeProcess(flowsheet, index, bundle.recipes),
+					removeProcess(flowsheet, index),
 				),
 			);
 			return true;
@@ -121,23 +105,27 @@ export function useResultActions(
 /** Writes the results of `flowsheet` as the player reads them. */
 export function useResultText(bundle: Bundle, flowsheet: Flowsheet) {
 	const { t } = useTranslation();
-	const { nameOf, streamName, streamAmountText } = useItemText(bundle.items);
+	const { streamName, streamAmountText } = useItemText(bundle.items);
 	/** In rate mode the rate unit, such as "per minute"; null in total mode. */
 	const per =
 		flowsheet.mode === "rate" ? t(`design.per.${flowsheet.rateUnit}`) : null;
 
-	/** The Process at `index`, named by the Stream it fills. */
+	/**
+	 * The Process at `index`, named by its Recipe's Machine and the Streams
+	 * its Outputs go into, as two Processes can use the same Recipe: Crafting
+	 * Table → Stick 1.
+	 */
 	const processName = (index: number) => {
 		const process = flowsheet.processes[index];
 		if (!process) throw new Error(`No Process ${index}`);
-		return streamName(process);
+		return t("design.processName", {
+			machine: recipeAt(bundle, process.recipe).machine,
+			streams: outputStreams(flowsheet, index).map(streamName).join(" + "),
+		});
 	};
 
-	/**
-	 * An amount the Flowsheet uses or makes, in its Stream or, for a Byproduct
-	 * left over, of its Item: in rate mode, per the rate unit.
-	 */
-	const resultText = (amount: Leftover) =>
+	/** An amount the Flowsheet uses or makes, in its Stream: in rate mode, per the rate unit. */
+	const resultText = (amount: StreamAmount) =>
 		per
 			? t("design.amountPer", { amount: streamAmountText(amount), per })
 			: streamAmountText(amount);
@@ -151,27 +139,7 @@ export function useResultText(bundle: Bundle, flowsheet: Flowsheet) {
 	const machinesText = (machines: Fraction) =>
 		t("design.machines", { machines: machines.toString() });
 
-	/** Why the Process that fills `stream` is left out of the results. */
-	const problemText = (problem: ProcessProblem, stream: Stream): string => {
-		switch (problem.kind) {
-			case "loop": {
-				// The last Stream flows back into the first, so the first is named again.
-				const names = problem.streams.map(streamName);
-				return t("design.loop", { loop: [...names, names[0]].join(" → ") });
-			}
-			case "noLongerMakes":
-				return t("design.noLongerMakes", { item: nameOf(stream.item) });
-		}
-	};
-
-	return {
-		per,
-		processName,
-		resultText,
-		runsText,
-		machinesText,
-		problemText,
-	};
+	return { per, processName, resultText, runsText, machinesText };
 }
 
 /** The Recipe at `index` in the Bundle. */
@@ -182,15 +150,13 @@ export function recipeAt(bundle: Bundle, index: number): Recipe {
 }
 
 /**
- * Expands the Input of `input` into a Process, with its Default Recipe or
- * another Recipe that makes its Item. When some of the Recipe's Ingredients
- * need an Item that already has a Stream, the player first picks the Stream
- * each of them draws from: by default the Item's first Stream, or a new one.
- * Every other Ingredient draws from a new Stream.
+ * Makes the Input of `input` with a Recipe: its Default Recipe or another
+ * Recipe that makes its Item, which a new Process then uses. When some of the
+ * Recipe's Ingredients need an Item that already has a Stream, the player
+ * first picks the Stream each of them draws from: by default the Item's first
+ * Stream, or a new one. Every other Ingredient draws from a new Stream.
  *
- * Shows nothing when no Recipe makes the Item, or when a Process left out of
- * the results still fills the Stream: the player fixes or removes that
- * Process instead of adding another.
+ * Shows nothing when no Recipe makes the Item.
  */
 export function MakeInput({
 	bundle,
@@ -213,10 +179,8 @@ export function MakeInput({
 		recipe: number;
 		choices: Map<ItemId, StreamChoice>;
 	} | null>(null);
-	const streams = streamsOf(flowsheet, bundle.recipes);
-	const chosen = isFilled(flowsheet, input)
-		? undefined
-		: defaultRecipe(bundle, input.item);
+	const { streams } = flowsheet;
+	const chosen = defaultRecipe(bundle, input.item);
 	if (chosen === undefined) return null;
 
 	const recipeTextAt = (index: number) => recipeText(recipeAt(bundle, index));
@@ -370,11 +334,10 @@ function MakeWith({
 }
 
 /**
- * Where each Byproduct of the Process at `index` goes, which the player can
- * change. Shown on a Process left out of the results too, so a choice that
- * makes a Loop can be undone.
+ * The Stream each Output of the Process at `index` goes into, which the
+ * player can change to another Stream of its Item or a new one.
  */
-export function ByproductChoices({
+export function OutputStreams({
 	bundle,
 	flowsheet,
 	process,
@@ -385,76 +348,62 @@ export function ByproductChoices({
 	flowsheet: Flowsheet;
 	process: Process;
 	index: number;
-	onChoose: ResultActions["chooseByproduct"];
+	onChoose: ResultActions["chooseOutputStream"];
 }) {
-	const streams = streamsOf(flowsheet, bundle.recipes);
-	return byproductsOf(process, recipeAt(bundle, process.recipe)).map((item) => (
-		<ByproductChoice
+	const outputs = recipeAt(bundle, process.recipe).outputs.map(
+		({ item }) => item,
+	);
+	return [...new Set(outputs)].map((item) => (
+		<OutputStream
 			key={item}
 			item={item}
-			bundle={bundle}
-			streams={streams}
-			destination={process.sentByproducts?.[item] ?? "leftover"}
-			onChoose={(destination) => onChoose(index, item, destination)}
+			items={bundle.items}
+			streams={flowsheet.streams}
+			stream={outputStream(flowsheet, index, item)?.stream}
+			onChoose={(stream) => onChoose(index, { item, stream })}
 		/>
 	));
 }
 
-/**
- * Where one Byproduct of a Process goes, which the player can change: left
- * over, or sent into one of its Item's Streams. While the Item has no Stream,
- * the Byproduct can go into the Item's first one.
- */
-function ByproductChoice({
+/** The Stream of `item` that one Output goes into, which the player can change. */
+function OutputStream({
 	item,
-	bundle,
+	items,
 	streams,
-	destination,
+	stream,
 	onChoose,
 }: {
-	/** The Byproduct's Item. */
+	/** The Output's Item. */
 	item: ItemId;
-	bundle: Bundle;
+	items: Bundle["items"];
 	streams: Stream[];
-	destination: Destination;
-	onChoose: (destination: Destination) => void;
+	/** The number of the Stream it goes into, if it goes into one. */
+	stream: number | undefined;
+	onChoose: (stream: number) => void;
 }) {
 	const { t } = useTranslation();
-	const { nameOf, streamName } = useItemText(bundle.items);
+	const { nameOf } = useItemText(items);
 	const id = useId();
-	const itemStreams = streamsOfItem(streams, item);
-	const into =
-		itemStreams.length > 0
-			? itemStreams
-			: [{ item, stream: firstStream(streams, item) }];
 
 	return (
 		<div className="flex flex-wrap items-center gap-2 text-sm">
 			<label htmlFor={id}>
-				{t("design.byproductOf", { item: nameOf(item) })}
+				{t("design.outputGoesInto", { item: nameOf(item) })}
 			</label>
-			<select
+			<StreamSelect
 				id={id}
-				value={String(destination)}
-				onChange={({ target }) =>
-					onChoose(
-						target.value === "leftover" ? "leftover" : Number(target.value),
-					)
-				}
+				item={item}
+				items={items}
+				streams={streams}
+				value={stream ?? "new"}
+				onChange={(choice) => onChoose(chosenStream(choice, streams, item))}
 				className={`${fieldClass()} max-w-full`}
-			>
-				<option value="leftover">{t("design.leaveAsLeftover")}</option>
-				{into.map((stream) => (
-					<option key={stream.stream} value={stream.stream}>
-						{t("design.sendIntoStream", { stream: streamName(stream) })}
-					</option>
-				))}
-			</select>
+			/>
 		</div>
 	);
 }
 
-/** Removes a Process, named by the Stream it fills, once the player confirms. */
+/** Removes a Process, named by `name`, once the player confirms. */
 export function RemoveProcessButton({
 	name,
 	onRemove,
@@ -467,7 +416,7 @@ export function RemoveProcessButton({
 		<button
 			type="button"
 			onClick={onRemove}
-			aria-label={t("design.removeProcessOf", { item: name })}
+			aria-label={t("design.removeProcessOf", { process: name })}
 			className={buttonClass}
 		>
 			{t("design.remove")}
@@ -484,13 +433,13 @@ export function RemoveProcessButton({
 export function TimePerRunField({
 	process,
 	recipe,
-	item,
+	name,
 	onChange,
 }: {
 	process: Process;
 	recipe: Recipe;
-	/** The name of the Stream the Process fills. */
-	item: string;
+	/** The Process's name. */
+	name: string;
 	/** Called with the Process's own time per Run, or null to follow its Recipe. */
 	onChange: (time: Fraction | null) => void;
 }) {
@@ -530,7 +479,7 @@ export function TimePerRunField({
 						}
 					}}
 					onBlur={() => setTyped(null)}
-					aria-label={t("design.timePerRunOf", { item })}
+					aria-label={t("design.timePerRunOf", { process: name })}
 					aria-invalid={problem}
 					aria-describedby={problem ? `${id}-problem` : undefined}
 					className={`${fieldClass(problem)} w-20`}

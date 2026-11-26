@@ -93,6 +93,11 @@ export class Fraction {
 		);
 	}
 
+	/** The greatest whole number not above this one. */
+	floor(): Fraction {
+		return this.isWhole() ? this : this.ceil().minus(new Fraction(1n, 1n));
+	}
+
 	/** The least whole number not below this one. */
 	ceil(): Fraction {
 		const quotient = this.numerator / this.denominator;

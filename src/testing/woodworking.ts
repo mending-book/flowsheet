@@ -1,12 +1,13 @@
 import {
 	addRecipe,
 	type Bundle,
+	connectUnconnected,
 	emptyBundle,
 	emptyFlowsheet,
 	type Flowsheet,
 	type ItemId,
-	type Process,
 	type Recipe,
+	streamKey,
 	type Target,
 } from "../bundle";
 import { Fraction } from "../fraction";
@@ -64,33 +65,100 @@ export function target(
 	};
 }
 
+/** A Process as a test writes it: the Streams it draws from and those it puts into. */
+export interface ProcessSketch {
+	/** The index of its Recipe. */
+	recipe: number;
+	draws: StreamTuple[];
+	puts: StreamTuple[];
+	timePerRun?: Fraction;
+}
+
 /**
- * A Process of the Recipe at index `recipe`, added to fill `stream`, whose
- * Ingredients draw from `draws`.
+ * A Process of the Recipe at index `recipe` that puts its Output into `put`
+ * and draws its Ingredients from `draws`. Any other Output goes into a new
+ * Stream of its Item, as when the player makes an Input with the Recipe.
  */
 export function fills(
 	recipe: number,
-	[item, stream]: StreamTuple,
+	put: StreamTuple,
 	draws: StreamTuple[],
-): Process {
-	return { recipe, item, stream, draws: Object.fromEntries(draws) };
+): ProcessSketch {
+	return { recipe, draws, puts: [put] };
+}
+
+/** A Process of the Recipe at index `recipe` that draws from `draws` and puts into `puts`. */
+export function process(
+	recipe: number,
+	draws: StreamTuple[],
+	puts: StreamTuple[],
+): ProcessSketch {
+	return { recipe, draws, puts };
+}
+
+/** A Flowsheet as a test writes it: its Targets and its Processes with their connections. */
+export type FlowsheetSketch = Partial<
+	Pick<Flowsheet, "name" | "mode" | "rateUnit" | "targets">
+> & { processes?: ProcessSketch[] };
+
+/**
+ * The Flowsheet `sketch` describes, in total mode unless it says otherwise.
+ * Its Streams come in the order they're first named: the Targets', then each
+ * Process's, Ingredients before Outputs. `recipes` connect each Output a
+ * Process doesn't name into a new Stream of its Item.
+ */
+export function flowsheetOf(
+	sketch: FlowsheetSketch,
+	recipes: Recipe[],
+): Flowsheet {
+	const { processes = [], targets = [], ...rest } = sketch;
+	const connections = (way: "draws" | "puts") =>
+		processes.flatMap((process, index) =>
+			process[way].map(([item, stream]) => ({ process: index, item, stream })),
+		);
+	const draws = connections("draws");
+	const puts = connections("puts");
+	const named = [
+		...targets,
+		...processes.flatMap((_, index) =>
+			[...draws, ...puts].filter((connection) => connection.process === index),
+		),
+	];
+	const streams = [
+		...new Map(
+			named.map(({ item, stream }) => [
+				streamKey({ item, stream }),
+				{ item, stream },
+			]),
+		).values(),
+	];
+	return connectUnconnected(
+		{
+			...emptyFlowsheet,
+			...rest,
+			targets,
+			streams,
+			processes: processes.map(({ recipe, timePerRun }) =>
+				timePerRun ? { recipe, timePerRun } : { recipe },
+			),
+			draws,
+			puts,
+		},
+		recipes,
+	);
 }
 
 /**
- * A Bundle of `recipes` whose one Flowsheet is `flowsheet`, in total mode
- * unless it says otherwise.
+ * A Bundle of `recipes` whose one Flowsheet is the one `sketch` describes, in
+ * total mode unless it says otherwise.
  */
-export function bundleOf(
-	recipes: Recipe[],
-	flowsheet: Partial<Flowsheet>,
-): Bundle {
+export function bundleOf(recipes: Recipe[], sketch: FlowsheetSketch): Bundle {
 	const bundle = recipes.reduce(addRecipe, emptyBundle);
-	return { ...bundle, flowsheets: [{ ...emptyFlowsheet, ...flowsheet }] };
+	return { ...bundle, flowsheets: [flowsheetOf(sketch, bundle.recipes)] };
 }
 
 /** The wooden pickaxe, each Item's uses sharing one Stream. */
-export const pickaxeFlowsheet: Flowsheet = {
-	...emptyFlowsheet,
+export const pickaxeFlowsheet: FlowsheetSketch = {
 	targets: [target([pickaxe, 1], 1)],
 	processes: [
 		fills(
@@ -107,8 +175,7 @@ export const pickaxeFlowsheet: Flowsheet = {
 };
 
 /** The wooden pickaxe and sword, drawing their Sticks from Stick 1 and Stick 2. */
-export const separateSticks: Flowsheet = {
-	...emptyFlowsheet,
+export const separateSticks: FlowsheetSketch = {
 	targets: [target([pickaxe, 1], 1), target([sword, 1], 1)],
 	processes: [
 		fills(

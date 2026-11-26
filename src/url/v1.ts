@@ -1,6 +1,8 @@
 import {
 	type Bundle,
-	forgetUnmadeByproducts,
+	type Connection,
+	connectUnconnected,
+	type Flowsheet,
 	type Item,
 	type ItemId,
 	isAmount,
@@ -12,8 +14,10 @@ import {
 	type Output,
 	type RateUnit,
 	rateUnits,
+	type Stream,
 	streamKey,
 	type Unit,
+	withoutLooseStreams,
 } from "../bundle";
 import { Fraction } from "../fraction";
 import { deflateRaw, fromBase64Url, inflateRaw, toBase64Url } from "./bytes";
@@ -27,9 +31,6 @@ import { deflateRaw, fromBase64Url, inflateRaw, toBase64Url } from "./bytes";
  * `recipes`. Amounts that can be fractions are written as `Fraction.toString`
  * writes them, in lowest terms, such as `"3"` or `"7/2"`.
  */
-/** A Stream for each of some Items: [Item index, Stream number]. */
-type ItemStreams = [number, number][];
-
 type Compact = {
 	/**
 	 * [Item ID, display name, unit, chosen Recipe]: the unit "mB" for an Item
@@ -53,22 +54,22 @@ type Compact = {
 		| [string, [number, number][], CompactOutput[], string]
 	)[];
 	/**
-	 * [name, Targets, Processes, mode, rate unit], each Target [Item index,
-	 * amount, Stream number] and each Process [Recipe index, Item index, Stream
-	 * number, draws, sent, its own time per Run in seconds]. Its draws are
-	 * [Item index, Stream number], the Stream chosen for each Ingredient's Item,
-	 * and sent is [Item index, Stream number], the Stream each Byproduct it
-	 * sends goes into. A Process leaves out its own time per Run when it has
-	 * none, and then sent too when it sends no Byproducts.
+	 * [name, Streams, Targets, Processes, draws, puts, mode, rate unit]: the
+	 * graph of the Flowsheet (ADR-0006). Each Stream is [Item index, Stream
+	 * number], and Targets and connections refer to Streams by their index in
+	 * that list. Each Target is [Stream index, amount]; each Process is [Recipe
+	 * index, its own time per Run in seconds], leaving out a time it lacks; and
+	 * each connection is [Process index, Stream index]: in draws, the Process
+	 * draws an Ingredient from the Stream, and in puts, it puts an Output into
+	 * it.
 	 */
 	flowsheets: [
 		string,
-		[number, string, number][],
-		(
-			| [number, number, number, ItemStreams]
-			| [number, number, number, ItemStreams, ItemStreams]
-			| [number, number, number, ItemStreams, ItemStreams, string]
-		)[],
+		[number, number][],
+		[number, string][],
+		([number] | [number, string])[],
+		[number, number][],
+		[number, number][],
 		Mode,
 		RateUnit,
 	][];
@@ -107,40 +108,42 @@ export async function encodeV1(bundle: Bundle): Promise<string> {
 				? [recipe.machine, ingredients, outputs, `${recipe.timePerRun}`]
 				: [recipe.machine, ingredients, outputs];
 		}),
-		flowsheets: bundle.flowsheets.map((flowsheet) => [
-			flowsheet.name,
-			flowsheet.targets.map(({ item, amount, stream }) => [
-				indexOf(item),
-				`${amount}`,
-				stream,
-			]),
-			flowsheet.processes.map(
-				({ recipe, item, stream, draws, sentByproducts, timePerRun }) => {
-					const indexed = (streams: Record<ItemId, number>): ItemStreams =>
-						Object.entries(streams).map(([item, stream]) => [
-							indexOf(item),
-							stream,
-						]);
-					const filled = indexOf(item);
-					const sent = indexed(sentByproducts ?? {});
-					if (timePerRun) {
-						return [
-							recipe,
-							filled,
-							stream,
-							indexed(draws),
-							sent,
-							`${timePerRun}`,
-						];
-					}
-					return sentByproducts
-						? [recipe, filled, stream, indexed(draws), sent]
-						: [recipe, filled, stream, indexed(draws)];
-				},
-			),
-			flowsheet.mode,
-			flowsheet.rateUnit,
-		]),
+		flowsheets: bundle.flowsheets.map((flowsheet) => {
+			const streamIndexes = new Map(
+				flowsheet.streams.map((stream, i) => [streamKey(stream), i]),
+			);
+			const streamIndexOf = (stream: Stream) => {
+				const index = streamIndexes.get(streamKey(stream));
+				if (index === undefined) {
+					throw new Error(`The Flowsheet has no Stream ${streamKey(stream)}`);
+				}
+				return index;
+			};
+			const connections = (list: Connection[]) =>
+				list.map((connection): [number, number] => [
+					connection.process,
+					streamIndexOf(connection),
+				]);
+			return [
+				flowsheet.name,
+				flowsheet.streams.map(({ item, stream }): [number, number] => [
+					indexOf(item),
+					stream,
+				]),
+				flowsheet.targets.map((target): [number, string] => [
+					streamIndexOf(target),
+					`${target.amount}`,
+				]),
+				flowsheet.processes.map(
+					({ recipe, timePerRun }): [number] | [number, string] =>
+						timePerRun ? [recipe, `${timePerRun}`] : [recipe],
+				),
+				connections(flowsheet.draws),
+				connections(flowsheet.puts),
+				flowsheet.mode,
+				flowsheet.rateUnit,
+			];
+		}),
 	};
 	const json = new TextEncoder().encode(JSON.stringify(compact));
 	return toBase64Url(await deflateRaw(json));
@@ -208,47 +211,64 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 			: { id, name, unit };
 	});
 
-	const flowsheets = asList(compact.flowsheets).map((entry) => {
-		const [name, targets, processes, mode, rateUnit] = asList(entry);
-		const flowsheet = {
+	const flowsheets = asList(compact.flowsheets).map((entry): Flowsheet => {
+		const [
+			name,
+			streamList,
+			targetList,
+			processList,
+			drawList,
+			putList,
+			mode,
+			rateUnit,
+		] = asList(entry);
+		const streams = asList(streamList).map((stream): Stream => {
+			const [item, number] = asList(stream);
+			return { item: asListedItem(ids, item), stream: asStreamNumber(number) };
+		});
+		const keys = streams.map(streamKey);
+		if (new Set(keys).size !== keys.length) fail("A Stream is listed twice");
+		const processes = asList(processList).map((process) => {
+			const [recipe, timePerRun] = asList(process);
+			return {
+				recipe: asListedRecipe(recipes, recipe),
+				...asOptionalTimePerRun(timePerRun),
+			};
+		});
+		const asConnections = (list: unknown) => {
+			const connections = asList(list).map((connection): Connection => {
+				const [process, stream] = asList(connection);
+				return {
+					process: asIndex(process, processes.length, "a listed Process"),
+					...asListedStream(streams, stream),
+				};
+			});
+			const named = connections.map((c) => `${c.process} ${streamKey(c)}`);
+			if (new Set(named).size !== named.length) {
+				fail("A connection is listed twice");
+			}
+			return connections;
+		};
+		const puts = asConnections(putList);
+		const outputs = puts.map(({ process, item }) => `${process} ${item}`);
+		if (new Set(outputs).size !== outputs.length) {
+			fail("An Output goes into two Streams");
+		}
+		const flowsheet: Flowsheet = {
 			name: asText(name),
 			mode: asOneOf(mode, modes),
 			rateUnit: asOneOf(rateUnit, rateUnits),
-			targets: asList(targets).map((target) => {
-				const [item, amount, stream] = asList(target);
+			targets: asList(targetList).map((target) => {
+				const [stream, amount] = asList(target);
 				return {
-					item: asListedItem(ids, item),
+					...asListedStream(streams, stream),
 					amount: asPositive(amount),
-					stream: asStreamNumber(stream),
 				};
 			}),
-			processes: asList(processes).map((process) => {
-				const [recipeIndex, itemIndex, stream, draws, sent, timePerRun] =
-					asList(process);
-				const recipe = asListedRecipe(recipes, recipeIndex);
-				const item = asListedItem(ids, itemIndex);
-				const sentByproducts =
-					sent === undefined ? {} : asItemStreams(ids, sent);
-				if (item in sentByproducts) {
-					fail("A Process sends the Item it was added for as a Byproduct");
-				}
-				// The app forgets a Byproduct its Recipe no longer makes, so a URL
-				// can only have one if a later app version edits Recipes another
-				// way. Forgetting it here too keeps such a URL opening (ADR-0004).
-				return {
-					...forgetUnmadeByproducts(
-						{
-							recipe,
-							item,
-							stream: asStreamNumber(stream),
-							draws: asItemStreams(ids, draws),
-							sentByproducts,
-						},
-						recipes[recipe] ?? fail("Expected the index of a listed Recipe"),
-					),
-					...asOptionalTimePerRun(timePerRun),
-				};
-			}),
+			streams,
+			processes,
+			draws: asConnections(drawList),
+			puts,
 		};
 		if (
 			flowsheet.mode === "total" &&
@@ -256,10 +276,15 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 		) {
 			fail("A Target in total mode isn't a whole number");
 		}
-		// One Process at most fills each Stream.
-		const filled = flowsheet.processes.map(streamKey);
-		if (new Set(filled).size !== filled.length) {
-			fail("Two Processes fill one Stream");
+		// The app connects every Ingredient and Output of a Process, and a Stream
+		// goes once nothing connects to it. A Flowsheet is read as it is stored,
+		// never by guessing a connection it lacks, such as the first Stream of an
+		// Ingredient's Item.
+		if (connectUnconnected(flowsheet, recipes) !== flowsheet) {
+			fail("An Ingredient or an Output of a Process isn't connected");
+		}
+		if (withoutLooseStreams(flowsheet) !== flowsheet) {
+			fail("A Stream has no connection and no Target");
 		}
 		return flowsheet;
 	});
@@ -329,19 +354,24 @@ function asStreamNumber(value: unknown): number {
 	return value;
 }
 
-/**
- * A Stream for each of some Items, by Item: the Streams a Process's
- * Ingredients draw from, or those its Byproducts go into. Each Item once.
- */
-function asItemStreams(ids: ItemId[], value: unknown): Record<ItemId, number> {
-	const streams: Record<ItemId, number> = {};
-	for (const entry of asList(value)) {
-		const [index, stream] = asList(entry);
-		const item = asListedItem(ids, index);
-		if (item in streams) fail("A Process gives an Item two Streams");
-		streams[item] = asStreamNumber(stream);
+/** `value`, when it is an index into a list of `length` entries of `what`. */
+function asIndex(value: unknown, length: number, what: string): number {
+	if (
+		typeof value !== "number" ||
+		!Number.isInteger(value) ||
+		value < 0 ||
+		value >= length
+	) {
+		fail(`Expected the index of ${what}`);
 	}
-	return streams;
+	return value;
+}
+
+/** The Stream at `index` in `streams`. */
+function asListedStream(streams: Stream[], index: unknown): Stream {
+	const stream = streams[asIndex(index, streams.length, "a listed Stream")];
+	if (!stream) fail("Expected the index of a listed Stream");
+	return stream;
 }
 
 /** A number above 0, written as `Fraction.toString` writes it. */
@@ -365,13 +395,5 @@ function asListedItem(ids: ItemId[], index: unknown): ItemId {
 
 /** `index`, when it is the index of a Recipe in `recipes`. */
 function asListedRecipe(recipes: unknown[], index: unknown): number {
-	if (
-		typeof index !== "number" ||
-		!Number.isInteger(index) ||
-		index < 0 ||
-		index >= recipes.length
-	) {
-		fail("Expected the index of a listed Recipe");
-	}
-	return index;
+	return asIndex(index, recipes.length, "a listed Recipe");
 }
