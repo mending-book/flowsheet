@@ -1,0 +1,19 @@
+---
+status: accepted
+---
+
+# A Flowsheet is a graph of Streams and Processes, solved for the least Input
+
+A Flowsheet is stored as the graph the player builds: Streams and Processes are nodes, each connection between a Stream and a Process is an edge, and Targets are amounts taken out of Streams. Any number of Processes can put an Item into a Stream or draw it from one, and the player changes a Flowsheet by adding and removing connections. Runs, Inputs and Leftovers aren't stored; they are worked out from the graph.
+
+With several Processes on one Stream, the Streams' balances no longer decide the Runs: two Processes that put into one Stream can share what it needs in many ways. So Flowsheet picks, of the Runs that leave no Stream short except by Input, the ones that need the least Input, counting 1000 mB of a fluid as one. If that still ties, the Process added first covers the need. The player can fix how much goes into a Stream, or a Process's Runs or Machine count, and the rest is worked out around it. A Loop that uses more than it makes is no longer an error: what it lacks is an Input. Start-up amounts, such as the first sapling of a tree farm, stay out of scope.
+
+In total mode Runs are whole numbers, so the least-Input choice is made among whole-number Runs. Rounding a fractional answer only at the end would show Inputs that aren't needed.
+
+This replaces ADR-0003. URL format version 1 isn't frozen yet (#18), so it changes to this shape in place instead of becoming version 2.
+
+## Considered Options
+
+- **Each Process holds the one Stream it fills, plus the Stream numbers its Ingredients and Byproducts use** (the model before this ADR). Each Stream's balance then decides its one Process's Runs, so solving the balances is enough. But Streams existed only as numbers inside other records, a Stream could have only one Process, and changing a connection meant removing a Process and adding it again.
+- **The player splits a Stream between its Processes by ratio.** Rejected. Fixing one Process's Runs or Machine count matches how factories are planned, with a set number of machines, and uses the same rule as fixing a Stream.
+- **Pick the fewest Leftovers instead of the least Input.** Rejected. What the player has to gather is the real cost; Leftovers can be stored or thrown away.
