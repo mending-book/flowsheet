@@ -138,7 +138,8 @@ export const en = {
 		stream: "Stream",
 		streamName: "{{item}} {{number}}",
 		newStream: "New Stream",
-		drawsFrom: "Draws from {{stream}}",
+		drawsFrom: "Draws from",
+		streamOf: "Stream that Target {{number}} draws from",
 		chooseStreams: "Which Stream should each Ingredient draw from?",
 		confirmMake: "Make",
 		cancel: "Cancel",
@@ -161,6 +162,11 @@ export const en = {
 		confirmRemoveProcess: "Remove the Process {{process}}?",
 		alsoRemoved:
 			"These Processes are no longer needed, so they are removed too: {{processes}}.",
+		ingredientDrawsFrom: "{{item}} draws from",
+		ingredientStreamOf: "A Stream {{item}} draws from",
+		stopDrawingFrom: "Stop drawing {{item}} from {{stream}}",
+		alsoDrawFrom: "Also draw from…",
+		alsoDrawFromOf: "Draw {{item}} from another Stream too",
 		outputGoesInto: "{{item}} goes into",
 		fixed: "{{amount}} · fixed",
 		fixedRuns: "Fixed Runs",
@@ -173,10 +179,20 @@ export const en = {
 		unfixOf: "Unfix {{name}}",
 		needsWhole: "Enter a whole number, 0 or above.",
 		needsNumber: "Enter a number, 0 or above.",
+		made: "Made: {{amount}}",
+		invalidDraw:
+			"Draws {{item}} from {{stream}}, but the Recipe no longer has {{item}} as an Ingredient, so this connection carries nothing.",
+		invalidPut:
+			"Puts {{item}} into {{stream}}, but the Recipe no longer has {{item}} as an Output, so this connection carries nothing.",
+		removeConnectionTo: "Remove the connection to {{stream}}",
+		confirmCutOff:
+			"These Processes no longer lead to any Target, so this change removes them: {{processes}}. Go ahead?",
 		streams: "Streams",
 		streamsHint:
-			"How much each Stream gets from the Processes that put into it. Fix an amount to work the rest out around it; an empty field shows the worked-out amount.",
-		made: "Made: {{amount}}",
+			"Fix how much a Stream gets from the Processes that put into it, and the rest is worked out around it; an empty field shows the worked-out amount. Draw from moves everything that draws from a Stream onto another Stream of its Item at once. Making a Stream with a Recipe adds a Process that puts into it, also when one does already.",
+		drawFrom: "Draw from…",
+		drawFromOf:
+			"Make everything that draws from {{stream}} draw from another Stream",
 		inputs: "Inputs",
 		inputsHint:
 			"What you have to gather. Make an Input with a Recipe to stop gathering it.",
@@ -193,7 +209,7 @@ export const en = {
 	},
 	graph: {
 		heading: "Graph",
-		hint: "Select an Input, a Stream, or a Process to do what the lists below offer for it. Ctrl+scroll or pinch to zoom, and drag to move around.",
+		hint: "Select a box to do what the lists below offer for it. A dashed red arrow is a connection to an Item its Recipe no longer has. Ctrl+scroll or pinch to zoom, and drag to move around.",
 		input: "Input",
 		stream: "Stream",
 		process: "Process",

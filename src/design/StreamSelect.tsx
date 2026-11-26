@@ -23,9 +23,13 @@ export function chosenStream(
 	return choice === "new" ? newStream(streams, item) : choice;
 }
 
-/** Picks one of the Streams of `item` in `streams`, or a new Stream of it. */
+/**
+ * Picks one of the Streams of `item` in `streams`, or a new Stream of it.
+ * Named by a label for `id`, or else by `label`.
+ */
 export function StreamSelect({
 	id,
+	label,
 	item,
 	items,
 	streams,
@@ -34,6 +38,7 @@ export function StreamSelect({
 	className,
 }: {
 	id: string;
+	label?: string;
 	item: ItemId;
 	items: Item[];
 	streams: Stream[];
@@ -47,6 +52,7 @@ export function StreamSelect({
 	return (
 		<select
 			id={id}
+			aria-label={label}
 			value={String(value)}
 			onChange={({ target }) =>
 				onChange(target.value === "new" ? "new" : Number(target.value))

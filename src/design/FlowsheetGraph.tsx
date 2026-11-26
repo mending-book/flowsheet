@@ -30,11 +30,12 @@ import {
 import { useTranslation } from "react-i18next";
 import {
 	type Bundle,
+	changeConnections,
 	type Flowsheet,
 	fixedAmount,
 	type ItemId,
-	isPutInto,
 	recipesMaking,
+	replaceTarget,
 } from "../bundle";
 import { graphFrameClass } from "../styles";
 import { useItemText } from "../useItemText";
@@ -49,11 +50,13 @@ import {
 } from "./layout";
 import {
 	MakeInput,
-	OutputStreams,
+	ProcessConnections,
 	ProcessFixField,
 	RemoveProcessButton,
 	type ResultActions,
+	StreamActions,
 	StreamFixField,
+	TargetStream,
 	TimePerRunField,
 	useResultText,
 } from "./ResultControls";
@@ -69,8 +72,14 @@ type Drawn = { bundle: Bundle; flowsheet: Flowsheet };
  */
 type FlowNode = Node<{ node: GraphNode } & Drawn, "box">;
 
-/** A connection as React Flow draws it: along the route the layout gave it. */
+/**
+ * A connection as React Flow draws it: along the route the layout gave it,
+ * dashed and red when it is invalid.
+ */
 type FlowEdge = Edge<{ route: Point[] }, "routed">;
+
+/** The colour of an invalid connection. */
+const invalidColor = "var(--color-red-600)";
 
 /** The node of the graph of one kind. */
 type NodeOf<Kind extends GraphNode["kind"]> = Extract<
@@ -116,6 +125,11 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	const { t } = useTranslation();
 	const layout = useLayout(graph);
 	const [selected, setSelected] = useState<string | null>(null);
+	// A node a change took away is no longer selected, so a node that later
+	// takes its ID isn't either.
+	if (selected !== null && !graph.nodes.some(({ id }) => id === selected)) {
+		setSelected(null);
+	}
 
 	// Laid out anew, the graph is shown whole again.
 	const { fitView } = useReactFlow();
@@ -138,7 +152,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 			domAttributes: { "aria-roledescription": t(`graph.${node.kind}`) },
 		};
 	});
-	const edges = graph.edges.map(({ id, from, to }): FlowEdge => {
+	const edges = graph.edges.map(({ id, from, to, invalid }): FlowEdge => {
 		const route = layout?.edges.get(id) ?? [];
 		return {
 			id,
@@ -149,7 +163,12 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 			hidden: route.length < 2,
 			selectable: false,
 			focusable: false,
-			markerEnd: { type: MarkerType.ArrowClosed },
+			markerEnd: invalid
+				? { type: MarkerType.ArrowClosed, color: invalidColor }
+				: { type: MarkerType.ArrowClosed },
+			...(invalid && {
+				style: { stroke: invalidColor, strokeDasharray: "6 4" },
+			}),
 		};
 	});
 
@@ -171,6 +190,12 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 		expand: (stream, recipe, draws) => {
 			setSelected(null);
 			actions.expand(stream, recipe, draws);
+		},
+		reconnect: (change) => {
+			const { removed } = changeConnections(flowsheet, change);
+			const changed = actions.reconnect(change);
+			if (changed && removed.length > 0) setSelected(null);
+			return changed;
 		},
 		remove: (index) => {
 			const removed = actions.remove(index);
@@ -256,12 +281,13 @@ function useLayout(graph: Graph): Layout | null {
  * A connection, drawn along the route the layout gave it. ELK routes it
  * around the nodes in between, also when it points back left.
  */
-function RoutedEdge({ id, data, markerEnd }: EdgeProps<FlowEdge>) {
+function RoutedEdge({ id, data, markerEnd, style }: EdgeProps<FlowEdge>) {
 	return (
 		<BaseEdge
 			id={id}
 			path={routePath(data?.route ?? [])}
 			{...(markerEnd && { markerEnd })}
+			{...(style && { style })}
 		/>
 	);
 }
@@ -364,8 +390,8 @@ function InputBox({ node, selected, bundle, flowsheet }: BoxProps<"input">) {
 }
 
 /**
- * A Stream: everything put into it, and how much of that is left over. A
- * Stream that a Process puts into offers its Fixed amount when selected.
+ * A Stream: everything put into it, and how much of that is left over.
+ * Selecting it offers what its row in the list of Streams does.
  */
 function StreamBox({ node, selected, bundle, flowsheet }: BoxProps<"stream">) {
 	const { t } = useTranslation();
@@ -399,16 +425,23 @@ function StreamBox({ node, selected, bundle, flowsheet }: BoxProps<"stream">) {
 					{amounts}
 				</span>
 			</Frame>
-			{isPutInto(flowsheet, node) && (
-				<Offer selected={selected}>
+			<Offer selected={selected}>
+				<div className="space-y-2">
+					<p className="font-medium">{name}</p>
 					<StreamFixField
 						bundle={bundle}
 						flowsheet={flowsheet}
 						balance={node}
 						onFix={actions.fixStream}
 					/>
-				</Offer>
-			)}
+					<StreamActions
+						bundle={bundle}
+						flowsheet={flowsheet}
+						stream={node}
+						actions={actions}
+					/>
+				</div>
+			</Offer>
 		</>
 	);
 }
@@ -458,12 +491,11 @@ function ProcessBox({
 			<Offer selected={selected}>
 				<div className="space-y-2">
 					<p>{recipeText(recipe)}</p>
-					<OutputStreams
+					<ProcessConnections
 						bundle={bundle}
 						flowsheet={flowsheet}
-						process={process}
 						index={index}
-						onChoose={actions.chooseOutputStream}
+						onReconnect={actions.reconnect}
 					/>
 					<ProcessFixField
 						bundle={bundle}
@@ -492,15 +524,37 @@ function ProcessBox({
 	);
 }
 
-/** A Target. Its Item and amount are changed above the graph. */
+/**
+ * A Target. Selecting it offers to change the Stream it takes from; its Item
+ * and amount are changed above the graph.
+ */
 function TargetBox({ node, selected, bundle, flowsheet }: BoxProps<"target">) {
+	const actions = useActions();
+	const target = flowsheet.targets[node.index];
 	return (
-		<Frame
-			className="rounded-md border-2 border-emerald-600 bg-emerald-50"
-			selected={selected}
-		>
-			<KindAndAmount node={node} bundle={bundle} flowsheet={flowsheet} />
-		</Frame>
+		<>
+			<Frame
+				className="rounded-md border-2 border-emerald-600 bg-emerald-50"
+				selected={selected}
+			>
+				<KindAndAmount node={node} bundle={bundle} flowsheet={flowsheet} />
+			</Frame>
+			{target && (
+				<Offer selected={selected}>
+					<TargetStream
+						target={target}
+						number={node.index + 1}
+						items={bundle.items}
+						streams={flowsheet.streams}
+						onChoose={(stream) =>
+							actions.reconnect((flowsheet) =>
+								replaceTarget(flowsheet, node.index, { ...target, stream }),
+							)
+						}
+					/>
+				</Offer>
+			)}
+		</>
 	);
 }
 

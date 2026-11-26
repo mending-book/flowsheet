@@ -617,7 +617,8 @@ export function replaceTarget(
 }
 
 /**
- * Removes the Target at `index`. Processes stay. The Stream it took from goes
+ * Removes the Target at `index`. Processes stay, until `changeConnections`
+ * removes those that then lead to no Target. The Stream it took from goes
  * when nothing else connects to it.
  */
 export function removeTarget(flowsheet: Flowsheet, index: number): Flowsheet {
@@ -758,6 +759,138 @@ export function setOutputStream(
 	return withoutLooseStreams(withStreams({ ...flowsheet, puts }, [stream]));
 }
 
+/**
+ * Makes the Ingredient that `draw` connects draw from the Stream of its Item
+ * numbered `stream` in place of `draw`'s, in the same place among the Streams
+ * it draws from. When it draws from that Stream already, it just stops
+ * drawing from `draw`'s. A Stream nothing connects to any more goes.
+ */
+export function moveDraw(
+	flowsheet: Flowsheet,
+	draw: Connection,
+	stream: number,
+): Flowsheet {
+	const moved: Connection = { ...draw, stream };
+	const draws = flowsheet.draws.map((connection) =>
+		isSame(connection, draw) ? moved : connection,
+	);
+	return withoutLooseStreams(
+		withStreams({ ...flowsheet, draws: withoutRepeats(draws) }, [moved]),
+	);
+}
+
+/**
+ * Makes the Ingredient of `draw`'s Item draw from `draw`'s Stream too, after
+ * the Streams it draws from already. The Stream is added when it is new.
+ */
+export function addDraw(flowsheet: Flowsheet, draw: Connection): Flowsheet {
+	if (flowsheet.draws.some((connection) => isSame(connection, draw))) {
+		return flowsheet;
+	}
+	return withStreams({ ...flowsheet, draws: [...flowsheet.draws, draw] }, [
+		draw,
+	]);
+}
+
+/** Which of a Flowsheet's connections: the Streams Ingredients draw from, or those Outputs go into. */
+export type Way = "draws" | "puts";
+
+/**
+ * Whether `recipe` has the Item `item` of a connection that goes `way`: as an
+ * Ingredient for one a Process draws, as an Output for one it puts. A
+ * connection whose Item its Process's Recipe no longer has carries nothing,
+ * and shows as invalid.
+ */
+export function carries(recipe: Recipe, way: Way, item: ItemId): boolean {
+	const uses = way === "draws" ? recipe.ingredients : recipe.outputs;
+	return uses.some((use) => use.item === item);
+}
+
+/**
+ * Removes `connection`, one of the Flowsheet's `way`: a connection to an
+ * Ingredient or Output its Process's Recipe no longer has, or one of several
+ * Streams an Ingredient draws from. `recipes` are the Bundle's. An Ingredient
+ * keeps the last Stream it draws from, and an Output the Stream it goes into,
+ * so removing either changes nothing. A Stream nothing connects to any more
+ * goes.
+ */
+export function disconnect(
+	flowsheet: Flowsheet,
+	recipes: Recipe[],
+	way: Way,
+	connection: Connection,
+): Flowsheet {
+	const kept = flowsheet[way].filter((other) => !isSame(other, connection));
+	const removed = withoutLooseStreams({ ...flowsheet, [way]: kept });
+	// Each Ingredient and Output that loses its last connection would be connected again.
+	return connectUnconnected(removed, recipes) === removed ? removed : flowsheet;
+}
+
+/**
+ * Makes each Ingredient that draws from `from`, and each Target that takes
+ * from it, use the Stream of its Item numbered `stream` instead, all at once.
+ * The Outputs that go into `from` stay, so it goes only when no Output does.
+ */
+export function drawFrom(
+	flowsheet: Flowsheet,
+	from: Stream,
+	stream: number,
+): Flowsheet {
+	const key = streamKey(from);
+	const moved = <T extends Stream>(use: T): T =>
+		streamKey(use) === key ? { ...use, stream } : use;
+	return withoutLooseStreams(
+		withStreams(
+			{
+				...flowsheet,
+				targets: flowsheet.targets.map(moved),
+				draws: withoutRepeats(flowsheet.draws.map(moved)),
+			},
+			[{ item: from.item, stream }],
+		),
+	);
+}
+
+/** Whether `a` and `b` connect the same Process and Stream. */
+function isSame(a: Connection, b: Connection): boolean {
+	return a.process === b.process && streamKey(a) === streamKey(b);
+}
+
+/** `connections` with only the first of any that connect the same Process and Stream. */
+function withoutRepeats(connections: Connection[]): Connection[] {
+	return connections.filter(
+		(connection, i) =>
+			connections.findIndex((other) => isSame(other, connection)) === i,
+	);
+}
+
+/** A change to a Flowsheet. */
+export type FlowsheetChange = (flowsheet: Flowsheet) => Flowsheet;
+
+/**
+ * Changes `flowsheet` by `change`, which keeps its Processes in their places,
+ * and then removes every Process that led to a Target before the change and
+ * no longer does. A Stream that a remaining Process still puts into stays,
+ * and what nothing draws from it is a Leftover. `removed` lists the indexes of
+ * the Processes that go, in order, so the player can confirm them first.
+ */
+export function changeConnections(
+	flowsheet: Flowsheet,
+	change: FlowsheetChange,
+): { flowsheet: Flowsheet; removed: number[] } {
+	const changed = change(flowsheet);
+	const led = processesLeadingToTargets(flowsheet);
+	const leading = processesLeadingToTargets(changed);
+	const removed = [...changed.processes.keys()].filter(
+		(i) => led.has(i) && !leading.has(i),
+	);
+	return {
+		flowsheet:
+			removed.length === 0 ? changed : withoutProcesses(changed, removed),
+		removed,
+	};
+}
+
 /** Changes the Process at `index`. */
 function changeProcess(
 	flowsheet: Flowsheet,
@@ -842,8 +975,59 @@ export function newStream(streams: Stream[], item: ItemId): number {
  * nothing connects to any more goes.
  */
 export function removeProcess(flowsheet: Flowsheet, index: number): Flowsheet {
-	const removed = new Set(processesRemovedWith(flowsheet, index));
-	const kept = [...flowsheet.processes.keys()].filter((i) => !removed.has(i));
+	return withoutProcesses(flowsheet, processesRemovedWith(flowsheet, index));
+}
+
+/**
+ * The indexes of the Processes that removing the Process at `index` removes,
+ * in the Flowsheet's order: it, and every Process that then no longer leads to
+ * any Target.
+ */
+export function processesRemovedWith(
+	flowsheet: Flowsheet,
+	index: number,
+): number[] {
+	const leading = processesLeadingToTargets(flowsheet, index);
+	return [...flowsheet.processes.keys()].filter((i) => !leading.has(i));
+}
+
+/**
+ * The indexes of the Processes that lead to a Target, leaving out the one at
+ * `without`, if given. A Process leads to a Target when a Target takes from a
+ * Stream it puts into, or when a Process that leads to a Target draws from
+ * one.
+ */
+function processesLeadingToTargets(
+	flowsheet: Flowsheet,
+	without?: number,
+): Set<number> {
+	const leading = new Set<number>();
+	const reached = new Set<string>();
+	const reach = (stream: Stream) => {
+		const key = streamKey(stream);
+		if (reached.has(key)) return;
+		reached.add(key);
+		for (const { process, ...into } of flowsheet.puts) {
+			if (process === without || leading.has(process)) continue;
+			if (streamKey(into) !== key) continue;
+			leading.add(process);
+			for (const draw of flowsheet.draws) {
+				if (draw.process === process) reach(draw);
+			}
+		}
+	};
+	for (const target of flowsheet.targets) reach(target);
+	return leading;
+}
+
+/**
+ * `flowsheet` without the Processes at `removed` and their connections. The
+ * other Processes move up into their places, and a Stream nothing connects to
+ * any more goes.
+ */
+function withoutProcesses(flowsheet: Flowsheet, removed: number[]): Flowsheet {
+	const gone = new Set(removed);
+	const kept = [...flowsheet.processes.keys()].filter((i) => !gone.has(i));
 	/** The index each Process that stays moves to. */
 	const moved = new Map(kept.map((old, i) => [old, i]));
 	const reconnected = (connections: Connection[]) =>
@@ -853,39 +1037,10 @@ export function removeProcess(flowsheet: Flowsheet, index: number): Flowsheet {
 		});
 	return withoutLooseStreams({
 		...flowsheet,
-		processes: flowsheet.processes.filter((_, i) => !removed.has(i)),
+		processes: flowsheet.processes.filter((_, i) => !gone.has(i)),
 		draws: reconnected(flowsheet.draws),
 		puts: reconnected(flowsheet.puts),
 	});
-}
-
-/**
- * The indexes of the Processes that removing the Process at `index` removes,
- * in the Flowsheet's order: it, and every Process that then no longer leads to
- * any Target. A Process leads to a Target when a Target takes from a Stream it
- * puts into, or when a Process that leads to a Target draws from one.
- */
-export function processesRemovedWith(
-	flowsheet: Flowsheet,
-	index: number,
-): number[] {
-	const kept = new Set<number>();
-	const reached = new Set<string>();
-	const reach = (stream: Stream) => {
-		const key = streamKey(stream);
-		if (reached.has(key)) return;
-		reached.add(key);
-		for (const { process, ...into } of flowsheet.puts) {
-			if (process === index || kept.has(process)) continue;
-			if (streamKey(into) !== key) continue;
-			kept.add(process);
-			for (const draw of flowsheet.draws) {
-				if (draw.process === process) reach(draw);
-			}
-		}
-	};
-	for (const target of flowsheet.targets) reach(target);
-	return [...flowsheet.processes.keys()].filter((i) => !kept.has(i));
 }
 
 /**

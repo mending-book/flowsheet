@@ -47,12 +47,14 @@ import { flowsheetGraph } from "./graph";
 import { LazyFlowsheetGraph } from "./LazyFlowsheetGraph";
 import {
 	MakeInput,
-	OutputStreams,
+	ProcessConnections,
 	ProcessFixField,
 	RemoveProcessButton,
 	type ResultActions,
 	recipeAt,
+	StreamActions,
 	StreamFixField,
+	TargetStream,
 	TimePerRunField,
 	useResultActions,
 	useResultText,
@@ -282,10 +284,12 @@ function FlowsheetDesign({
 						change((flowsheet) => addTarget(flowsheet, target))
 					}
 					onChange={(index, target) =>
-						change((flowsheet) => replaceTarget(flowsheet, index, target))
+						actions.reconnect((flowsheet) =>
+							replaceTarget(flowsheet, index, target),
+						)
 					}
 					onRemove={(index) =>
-						change((flowsheet) => removeTarget(flowsheet, index))
+						actions.reconnect((flowsheet) => removeTarget(flowsheet, index))
 					}
 				/>
 			</div>
@@ -518,13 +522,12 @@ function TargetRow({
 	removeLabel: string;
 }) {
 	const { t } = useTranslation();
-	const { streamName, unitOf } = useItemText(items);
+	const { unitOf } = useItemText(items);
 	const id = useId();
 	const [typed, setTyped] = useState<string | null>(null);
 	const problem = typed !== null && !parseTargetAmount(typed, mode);
 	const problemText = useAmountProblem(mode);
 	const fieldValue = fieldAmount(target.amount);
-	const separate = streamsOfItem(streams, target.item).length > 1;
 
 	return (
 		<div>
@@ -568,13 +571,13 @@ function TargetRow({
 					<UnitSuffix unit={unitOf(target.item)} />
 				</span>
 				{mode === "rate" && <span className="text-sm">{per}</span>}
-				{separate && (
-					<span className="text-sm text-gray-600">
-						{t("design.drawsFrom", {
-							stream: streamName(target),
-						})}
-					</span>
-				)}
+				<TargetStream
+					target={target}
+					number={number}
+					items={items}
+					streams={streams}
+					onChoose={(stream) => onChange({ ...target, stream })}
+				/>
 				<button
 					type="button"
 					onClick={onRemove}
@@ -738,10 +741,6 @@ function Results({
 		processResultTexts,
 	} = useResultText(bundle, flowsheet);
 	const solution = solve(bundle, flowsheet);
-	/** The Streams a Process puts into, which the player can fix. */
-	const fixable = solution.streams.filter((balance) =>
-		isPutInto(flowsheet, balance),
-	);
 
 	return (
 		<>
@@ -788,12 +787,11 @@ function Results({
 												<p className="text-sm text-gray-600">
 													{recipeText(recipe)}
 												</p>
-												<OutputStreams
+												<ProcessConnections
 													bundle={bundle}
 													flowsheet={flowsheet}
-													process={process}
 													index={index}
-													onChoose={actions.chooseOutputStream}
+													onReconnect={actions.reconnect}
 												/>
 											</div>
 											<div className="flex items-center gap-3">
@@ -832,41 +830,42 @@ function Results({
 					)}
 				</section>
 
-				{fixable.length > 0 && (
-					<section aria-labelledby="streams-heading" className="space-y-3">
-						<h2 id="streams-heading" className="text-xl font-semibold">
-							{t("design.streams")}
-						</h2>
-						<p className="text-sm text-gray-600">{t("design.streamsHint")}</p>
-						<ul className="space-y-2">
-							{fixable.map((balance) => (
-								<li
-									key={streamKey(balance)}
-									className="space-y-1 rounded-lg border border-gray-300 px-4 py-2"
-								>
-									<div className="flex flex-wrap items-baseline justify-between gap-x-4">
-										<h3 className="font-semibold" title={balance.item}>
-											{streamName(balance)}
-										</h3>
-										<span className="text-sm">
+				<section aria-labelledby="streams-heading" className="space-y-3">
+					<h2 id="streams-heading" className="text-xl font-semibold">
+						{t("design.streams")}
+					</h2>
+					<p className="text-sm text-gray-600">{t("design.streamsHint")}</p>
+					<ul className="space-y-3">
+						{solution.streams.map((stream) => (
+							<li key={streamKey(stream)} className="space-y-1">
+								<p title={stream.item}>
+									{streamName(stream)}{" "}
+									{isPutInto(flowsheet, stream) && (
+										<span className="ml-3 text-sm text-gray-600">
 											{t("design.made", {
-												amount: perUnit(
-													quantityText(balance.item, balance.made),
-												),
+												amount: perUnit(quantityText(stream.item, stream.made)),
 											})}
 										</span>
-									</div>
+									)}
+								</p>
+								<div className="ml-4 space-y-1">
 									<StreamFixField
 										bundle={bundle}
 										flowsheet={flowsheet}
-										balance={balance}
+										balance={stream}
 										onFix={actions.fixStream}
 									/>
-								</li>
-							))}
-						</ul>
-					</section>
-				)}
+									<StreamActions
+										bundle={bundle}
+										flowsheet={flowsheet}
+										stream={stream}
+										actions={actions}
+									/>
+								</div>
+							</li>
+						))}
+					</ul>
+				</section>
 
 				<section aria-labelledby="inputs-heading" className="space-y-3">
 					<h2 id="inputs-heading" className="text-xl font-semibold">
