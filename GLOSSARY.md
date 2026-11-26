@@ -57,11 +57,11 @@ _Avoid_: Template, Datapack (a different Minecraft concept)
 ### Planning
 
 **Flowsheet**:
-A production plan: the Processes that make its Targets, and the Streams that carry Items between them. The player can name it; one without a name is called by its place in the Bundle, such as "Flowsheet 2".
+A production plan, made as a graph of Streams and Processes: Processes draw Items from Streams and put Items into Streams, and Targets take Items out of Streams. The player can name it; one without a name is called by its place in the Bundle, such as "Flowsheet 2".
 _Avoid_: Plan, Blueprint, Schematic (Create's word for a saved build), Tree (a tree is just a Flowsheet in which every Stream feeds only one place)
 
 **Target**:
-An Item, and how much of it a Flowsheet is meant to produce, given either as a total or as a rate. A Flowsheet can have several Targets.
+An Item, and how much of it a Flowsheet is meant to produce, given either as a total or as a rate, taken out of one Stream of that Item. A Flowsheet can have several Targets.
 _Avoid_: Goal, Product
 
 **Total mode**:
@@ -78,28 +78,29 @@ _Avoid_: Time unit
 **Machine count**:
 How many Machines a Process needs in rate mode: its Runs per second times its time per Run in seconds, rounded up. A Process without a time per Run has none.
 
+**Fixed amount**:
+An amount the player sets in place of the worked-out one: how much the Processes put into a Stream, or how many Runs a Process does (in rate mode, its Machine count). The rest of the Flowsheet is worked out around it, so what a fixed Stream gets beyond what is taken out of it is a Leftover, and what it falls short of is an Input. In total mode, a Stream's fixed amount is rounded up to what whole Runs make: fixing Stick 1 at 10 when a Run makes 4 Sticks gives 3 Runs and 12 Sticks.
+_Avoid_: Locked, Pinned, Override (a Process's own time per Run is a different thing)
+
 **Stream**:
-A flow of one Item inside a Flowsheet, such as "Iron Ingot 1". Processes put their Outputs into it, and Ingredients and Targets draw from it. Two Streams of the same Item never mix.
-Each Stream of an Item has a number, from 1, that never changes. A Stream is named by its Item's display name and that number, even when it is the Item's only Stream. When a new Target or Ingredient needs an Item that already has a Stream, it draws from the Item's first Stream by default; the player can pick another of its Streams or start a new one. The player chooses when adding the Target or expanding the Item into a Process, and can't change it afterwards.
+A flow of one Item inside a Flowsheet, such as "Iron Ingot 1". Any number of Processes can put the Item into it and draw the Item from it, and Targets take the Item out of it. Two Streams of the same Item never mix.
+Each Stream of an Item has a number, from 1, that never changes. A Stream is named by its Item's display name and that number, even when it is the Item's only Stream. When a Process is added for a Stream, the Output it is added for goes into that Stream and every other Output into a new Stream; each Ingredient draws from its Item's first Stream by default, or from a new Stream when the Item has none. Afterwards the player connects and disconnects Streams and Processes freely, such as making the Wooden Sword Process draw from Stick 2 instead of Stick 1. A Stream nothing connects to any more is gone.
 _Avoid_: Line, Pool, Bus, Belt (Create's belts are physical)
 
 **Process**:
-One use of a Recipe inside a Flowsheet, added to fill one Stream. It runs as many times as that Stream needs beyond what its other supplies cover. Two Processes can use the same Recipe. If the player edits the Recipe so it no longer makes the Stream's Item, the Process stays, but it is left out of the results and shows the problem until the Recipe makes that Item again. A Process in a Loop that can't balance is left out the same way. A Process left out makes and draws nothing, so its Stream's Item is an Input.
-Removing a Process folds its branch back up: every Process that then no longer leads to any Target is removed with it, and what its Stream lacks becomes an Input again. The player confirms first, seeing which other Processes go too.
+One use of a Recipe inside a Flowsheet. It draws each Ingredient from one or more Streams of that Item and puts each Output into a Stream of that Item. Two Processes can use the same Recipe, and several Processes can put the same Item into one Stream. Its Runs are worked out from the Targets through the Streams in between: in A → C, B → C + D, C + D → E, what E needs of D sets the Runs of B, and A covers only the C that B doesn't. Each Run makes every Output, so a Process whose Outputs are all needed runs enough for the one needed most, and the rest is left over. Where the Targets leave several ways to run the Processes, the one that needs the least Input is chosen, counting 1000 mB of a fluid as one; where that still ties, the Process added first covers the need and the others run 0 times. The player can fix a Process's Runs, or a Stream's amount, in place of the worked-out ones (a Fixed amount).
+When the player edits its Recipe, the Process follows: a new Ingredient or Output is connected as when the Process was added, and a connection to an Ingredient or Output the Recipe no longer has stays, carrying nothing and shown as invalid, until the Recipe has that Item again or the player removes the connection.
+Removing a Process, or a connection, also removes every Process that then no longer leads to any Target, once the player confirms, seeing which go too. A Stream that a remaining Process still puts into stays, and what nothing draws from it is a Leftover: in A → B + C, B → D with Targets C and D, removing the Target D also removes the Process B → D, and B stays as a Leftover.
 _Avoid_: Node, Step, Line
 
 **Loop**:
-A path in a Flowsheet along which an Item flows back into a Process that helped make it. A Loop that needs at least as much of an Item as it makes can't balance: its Processes are left out, each showing the Loop's Streams in the direction they flow. When nothing draws from such a Loop, it runs 0 times like any other Process instead.
+A path in a Flowsheet along which an Item flows back into a Process that helped make it. What a Loop uses beyond what it makes is an Input, like any other shortfall. The amount a Loop needs to start, such as the first sapling of a tree farm, isn't counted.
 _Avoid_: Cycle, Recycle
 
-**Byproduct**:
-An Item a Process produces other than the one whose Stream it was added to fill.
-_Avoid_: Side product, Secondary output
-
 **Input**:
-An amount of an Item that enters a Flowsheet from outside because no Process fills what a Stream lacks: what the player has to gather or bring.
+An amount of an Item that enters a Flowsheet from outside because what is put into a Stream falls short of what is taken out of it: what the player has to gather or bring. Everything taken out of a Stream that nothing puts into is Input.
 _Avoid_: Raw material, Feed, Ingredient (that is a Recipe term)
 
 **Leftover**:
-An amount of an Item a Flowsheet makes beyond what it uses, for example because Recipes run in whole numbers or because a Byproduct goes unused. Leftovers are counted by Stream, so Stick 1 and Stick 2 each show their own; an unused Byproduct, which is in no Stream, is counted by Item.
-_Avoid_: Surplus, Excess, Waste
+An amount of an Item a Flowsheet makes beyond what it uses: because Recipes run in whole numbers, because a Process makes an Output nothing draws, or because the player fixed an amount. Leftovers are counted by Stream, so Stick 1 and Stick 2 each show their own.
+_Avoid_: Surplus, Excess, Waste, Byproduct (a Recipe has only Outputs; what a Flowsheet doesn't use of them is a Leftover)

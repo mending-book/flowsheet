@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-0006
 ---
 
 # Flowsheets may contain Loops, so amounts are solved as balance equations
