@@ -38,11 +38,6 @@ export interface Recipe {
 	machine: string;
 	ingredients: Ingredient[];
 	outputs: Output[];
-	/**
-	 * How many seconds one Run takes, above 0. A Recipe without a fixed time,
-	 * such as a Crafting Table Recipe, has none.
-	 */
-	timePerRun?: Fraction;
 }
 
 /**
@@ -91,11 +86,6 @@ export interface Process {
 	 */
 	recipe: number;
 	/**
-	 * How many seconds one Run takes in this Process, in place of its Recipe's
-	 * time per Run, for example for the RPM chosen for this Process.
-	 */
-	timePerRun?: Fraction;
-	/**
 	 * The Fixed amount the player set in place of the worked-out Runs. Missing
 	 * while they are worked out.
 	 */
@@ -104,8 +94,8 @@ export interface Process {
 
 /**
  * How the player fixed a Process: in total mode at its Runs, a whole number;
- * in rate mode at how much of its Output `output` it makes per the rate unit,
- * whatever its time per Run (ADR-0007).
+ * in rate mode at how much of its Output `output` it makes per the rate unit
+ * (ADR-0007).
  */
 export type ProcessFix =
 	| { runs: Fraction }
@@ -119,14 +109,6 @@ export type ProcessFix =
  */
 export interface Connection extends Stream {
 	process: number;
-}
-
-/** How many seconds one Run of `process` takes, or undefined when neither it nor its Recipe says. */
-export function timePerRun(
-	process: Process,
-	recipe: Recipe,
-): Fraction | undefined {
-	return process.timePerRun ?? recipe.timePerRun;
 }
 
 /**
@@ -246,12 +228,6 @@ export function parseFixedAmount(
 	const amount = Fraction.parseDecimal(text);
 	if (!amount || (whole && !amount.isWhole())) return null;
 	return amount;
-}
-
-/** The time per Run the player typed as `text`, in seconds: a decimal above 0, or null. */
-export function parseTimePerRun(text: string): Fraction | null {
-	const time = Fraction.parseDecimal(text);
-	return time?.isPositive() ? time : null;
 }
 
 /** The percentage in `text` the player typed, such as 12.5, or NaN when it has anything else. */
@@ -1037,21 +1013,6 @@ export function changeRateUnit(
 				: process,
 		),
 	};
-}
-
-/**
- * Gives the Process at `index` its own time per Run, in place of its Recipe's,
- * or with null takes it away, so the Process follows its Recipe again.
- */
-export function changeTimePerRun(
-	flowsheet: Flowsheet,
-	index: number,
-	time: Fraction | null,
-): Flowsheet {
-	return changeProcess(flowsheet, index, (process) => {
-		const { timePerRun: _, ...rest } = process;
-		return time ? { ...rest, timePerRun: time } : rest;
-	});
 }
 
 /**

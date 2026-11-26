@@ -33,10 +33,6 @@ _Avoid_: Craft, Batch, Cycle
 What carries out a Recipe, named by the user together with any condition it needs: a Crafting Table, a Furnace, Create's "Mixing (Heated)", and so on.
 _Avoid_: Station, Method, Recipe type
 
-**Time per Run**:
-How many seconds one Run of a Recipe takes, when it takes a fixed time: a Crafting Table Recipe has none. A Process can have its own in place of its Recipe's, for example for the RPM chosen for that Process.
-_Avoid_: Duration, Processing time, Cycle time
-
 **Default Recipe**:
 The Recipe pre-selected for an Item that has several Recipes: whichever one the player chose for it most recently, by setting it as default or by picking it in a Flowsheet. Until there is such a choice, or once that Recipe no longer makes the Item, it is the first Recipe that makes the Item.
 
@@ -76,12 +72,9 @@ _Avoid_: Throughput mode, Speed mode
 The unit of time a Flowsheet in rate mode gives its rates in: per second, per minute, or per hour. Changing it doesn't change a rate, only how it is written: 30 per minute is 0.5 per second.
 _Avoid_: Time unit
 
-**Machine count**:
-How many Machines a Process needs in rate mode: its Runs per second times its time per Run in seconds, rounded up. A Process without a time per Run has none.
-
 **Fixed amount**:
-An amount the player sets in place of the worked-out one: how much a Stream gets from the Processes that put into it, or how many Runs a Process does (in rate mode, how much of one of its Outputs it makes per the rate unit, whatever its time per Run: 24 Sticks per minute from 2 Planks → 4 Sticks is 6 Runs per minute). The rest of the Flowsheet is worked out around it: what is taken out of a fixed Stream beyond its amount is an Input, and what its amount has beyond what is taken out is a Leftover. In total mode its Processes run the fewest whole Runs that make the fixed amount, and what they make beyond it is a Leftover too: with 12 Sticks taken out of Stick 1, fixing it at 10 when a Run makes 4 Sticks gives 3 Runs, 2 Sticks left over, and an Input of 2 Sticks. A fixed Process runs exactly as fixed, so when the Processes of a fixed Stream are fixed too and make less, the Stream gets what they make.
-_Avoid_: Locked, Pinned, Override (a Process's own time per Run is a different thing)
+An amount the player sets in place of the worked-out one: how much a Stream gets from the Processes that put into it, or how many Runs a Process does (in rate mode, how much of one of its Outputs it makes per the rate unit: 24 Sticks per minute from 2 Planks → 4 Sticks is 6 Runs per minute). The rest of the Flowsheet is worked out around it: what is taken out of a fixed Stream beyond its amount is an Input, and what its amount has beyond what is taken out is a Leftover. In total mode its Processes run the fewest whole Runs that make the fixed amount, and what they make beyond it is a Leftover too: with 12 Sticks taken out of Stick 1, fixing it at 10 when a Run makes 4 Sticks gives 3 Runs, 2 Sticks left over, and an Input of 2 Sticks. A fixed Process runs exactly as fixed, so when the Processes of a fixed Stream are fixed too and make less, the Stream gets what they make.
+_Avoid_: Locked, Pinned, Override
 
 **Stream**:
 A flow of one Item inside a Flowsheet, such as "Iron Ingot 1". Any number of Processes can put the Item into it and draw the Item from it, and Targets take the Item out of it. Two Streams of the same Item never mix.

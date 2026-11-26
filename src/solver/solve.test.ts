@@ -6,7 +6,6 @@ import {
 	changeConnections,
 	changeFlowsheet,
 	changeRateUnit,
-	changeTimePerRun,
 	deleteRecipe,
 	disconnect,
 	drawFrom,
@@ -62,11 +61,6 @@ function show(solution: Solution) {
 		inputs: amounts(solution.inputs),
 		leftovers: amounts(solution.leftovers),
 	};
-}
-
-/** The Machine count of each Process in `solution`, or null where it has none. */
-function machines(solution: Solution) {
-	return solution.processes.map(({ machines }) => machines?.toString() ?? null);
 }
 
 /** The exact amount written as `text`, such as `2.5`. */
@@ -443,15 +437,14 @@ describe("separate Streams of the same Item", () => {
 describe("solving a Flowsheet in rate mode", () => {
 	const ingot = "minecraft:iron_ingot";
 	const sheet = "create:iron_sheet";
-	/** Makes 1 Iron Sheet per Run, in 2.5 seconds. */
+	/** Makes 1 Iron Sheet per Run. */
 	const pressing: Recipe = {
 		machine: "Pressing",
 		ingredients: [{ item: ingot, amount: 1 }],
 		outputs: [{ item: sheet, amount: 1 }],
-		timePerRun: decimal("2.5"),
 	};
 
-	it("needs 0.5 Runs per second and 2 Machines for 30 per minute from a Recipe that makes 1 per Run in 2.5 seconds", () => {
+	it("needs 30 Runs per minute for 30 per minute from a Recipe that makes 1 per Run", () => {
 		const bundle = bundleOf([pressing], {
 			mode: "rate",
 			rateUnit: "minute",
@@ -459,15 +452,11 @@ describe("solving a Flowsheet in rate mode", () => {
 			processes: [fills(0, [sheet, 1], [[ingot, 1]])],
 		});
 
-		const solution = solveFirst(bundle);
-		expect(show(solution)).toEqual({
-			// per minute: 0.5 Runs per second
+		expect(show(solveFirst(bundle))).toEqual({
 			runs: ["30"],
 			inputs: [[ingot, 1, "30"]],
 			leftovers: [],
 		});
-		// 0.5 Runs per second × 2.5 seconds = 1.25, rounded up
-		expect(machines(solution)).toEqual(["2"]);
 	});
 
 	it("keeps each Target's rate when the rate unit changes, and gives Runs per the new unit", () => {
@@ -481,16 +470,14 @@ describe("solving a Flowsheet in rate mode", () => {
 			changeRateUnit(flowsheet, "second"),
 		);
 
-		const solution = solveFirst(perSecond);
 		expect(perSecond.flowsheets[0]?.targets).toEqual([
 			target([sheet, 1], decimal("0.5")),
 		]);
-		expect(show(solution)).toEqual({
+		expect(show(solveFirst(perSecond))).toEqual({
 			runs: ["1/2"],
 			inputs: [[ingot, 1, "1/2"]],
 			leftovers: [],
 		});
-		expect(machines(solution)).toEqual(["2"]);
 	});
 
 	it("keeps a Target's rate exactly, even where the new unit can't write it as a decimal", () => {
@@ -513,56 +500,6 @@ describe("solving a Flowsheet in rate mode", () => {
 		expect(show(solveFirst(perSecond))).toMatchObject({ runs: ["1/60"] });
 		expect(show(solveFirst(perHour))).toMatchObject({ runs: ["60"] });
 		expect(perMinute.flowsheets[0]?.targets).toEqual([target([sheet, 1], 1)]);
-	});
-
-	/** Makes 1 Iron Ingot per Run, in 10 seconds. */
-	const smelting: Recipe = {
-		machine: "Furnace",
-		ingredients: [{ item: "minecraft:raw_iron", amount: 1 }],
-		outputs: [{ item: ingot, amount: 1 }],
-		timePerRun: decimal("10"),
-	};
-	const sheets: FlowsheetSketch = {
-		mode: "rate",
-		rateUnit: "minute",
-		targets: [target([sheet, 1], 30)],
-		processes: [
-			fills(0, [sheet, 1], [[ingot, 1]]),
-			fills(1, [ingot, 1], [["minecraft:raw_iron", 1]]),
-		],
-	};
-
-	it("counts a Process's Machines with its own time per Run, in place of its Recipe's", () => {
-		const bundle = bundleOf([pressing, smelting], sheets);
-		const faster = changeFlowsheet(bundle, 0, (flowsheet) =>
-			changeTimePerRun(flowsheet, 0, decimal("1")),
-		);
-
-		expect(machines(solveFirst(bundle))).toEqual(["2", "5"]);
-		// 0.5 Runs per second × 1 second
-		expect(machines(solveFirst(faster))).toEqual(["1", "5"]);
-	});
-
-	const sticks: FlowsheetSketch = {
-		mode: "rate",
-		rateUnit: "minute",
-		targets: [target([stick, 1], 60)],
-		processes: [fills(makeSticks, [stick, 1], [[planks, 1]])],
-	};
-
-	it("counts no Machines for a Process whose Recipe has no time per Run", () => {
-		expect(machines(solveFirst(bundleOf(woodworking, sticks)))).toEqual([null]);
-	});
-
-	it("counts Machines for a Process with its own time per Run, even when its Recipe has none", () => {
-		const bundle = changeFlowsheet(
-			bundleOf(woodworking, sticks),
-			0,
-			(flowsheet) => changeTimePerRun(flowsheet, 0, decimal("0.5")),
-		);
-
-		// 15 Runs per minute is 0.25 per second, × 0.5 seconds = 0.125, rounded up
-		expect(machines(solveFirst(bundle))).toEqual(["1"]);
 	});
 
 	it("doesn't round Runs, and gives Inputs and Leftovers per the rate unit", () => {
@@ -2003,18 +1940,15 @@ describe("fixed amounts", () => {
 
 	describe("a Process in rate mode", () => {
 		const sawdust = "mekanism:sawdust";
-		/** 1 Log → 6 Oak Planks + 1 Sawdust, 10 seconds a Run. */
-		const sawmill: Recipe = {
-			...recipe(
-				"Precision Sawmill",
-				[[log, 1]],
-				[
-					[planks, 6],
-					[sawdust, 1],
-				],
-			),
-			timePerRun: Fraction.of(10),
-		};
+		/** 1 Log → 6 Oak Planks + 1 Sawdust. */
+		const sawmill = recipe(
+			"Precision Sawmill",
+			[[log, 1]],
+			[
+				[planks, 6],
+				[sawdust, 1],
+			],
+		);
 		/** 180 Planks per minute, which the sawmill makes in 30 Runs per minute. */
 		const sawing = (recipes: Recipe[]) =>
 			bundleOf(recipes, {
@@ -2038,11 +1972,6 @@ describe("fixed amounts", () => {
 			changeFlowsheet(bundle, 0, (flowsheet) =>
 				fixProcess(flowsheet, 0, rate && { output, rate }, bundle.recipes),
 			);
-		/** `bundle` with its Process taking `time` seconds a Run of its own. */
-		const timed = (bundle: Bundle, time: Fraction | null) =>
-			changeFlowsheet(bundle, 0, (flowsheet) =>
-				changeTimePerRun(flowsheet, 0, time),
-			);
 		const at120Planks = {
 			runs: ["20"],
 			// The 60 Planks per minute the sawmill doesn't make of the 180
@@ -2054,11 +1983,9 @@ describe("fixed amounts", () => {
 		};
 
 		it("is fixed at how much of one of its Outputs it makes per the rate unit: 120 Planks per minute, 6 a Run, are 20 Runs", () => {
-			const solution = solveFirst(fixRate(bundle, planks, Fraction.of(120)));
-
-			expect(show(solution)).toEqual(at120Planks);
-			// 1/3 Run per second × 10 seconds = 10/3, rounded up
-			expect(machines(solution)).toEqual(["4"]);
+			expect(
+				show(solveFirst(fixRate(bundle, planks, Fraction.of(120)))),
+			).toEqual(at120Planks);
 		});
 
 		it("can be fixed by any of its Outputs: 30 Sawdust per minute are 30 Runs", () => {
@@ -2069,25 +1996,6 @@ describe("fixed amounts", () => {
 				inputs: [[log, 1, "30"]],
 				leftovers: [[sawdust, 1, "30"]],
 			});
-		});
-
-		it("keeps its Runs whatever its time per Run, which counts only its Machines", () => {
-			const fixed = fixRate(bundle, planks, Fraction.of(120));
-			const faster = solveFirst(timed(fixed, Fraction.of(5)));
-
-			expect(show(faster)).toEqual(at120Planks);
-			// 1/3 Run per second × 5 seconds = 5/3, rounded up
-			expect(machines(faster)).toEqual(["2"]);
-		});
-
-		it("can be fixed when it has no time per Run", () => {
-			const { timePerRun: _, ...untimed } = sawmill;
-			const unknown = solveFirst(
-				fixRate(sawing([untimed]), planks, Fraction.of(120)),
-			);
-
-			expect(show(unknown)).toEqual(at120Planks);
-			expect(machines(unknown)).toEqual([null]);
 		});
 
 		it("keeps its rate when the rate unit changes", () => {

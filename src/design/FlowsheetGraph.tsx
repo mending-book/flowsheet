@@ -57,7 +57,6 @@ import {
 	StreamActions,
 	StreamFixField,
 	TargetStream,
-	TimePerRunField,
 	useResultText,
 } from "./ResultControls";
 
@@ -459,16 +458,13 @@ function ProcessBox({
 }: BoxProps<"process">) {
 	const actions = useActions();
 	const { recipeText, streamName } = useItemText(bundle.items);
-	const { per, processName, processResultTexts } = useResultText(
-		bundle,
-		flowsheet,
-	);
+	const { processName, runsText } = useResultText(bundle, flowsheet);
 	const { index, recipe, outputs, result } = node;
 	const process = flowsheet.processes[index];
 	if (!process) throw new Error(`No Process ${index}`);
 	const name = processName(index);
 	const into = outputs.map(streamName).join(" + ");
-	const amounts = processResultTexts(index, result).join(" · ");
+	const amounts = runsText(index, result.runs);
 	return (
 		<>
 			<Frame
@@ -504,14 +500,6 @@ function ProcessBox({
 						result={result}
 						onFix={actions.fixProcess}
 					/>
-					{per && (
-						<TimePerRunField
-							process={process}
-							recipe={recipe}
-							name={name}
-							onChange={(time) => actions.changeTimePerRun(index, time)}
-						/>
-					)}
 					<div className="flex justify-end">
 						<RemoveProcessButton
 							name={name}

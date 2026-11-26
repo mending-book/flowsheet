@@ -7,7 +7,6 @@ import {
 	carries,
 	changeConnections,
 	changeFlowsheet,
-	changeTimePerRun,
 	defaultRecipe,
 	disconnect,
 	drawFrom,
@@ -23,10 +22,8 @@ import {
 	moveDraw,
 	outputStream,
 	outputStreams,
-	type Process,
 	type ProcessFix,
 	parseFixedAmount,
-	parseTimePerRun,
 	processesRemovedWith,
 	type Recipe,
 	recipesMaking,
@@ -86,8 +83,6 @@ export interface ResultActions {
 	 * leads to a Target. Says whether the player went ahead.
 	 */
 	remove: (index: number) => boolean;
-	/** Gives the Process at `index` its own time per Run, or null to follow its Recipe. */
-	changeTimePerRun: (index: number, time: Fraction | null) => void;
 	/** Fixes the Process at `index` at its Runs, or in rate mode at the rate of one of its Outputs; null unfixes it. */
 	fixProcess: (index: number, fix: ProcessFix | null) => void;
 	/** Fixes how much `stream` gets from its Processes at `amount`; null unfixes it. */
@@ -144,8 +139,6 @@ export function useResultActions(
 			);
 			return true;
 		},
-		changeTimePerRun: (index, time) =>
-			change((flowsheet) => changeTimePerRun(flowsheet, index, time)),
 		fixProcess: (index, fix) =>
 			edit((bundle) =>
 				changeFlowsheet(bundle, at, (flowsheet) =>
@@ -193,37 +186,20 @@ export function useResultText(bundle: Bundle, flowsheet: Flowsheet) {
 			? `${formatAmount(amount)} ${t("units.mB")}`
 			: formatAmount(amount);
 
-	/** A Process's Runs: in rate mode, per the rate unit. */
-	const runsText = (runs: Fraction) =>
-		per
+	/**
+	 * The Runs of the Process at `index`, marked as fixed when the player fixed
+	 * them: in rate mode, per the rate unit.
+	 */
+	const runsText = (index: number, runs: Fraction) => {
+		const text = per
 			? t("design.runsPer", { runs: formatAmount(runs), per })
 			: t("design.runs", { runs: formatAmount(runs) });
-
-	const machinesText = (machines: Fraction) =>
-		t("design.machines", { machines: machines.toString() });
-
-	/**
-	 * What came of the Process at `index`: its Runs, marked as fixed when the
-	 * player fixed them, and in rate mode its Machines.
-	 */
-	const processResultTexts = (index: number, result: ProcessResult) => {
-		const runs = runsText(result.runs);
-		return [
-			flowsheet.processes[index]?.fixed
-				? t("design.fixed", { amount: runs })
-				: runs,
-			...(result.machines ? [machinesText(result.machines)] : []),
-		];
+		return flowsheet.processes[index]?.fixed
+			? t("design.fixed", { amount: text })
+			: text;
 	};
 
-	return {
-		per,
-		perUnit,
-		processName,
-		resultText,
-		quantityText,
-		processResultTexts,
-	};
+	return { per, perUnit, processName, resultText, quantityText, runsText };
 }
 
 /** The Recipe at `index` in the Bundle. */
@@ -804,82 +780,6 @@ export function RemoveProcessButton({
 }
 
 /**
- * A Process's own time per Run, which counts its Machines in place of its
- * Recipe's. Left empty, the Process follows its Recipe, whose time shows as
- * the placeholder. A time that isn't valid is shown with its problem until
- * the field loses focus, and then goes back to the Process's time.
- */
-export function TimePerRunField({
-	process,
-	recipe,
-	name,
-	onChange,
-}: {
-	process: Process;
-	recipe: Recipe;
-	/** The Process's name. */
-	name: string;
-	/** Called with the Process's own time per Run, or null to follow its Recipe. */
-	onChange: (time: Fraction | null) => void;
-}) {
-	const { t } = useTranslation();
-	const id = useId();
-	const [typed, setTyped] = useState<string | null>(null);
-	const problem =
-		typed !== null && typed.trim() !== "" && !parseTimePerRun(typed);
-	const ownTime = process.timePerRun
-		? fieldAmount(process.timePerRun).text
-		: "";
-	const recipeTime = recipe.timePerRun
-		? fieldAmount(recipe.timePerRun).text
-		: null;
-
-	return (
-		<div className="text-sm">
-			<div className="flex flex-wrap items-center gap-2">
-				<label htmlFor={id} className="font-medium">
-					{t("design.timePerRun")}
-				</label>
-				<input
-					id={id}
-					type="number"
-					min={0}
-					step="any"
-					inputMode="decimal"
-					value={typed ?? ownTime}
-					placeholder={recipeTime ?? ""}
-					onChange={(event) => {
-						const text = event.target.value;
-						setTyped(text);
-						if (text.trim() === "") onChange(null);
-						else {
-							const time = parseTimePerRun(text);
-							if (time) onChange(time);
-						}
-					}}
-					onBlur={() => setTyped(null)}
-					aria-label={t("design.timePerRunOf", { process: name })}
-					aria-invalid={problem}
-					aria-describedby={problem ? `${id}-problem` : undefined}
-					className={`${fieldClass(problem)} w-20`}
-				/>
-				<span>{t("design.seconds")}</span>
-				<span className="text-gray-600">
-					{recipeTime
-						? t("design.recipeTime", { time: recipeTime })
-						: t("design.recipeNoTime")}
-				</span>
-			</div>
-			{problem && (
-				<p id={`${id}-problem`} className={problemClass}>
-					{t("recipe.needsTimePerRun")}
-				</p>
-			)}
-		</div>
-	);
-}
-
-/**
  * A Fixed amount the player can set in place of the worked-out one, which
  * shows as the placeholder while nothing is fixed. A change applies as soon
  * as it is valid; an amount that isn't is shown with its problem until the
@@ -981,9 +881,9 @@ function FixedAmountField({
 
 /**
  * The Fixed amount of the Process at `index`: its Runs in total mode; in rate
- * mode how much of one of its Outputs it makes per the rate unit, whatever
- * its time per Run. When its Recipe has several Outputs, the player picks
- * which; picking another while it is fixed keeps its Runs.
+ * mode how much of one of its Outputs it makes per the rate unit. When its
+ * Recipe has several Outputs, the player picks which; picking another while
+ * it is fixed keeps its Runs.
  */
 export function ProcessFixField({
 	bundle,

@@ -6,9 +6,7 @@ import {
 	type Output,
 	type Recipe,
 	type Stream,
-	secondsPer,
 	streamKey,
-	timePerRun,
 } from "../bundle";
 import { Fraction } from "../fraction";
 import { type Linear, solveProgram } from "./lp";
@@ -22,8 +20,7 @@ export interface StreamAmount extends Stream {
 export interface Solution {
 	/**
 	 * What came of each of the Flowsheet's Processes, in the same order: its
-	 * Runs, in total or in rate mode per the Flowsheet's rate unit, and its
-	 * Machines.
+	 * Runs, in total or in rate mode per the Flowsheet's rate unit.
 	 */
 	processes: ProcessResult[];
 	/**
@@ -51,24 +48,21 @@ export interface StreamBalance extends Stream {
 	leftover: Fraction;
 }
 
-/** What a Process comes to: its Runs and its Machines. */
+/** What a Process comes to: its Runs. */
 export interface ProcessResult {
 	runs: Fraction;
-	/** How many Machines it needs: null in total mode, and with no time per Run. */
-	machines: Fraction | null;
 }
 
 /**
  * Solves a Flowsheet of `bundle`: how many Runs each Process needs, the
- * Inputs, and the Leftovers, and in rate mode how many Machines each Process
- * needs. Each Stream balances: what goes in equals what is drawn out plus
- * Leftover. A connection whose Item the Process's Recipe no longer has
- * carries nothing.
+ * Inputs, and the Leftovers. Each Stream balances: what goes in equals what
+ * is drawn out plus Leftover. A connection whose Item the Process's Recipe no
+ * longer has carries nothing.
  *
  * A fixed Process runs exactly as fixed: in rate mode, as often as makes its
- * fixed rate of its fixed Output. The Targets usually leave many ways to run the other
- * Processes. Of those, the solution is the first that is best in each of
- * these, in turn (ADR-0006):
+ * fixed rate of its fixed Output. The Targets usually leave many ways to run
+ * the other Processes. Of those, the solution is the first that is best in
+ * each of these, in turn (ADR-0006):
  *
  * 0. Each fixed Stream gets its amount from its Processes, as near as they
  *    can make it: first the least they fall short of it, then the least they
@@ -348,16 +342,6 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 	/** The value of `variable` in the solution. */
 	const solved = (variable: number) => x[variable] ?? Fraction.zero;
 
-	const rateMode = flowsheet.mode === "rate";
-	const unitSeconds = Fraction.of(secondsPer[flowsheet.rateUnit]);
-	/** How many Machines the Process at `index` needs to run `runs` times per the rate unit. */
-	const machinesFor = (index: number, runs: Fraction) => {
-		const process = processes[index];
-		if (!process) throw new Error(`No Process ${index}`);
-		const time = timePerRun(process, perRunAt(index).recipe);
-		if (!rateMode || !time) return null;
-		return runs.dividedBy(unitSeconds).times(time).ceil();
-	};
 	/** What is left over in the Stream at `s`: with a fixed amount, also what its Processes put in beyond it. */
 	const leftoverAt = (s: number) => {
 		const over = fixedStreams.get(s)?.over;
@@ -369,10 +353,9 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 	const amountsOf = (of: (stream: number) => Fraction) =>
 		ordered.map((stream) => ({ ...stream, amount: of(streamAt(stream)) }));
 	return {
-		processes: processes.map((_, index): ProcessResult => {
-			const runs = solved(runsOf(index));
-			return { runs, machines: machinesFor(index, runs) };
-		}),
+		processes: processes.map(
+			(_, index): ProcessResult => ({ runs: solved(runsOf(index)) }),
+		),
 		inputs: amountsOf(inputAt).filter(
 			(input) =>
 				input.amount.isPositive() ||

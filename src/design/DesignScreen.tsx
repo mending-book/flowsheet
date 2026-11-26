@@ -55,7 +55,6 @@ import {
 	StreamActions,
 	StreamFixField,
 	TargetStream,
-	TimePerRunField,
 	useResultActions,
 	useResultText,
 } from "./ResultControls";
@@ -717,9 +716,8 @@ function NewTarget({
 
 /**
  * The solved Flowsheet, drawn as a graph and listed: each Process with its
- * Runs, the Stream each of its Outputs goes into, and in rate mode its
- * Machines and its time per Run; then the Inputs and the Leftovers. The graph
- * spans the window; the lists stay in the page's column.
+ * Runs and its connections, and each Stream; then the Inputs and the
+ * Leftovers. The graph spans the window; the lists stay in the page's column.
  */
 function Results({
 	bundle,
@@ -732,14 +730,8 @@ function Results({
 }) {
 	const { t } = useTranslation();
 	const { recipeText, streamName } = useItemText(bundle.items);
-	const {
-		per,
-		perUnit,
-		processName,
-		resultText,
-		quantityText,
-		processResultTexts,
-	} = useResultText(bundle, flowsheet);
+	const { perUnit, processName, resultText, quantityText, runsText } =
+		useResultText(bundle, flowsheet);
 	const solution = solve(bundle, flowsheet);
 
 	return (
@@ -795,10 +787,8 @@ function Results({
 												/>
 											</div>
 											<div className="flex items-center gap-3">
-												<span className="flex gap-3 font-semibold">
-													{processResultTexts(index, result).map((text) => (
-														<span key={text}>{text}</span>
-													))}
+												<span className="font-semibold">
+													{runsText(index, result.runs)}
 												</span>
 												<RemoveProcessButton
 													name={name}
@@ -813,16 +803,6 @@ function Results({
 											result={result}
 											onFix={actions.fixProcess}
 										/>
-										{per && (
-											<TimePerRunField
-												process={process}
-												recipe={recipe}
-												name={name}
-												onChange={(time) =>
-													actions.changeTimePerRun(index, time)
-												}
-											/>
-										)}
 									</li>
 								);
 							})}

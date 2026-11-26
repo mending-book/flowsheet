@@ -47,38 +47,29 @@ type Compact = {
 		| [ItemId, string, "mB" | null, number]
 	)[];
 	/**
-	 * [Machine, Ingredients, Outputs, time per Run in seconds], each Ingredient
-	 * [Item index, amount] and each Output [Item index, amount], with a third
-	 * entry for a Chance Output: its chance in percent. A Recipe without a time
-	 * per Run leaves it out.
+	 * [Machine, Ingredients, Outputs], each Ingredient [Item index, amount] and
+	 * each Output [Item index, amount], with a third entry for a Chance Output:
+	 * its chance in percent. A time per Run after them, which Recipes had before
+	 * ADR-0008, is ignored.
 	 */
-	recipes: (
-		| [string, [number, number][], CompactOutput[]]
-		| [string, [number, number][], CompactOutput[], string]
-	)[];
+	recipes: [string, [number, number][], CompactOutput[]][];
 	/**
 	 * [name, Streams, Targets, Processes, draws, puts, mode, rate unit]: the
 	 * graph of the Flowsheet (ADR-0006). Each Stream is [Item index, Stream
 	 * number, fixed amount], and Targets and connections refer to Streams by
 	 * their index in that list. Each Target is [Stream index, amount]; each
-	 * Process is [Recipe index, its own time per Run in seconds, fixed amount,
-	 * fixed Output], the fixed amount being its Runs in total mode and the rate
-	 * of the Output whose Item index follows in rate mode; and each connection
-	 * is [Process index, Stream index]: in draws, the Process draws an
-	 * Ingredient from the Stream, and in puts, it puts an Output into it.
-	 * Entries at the end that a Stream or Process lacks are left off, and a time
-	 * per Run it lacks before a fixed amount is null.
+	 * Process is [Recipe index, fixed amount, fixed Output], the fixed amount
+	 * being its Runs in total mode and the rate of the Output whose Item index
+	 * follows in rate mode; and each connection is [Process index, Stream
+	 * index]: in draws, the Process draws an Ingredient from the Stream, and in
+	 * puts, it puts an Output into it. Entries at the end that a Stream or
+	 * Process lacks are left off.
 	 */
 	flowsheets: [
 		string,
 		([number, number] | [number, number, string])[],
 		[number, string][],
-		(
-			| [number]
-			| [number, string]
-			| [number, string | null, string]
-			| [number, string | null, string, number]
-		)[],
+		([number] | [number, string] | [number, string, number])[],
 		[number, number][],
 		[number, number][],
 		Mode,
@@ -115,9 +106,7 @@ export async function encodeV1(bundle: Bundle): Promise<string> {
 						? [indexOf(item), amount]
 						: [indexOf(item), amount, chance],
 			);
-			return recipe.timePerRun
-				? [recipe.machine, ingredients, outputs, `${recipe.timePerRun}`]
-				: [recipe.machine, ingredients, outputs];
+			return [recipe.machine, ingredients, outputs];
 		}),
 		flowsheets: bundle.flowsheets.map((flowsheet) => {
 			const streamIndexes = new Map(
@@ -152,19 +141,10 @@ export async function encodeV1(bundle: Bundle): Promise<string> {
 					`${target.amount}`,
 				]),
 				flowsheet.processes.map(
-					({
-						recipe,
-						timePerRun,
-						fixed,
-					}): Compact["flowsheets"][number][3][number] => {
-						const time = timePerRun ? `${timePerRun}` : null;
-						if (fixed && "runs" in fixed) {
-							return [recipe, time, `${fixed.runs}`];
-						}
-						if (fixed) {
-							return [recipe, time, `${fixed.rate}`, indexOf(fixed.output)];
-						}
-						return time === null ? [recipe] : [recipe, time];
+					({ recipe, fixed }): Compact["flowsheets"][number][3][number] => {
+						if (!fixed) return [recipe];
+						if ("runs" in fixed) return [recipe, `${fixed.runs}`];
+						return [recipe, `${fixed.rate}`, indexOf(fixed.output)];
 					},
 				),
 				connections(flowsheet.draws),
@@ -217,12 +197,11 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 		return list;
 	};
 	const recipes = asList(compact.recipes).map((entry) => {
-		const [machine, ingredients, outputs, timePerRun] = asList(entry);
+		const [machine, ingredients, outputs] = asList(entry);
 		return {
 			machine: asText(machine),
 			ingredients: asOneOrMore(ingredients, asItemAmount),
 			outputs: asOneOrMore(outputs, asOutput),
-			...asOptionalTimePerRun(timePerRun),
 		};
 	});
 
@@ -262,12 +241,9 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 		const keys = streams.map(streamKey);
 		if (new Set(keys).size !== keys.length) fail("A Stream is listed twice");
 		const processes = asList(processList).map((process): Process => {
-			const [recipe, timePerRun, fixed, output] = asList(process);
+			const [recipe, fixed, output] = asList(process);
 			return {
 				recipe: asListedRecipe(recipes, recipe),
-				...asOptionalTimePerRun(
-					timePerRun === null && fixed !== undefined ? undefined : timePerRun,
-				),
 				...(fixed === undefined
 					? {}
 					: {
@@ -450,11 +426,6 @@ function asNonNegative(value: unknown): Fraction {
 	const fraction = Fraction.parse(asText(value));
 	if (!fraction) fail("Expected a fraction of 0 or above");
 	return fraction;
-}
-
-/** The time per Run a Recipe or a Process lists, when it lists one. */
-function asOptionalTimePerRun(value: unknown): { timePerRun?: Fraction } {
-	return value === undefined ? {} : { timePerRun: asPositive(value) };
 }
 
 /** The fixed amount a Stream lists last, when it lists one. */
