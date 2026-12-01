@@ -48,6 +48,7 @@ import {
 	stick,
 	sword,
 	target,
+	woodenTools,
 	woodworking,
 } from "../testing/woodworking";
 import { type Solution, solve } from "./solve";
@@ -1163,11 +1164,20 @@ describe("a Flowsheet whose Recipes the player edits", () => {
 		],
 	};
 
-	it("keeps a Recipe the Flowsheet uses from being deleted", () => {
-		const deleted = deleteRecipe(pickaxeBundle, makeSticks);
+	it("loses the Processes of a Recipe the player deletes, so what they made is an Input", () => {
+		const bundle = bundleOf(woodworking, woodenTools);
 
-		expect(deleted.recipes).toHaveLength(woodworking.length);
-		expect(show(solveFirst(deleted))).toEqual(pickaxeSolution);
+		const deleted = deleteRecipe(bundle, makeSticks);
+
+		// The pickaxe, the sword, and the Planks run; the Sticks are an Input.
+		expect(show(solveFirst(deleted))).toEqual({
+			runs: ["1", "1", "2"],
+			inputs: [
+				[stick, 1, "3"],
+				[log, 1, "2"],
+			],
+			leftovers: [[planks, 1, "3"]],
+		});
 	});
 
 	it("keeps each Process on its own Recipe when a Recipe listed before it is deleted", () => {
@@ -1207,40 +1217,16 @@ describe("removing a Process", () => {
 		});
 	});
 
-	const sharedSticks: FlowsheetSketch = {
-		targets: [target([pickaxe, 1], 1), target([sword, 1], 1)],
-		processes: [
-			fills(
-				makePickaxe,
-				[pickaxe, 1],
-				[
-					[planks, 1],
-					[stick, 1],
-				],
-			),
-			fills(
-				makeSword,
-				[sword, 1],
-				[
-					[planks, 1],
-					[stick, 1],
-				],
-			),
-			fills(makeSticks, [stick, 1], [[planks, 1]]),
-			fills(makePlanks, [planks, 1], [[log, 1]]),
-		],
-	};
-
 	it("keeps a Process that still leads to a Target, such as Sticks shared by a pickaxe and a sword", () => {
-		const bundle = bundleOf(woodworking, sharedSticks);
+		const bundle = bundleOf(woodworking, woodenTools);
 
 		const removed = removeFirst(bundle, 0);
 
 		expect(removed.flowsheets[0]).toEqual(
 			flowsheetOf(
 				{
-					...sharedSticks,
-					processes: (sharedSticks.processes ?? []).slice(1),
+					...woodenTools,
+					processes: (woodenTools.processes ?? []).slice(1),
 				},
 				bundle.recipes,
 			),
@@ -1284,7 +1270,7 @@ describe("removing a Process", () => {
 
 	it("removes every Process no Target needs, also one kept when its Target was removed", () => {
 		const bundle = bundleOf(woodworking, {
-			...sharedSticks,
+			...woodenTools,
 			// The sword was a Target too, and the player removed it.
 			targets: [target([pickaxe, 1], 1)],
 		});

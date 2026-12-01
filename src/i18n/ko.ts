@@ -39,9 +39,8 @@ export const ko: PartialMessages = {
 		add: "레시피 추가",
 		edit: "편집",
 		delete: "삭제",
-		confirmDelete: "{{machine}} 레시피를 삭제할까요?",
-		usedBy: "이 레시피를 쓰는 설계: {{flowsheets}}",
-		inUse: "설계에서 쓰는 레시피는 삭제할 수 없습니다.",
+		// The redesign's new text, such as the warning before deleting, is in
+		// English only for now.
 		setAsDefault: "기본 레시피로",
 		chooseDefaultFor: "어느 아이템의 기본 레시피로 할까요?",
 		defaultFor: "{{items, list}}의 기본 레시피입니다.",
@@ -77,7 +76,7 @@ export const ko: PartialMessages = {
 		heading: "아이템",
 		empty:
 			"아직 아이템이 없습니다. 레시피에 쓴 아이템이 여기에 나오고, 직접 추가할 수도 있습니다.",
-		hint: "유체는 mB로 셉니다. 레시피나 설계에서 쓰는 아이템은 삭제할 수 없습니다.",
+		hint: "유체는 mB로 셉니다.",
 		id: "ID",
 		name: "표시 이름",
 		nameOf: "{{id}}의 표시 이름",

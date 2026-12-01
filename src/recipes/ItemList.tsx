@@ -21,11 +21,11 @@ import { useItemText } from "../useItemText";
 /**
  * The Bundle's Items, each with an ID, a display name, and a unit the player
  * can change. The player can add Items before any Recipe uses them, and delete
- * the ones no Recipe uses.
+ * any of them.
  */
 export function ItemList({
 	items,
-	used,
+	deleteDisabled,
 	onAdd,
 	onChangeId,
 	onRename,
@@ -33,8 +33,8 @@ export function ItemList({
 	onDelete,
 }: {
 	items: Item[];
-	/** The Items a Recipe uses, which can't be deleted. */
-	used: Set<ItemId>;
+	/** Whether deleting is off, as while a Recipe is being edited. */
+	deleteDisabled: boolean;
 	onAdd: (item: NewItem) => void;
 	/** Changes the ID of the Item `from` to `to`, which no other Item has. */
 	onChangeId: (from: ItemId, to: ItemId) => void;
@@ -99,7 +99,7 @@ export function ItemList({
 										<button
 											type="button"
 											onClick={() => onDelete(item.id)}
-											disabled={used.has(item.id)}
+											disabled={deleteDisabled}
 											aria-label={t("items.deleteOf", { id: item.id })}
 											className={buttonClass}
 										>
