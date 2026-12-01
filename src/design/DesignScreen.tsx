@@ -730,8 +730,14 @@ function Results({
 }) {
 	const { t } = useTranslation();
 	const { recipeText, streamName } = useItemText(bundle.items);
-	const { perUnit, processName, resultText, quantityText, runsText } =
-		useResultText(bundle, flowsheet);
+	const {
+		perUnit,
+		processName,
+		resultText,
+		gatheredText,
+		quantityText,
+		runsText,
+	} = useResultText(bundle, flowsheet);
 	const solution = solve(bundle, flowsheet);
 
 	return (
@@ -860,6 +866,21 @@ function Results({
 									bundle={bundle}
 									flowsheet={flowsheet}
 									input={input}
+									onExpand={actions.expand}
+									className="ml-4"
+								/>
+							</li>
+						))}
+						{solution.gathered.map((gathered) => (
+							<li
+								key={`${gathered.process} ${gathered.item}`}
+								className="space-y-1"
+							>
+								<p title={gathered.item}>{gatheredText(gathered)}</p>
+								<MakeInput
+									bundle={bundle}
+									flowsheet={flowsheet}
+									input={gathered}
 									onExpand={actions.expand}
 									className="ml-4"
 								/>

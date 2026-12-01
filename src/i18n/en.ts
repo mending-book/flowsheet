@@ -146,6 +146,10 @@ export const en = {
 		alsoRemoved:
 			"These Processes are no longer needed, so they are removed too: {{processes}}.",
 		ingredientDrawsFrom: "{{item}} draws from",
+		ingredientGathered: "{{item}} is gathered.",
+		drawIngredientFromOf: "Draw {{item}} from a Stream",
+		gatheredFor: "{{amount}} for {{process}}",
+		ingredientFor: "{{item}} for {{process}}",
 		ingredientStreamOf: "A Stream {{item}} draws from",
 		stopDrawingFrom: "Stop drawing {{item}} from {{stream}}",
 		alsoDrawFrom: "Also draw from…",

@@ -17,12 +17,16 @@ import {
 	setItemUnit,
 } from "../bundle";
 import { Fraction } from "../fraction";
+import { type StreamAmount, solve } from "../solver/solve";
 import {
 	bundleOf,
 	fills,
 	flowsheetOf,
+	makePickaxe,
+	pickaxe,
 	process,
 	target,
+	woodworking,
 } from "../testing/woodworking";
 import { DecodeError, decodeBundle, encodeBundle } from "./codec";
 
@@ -80,6 +84,15 @@ function smeltery(count: number): Bundle {
 describe("URL fragment", () => {
 	it("decodes to the Bundle it was encoded from", async () => {
 		expect(await roundTrip(brass)).toEqual(brass);
+	});
+
+	it("keeps an Ingredient that draws from no Stream gathered", async () => {
+		const gathering = bundleOf(woodworking, {
+			targets: [target([pickaxe, 1], 1)],
+			processes: [fills(makePickaxe, [pickaxe, 1], [])],
+		});
+		expect(gathering.flowsheets[0]?.draws).toEqual([]);
+		expect(await roundTrip(gathering)).toEqual(gathering);
 	});
 
 	it("keeps an empty Bundle", async () => {
@@ -796,6 +809,17 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		]);
 	});
 
+	it("opens an Ingredient that draws from no Stream, which is gathered (ADR-0010)", async () => {
+		const fragment = await version1(
+			flowsheet({ streams: [[1, 1]], draws: [] }),
+		);
+		expect((await decodeBundle(fragment)).flowsheets[0]).toMatchObject({
+			streams: [{ item: planks, stream: 1 }],
+			draws: [],
+			puts: [{ process: 0, item: planks, stream: 1 }],
+		});
+	});
+
 	/** The Bundle of `recipe`, in which the Item at `item` lists `chosenRecipe` as its Default Recipe. */
 	const chosen = (
 		item: number,
@@ -965,7 +989,6 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		],
 		["a fixed amount of null", flowsheet({ processes: [[0, null]] })],
 		["a Process of a Recipe not listed", flowsheet({ processes: [[1]] })],
-		["an Ingredient that draws from no Stream", flowsheet({ draws: [] })],
 		["an Output that goes into no Stream", flowsheet({ puts: [] })],
 		[
 			"a Stream that nothing connects to and no Target takes from",
@@ -1070,3 +1093,72 @@ async function readVersion1(fragment: string): Promise<string> {
 		.pipeThrough(new DecompressionStream("deflate-raw"));
 	return new Response(json).text();
 }
+
+describe("a URL made before Ingredients could be gathered (ADR-0010)", () => {
+	const [log, planks, stick] = [
+		"minecraft:oak_log",
+		"minecraft:oak_planks",
+		"minecraft:stick",
+	];
+	/** What the first Flowsheet of the Bundle in `fragment` comes to, as the player reads it. */
+	const solvedFrom = async (fragment: string) => {
+		const bundle = await decodeBundle(fragment);
+		const [flowsheet] = bundle.flowsheets;
+		if (!flowsheet) throw new Error("The Bundle has no Flowsheet");
+		const solution = solve(bundle, flowsheet);
+		const amounts = (list: StreamAmount[]) =>
+			list.map(({ item, stream, amount }) => [item, stream, `${amount}`]);
+		return {
+			runs: solution.processes.map(({ runs }) => `${runs}`),
+			inputs: amounts(solution.inputs),
+			leftovers: amounts(solution.leftovers),
+			gathered: solution.gathered,
+		};
+	};
+
+	// Each fragment was made by the app before this change, and the results
+	// are what that app showed for it.
+	it.each([
+		[
+			"the wooden pickaxe and sword, sharing their Streams",
+			"1.fZDPasMwDMZfZeisQ-z01OteoTchipeqrYkbh9gjg9F3L1IyNvpnF0no-1n65G-IVS4FtkRwiYN0UzjWbQ79PuUTIADjvTCmMPTlUSs1dv1je875IMN-jF0fvuSlXuY8HUxlhEm6OMri6l2pOJzeduEjCSBRg44ZiRxuWIsniENviP8PaRnJr2CrM1_PUnBZujGQEY4pz-UsUhebsA5BI5CcRW_xx3CD4MA0zeaPkdSGUSvj7YV1rf41itTqPUY1f3a0pughUHMNCVD_97MKMF9v",
+			{
+				runs: ["1", "1", "1", "2"],
+				inputs: [[log, 1, "2"]],
+				leftovers: [
+					[planks, 1, "1"],
+					[stick, 1, "1"],
+				],
+			},
+		],
+		[
+			"the wooden pickaxe and sword, with a Stream of Sticks each",
+			"1.fZDBasMwEER_Jex5D5btU679hd6WJajOJhFWLGMpuFD672VXppSkyUUSO08zI31BKHLNsCeCa5hkWPyp7JMfDzGdAQEY74U5-mnMj1ouYRgfx2tKR5kOcxhG_ylP9bym5WgqIywyhFlqqzelwnTevfuPKIBEDTpmJHLYsx7-QRy2hrSvkI6R2g3s1PO5l4I1tDeQEU4xrfkiUmpN2EzQCCRna7utNaRBcGCa7taPkbSG3dgYnTVWribrM6sHUvfr1PzJ6EzptVVJxUdA_d9bEWD-_gE",
+			{
+				runs: ["1", "1", "1", "1"],
+				inputs: [[planks, 1, "9"]],
+				leftovers: [
+					[stick, 1, "2"],
+					[stick, 2, "3"],
+				],
+			},
+		],
+		[
+			"the wooden pickaxe and sword in rate mode, making 8 Oak Planks a minute",
+			"1.fZDBasMwDIZfZeisQ2z3MHrdK-wmRPFStTNJ7BB7pFD27sNy14513UUIfx_Sb50hFJkybIlgClH6xR_KNvlhN6YjIADjbzCPPg75nuUS-uH-eU1pL3E3h37wJ3nI85qWvVJGWKQPs7RUL9UK8fj06t9GASTq0DAjkcEN1-YPxaBVxf6nOEayF9HVmY9nVbEt3ajICIcxrfldpLSYcBmCaiAZrVbrd-AOwYEyMNDyMVKN0Sx4hqtp9UWZ9re4SK7-Sq3uxyanxOr9fKmXnkL8KALMn18",
+			{
+				runs: ["3", "1", "7/4", "2"],
+				inputs: [
+					[planks, 1, "13/2"],
+					[log, 1, "2"],
+				],
+				leftovers: [],
+			},
+		],
+	])(
+		"opens %s with the same Runs, Inputs, and Leftovers",
+		async (_, fragment, shown) => {
+			expect(await solvedFrom(fragment)).toEqual({ ...shown, gathered: [] });
+		},
+	);
+});
