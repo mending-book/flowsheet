@@ -4,6 +4,7 @@ import {
 	addItem,
 	addRecipe,
 	type Bundle,
+	changeItemId,
 	choosableOutputs,
 	deleteItem,
 	deleteRecipe,
@@ -131,6 +132,9 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 				// Recipe, it waits until the editor is closed.
 				deleteDisabled={editing !== null}
 				onAdd={(item) => edit((bundle) => addItem(bundle, item))}
+				onChangeId={(from, to) =>
+					edit((bundle) => changeItemId(bundle, from, to))
+				}
 				onRename={(id, name) => edit((bundle) => renameItem(bundle, id, name))}
 				onSetUnit={(id, unit) =>
 					edit((bundle) => setItemUnit(bundle, id, unit))
@@ -168,7 +172,7 @@ function RecipeCard({
 	onSetDefault: (item: ItemId) => void;
 }) {
 	const { t } = useTranslation();
-	const { nameOf, amountText, outputText } = useItemText(items);
+	const { nameOf, nameAndIdOf, amountText, outputText } = useItemText(items);
 
 	/** Whether the player picks which Item to make the Recipe the Default Recipe for. */
 	const picksItem = notDefaultFor.length > 1;
@@ -264,10 +268,9 @@ function RecipeCard({
 								type="button"
 								onClick={() => onSetDefault(item)}
 								disabled={disabled}
-								title={item}
 								className={buttonClass}
 							>
-								{nameOf(item)}
+								{nameAndIdOf(item)}
 							</button>
 						))}
 						<button

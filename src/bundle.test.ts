@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
 	addFlowsheet,
+	addItem,
 	addRecipe,
 	addTarget,
 	type Bundle,
 	canChangeMode,
 	changeFlowsheet,
+	changeItemId,
 	changeMode,
 	choosableOutputs,
 	defaultRecipe,
@@ -16,14 +18,20 @@ import {
 	emptyFlowsheet,
 	expandItem,
 	type Flowsheet,
+	fixProcess,
+	fixStream,
 	flowsheetsOf,
 	type ItemId,
+	isItemName,
+	itemIdProblem,
+	nameAndId,
 	outputStream,
 	parseFixedAmount,
 	type Recipe,
 	removeProcess,
 	removeTarget,
 	renameFlowsheet,
+	renameItem,
 	replaceRecipe,
 	replaceTarget,
 	setDefaultRecipe,
@@ -186,6 +194,196 @@ const zincLine = flowsheetOf(
 function bundleWith(...flowsheets: Flowsheet[]): Bundle {
 	return { ...recipes.reduce(addRecipe, emptyBundle), flowsheets };
 }
+
+describe("an Item listed for choosing", () => {
+	it("shows its display name and its ID, so Items of the same name differ", () => {
+		const copperIngots = [
+			{ id: "minecraft:copper_ingot", name: "Copper Ingot", unit: "pieces" },
+			{ id: "thermal:copper_ingot", name: "Copper Ingot", unit: "pieces" },
+		] as const;
+
+		expect(copperIngots.map(nameAndId)).toEqual([
+			"Copper Ingot (minecraft:copper_ingot)",
+			"Copper Ingot (thermal:copper_ingot)",
+		]);
+	});
+
+	it("shows only its ID when it has no display name", () => {
+		expect(nameAndId({ id: "raw_iron", name: " ", unit: "pieces" })).toBe(
+			"raw_iron",
+		);
+	});
+});
+
+describe("an Item the player adds", () => {
+	it("gets an ID made from its name when the player types none", () => {
+		const added = addItem(emptyBundle, { name: "Raw Iron", unit: "pieces" });
+
+		expect(added.items).toEqual([
+			{ id: "raw_iron", name: "Raw Iron", unit: "pieces" },
+		]);
+	});
+
+	it("gets a numbered ID when an Item has the one made from its name", () => {
+		const added = [1, 2, 3].reduce(
+			(bundle) => addItem(bundle, { name: "Raw Iron", unit: "pieces" }),
+			emptyBundle,
+		);
+
+		expect(added.items.map(({ id }) => id)).toEqual([
+			"raw_iron",
+			"raw_iron_2",
+			"raw_iron_3",
+		]);
+	});
+
+	it("keeps the ID the player types", () => {
+		const added = addItem(emptyBundle, {
+			id: "minecraft:raw_iron",
+			name: "Raw Iron",
+			unit: "pieces",
+		});
+
+		expect(added.items).toEqual([
+			{ id: "minecraft:raw_iron", name: "Raw Iron", unit: "pieces" },
+		]);
+	});
+
+	it("isn't added with another Item's ID", () => {
+		const bundle = addItem(emptyBundle, { name: "Raw Iron", unit: "pieces" });
+
+		expect(
+			addItem(bundle, { id: "raw_iron", name: "Iron Ore", unit: "pieces" }),
+		).toBe(bundle);
+	});
+
+	it("isn't added without a name, even with an ID", () => {
+		expect(isItemName(" ")).toBe(false);
+		expect(
+			addItem(emptyBundle, { id: "raw_iron", name: " ", unit: "pieces" }),
+		).toBe(emptyBundle);
+	});
+});
+
+describe("an Item's name the player changes", () => {
+	const bundle = addItem(emptyBundle, { name: "Raw Iron", unit: "pieces" });
+
+	it("can be any name, even another Item's", () => {
+		const renamed = renameItem(
+			addItem(bundle, { name: "Iron Ore", unit: "pieces" }),
+			"iron_ore",
+			"Raw Iron",
+		);
+
+		expect(renamed.items.map(({ name }) => name)).toEqual([
+			"Raw Iron",
+			"Raw Iron",
+		]);
+	});
+
+	it("isn't applied when the new name is empty", () => {
+		expect(renameItem(bundle, "raw_iron", " ")).toBe(bundle);
+	});
+});
+
+/**
+ * The wooden pickaxe, with `id` as the ID of its Planks: Recipes that make and
+ * use them, the second as their Default Recipe, a Flowsheet with a Target of
+ * them and a fixed Stream of them, and one in rate mode with a Process fixed
+ * by the Planks it makes.
+ */
+function pickaxeWithPlanks(id: ItemId): Bundle {
+	const recipes = [
+		crafting([[log, 1]], [[id, 4]]),
+		crafting(
+			[[log, 1]],
+			[
+				[id, 6],
+				[sawdust, 1],
+			],
+		),
+		crafting([[id, 2]], [[stick, 4]]),
+		crafting(
+			[
+				[id, 3],
+				[stick, 2],
+			],
+			[[pickaxe, 1]],
+		),
+	];
+	const [craftPlanks, sawPlanks, craftSticks, craftPickaxe] = [0, 1, 2, 3];
+	const bundle = renameItem(
+		setDefaultRecipe(recipes.reduce(addRecipe, emptyBundle), id, sawPlanks),
+		id,
+		"Oak Planks",
+	);
+	const total = fixStream(
+		flowsheetOf(
+			{
+				targets: [target([pickaxe, 1], 1), target([id, 2], 8)],
+				processes: [
+					fills(
+						craftPickaxe,
+						[pickaxe, 1],
+						[
+							[id, 1],
+							[stick, 1],
+						],
+					),
+					fills(craftSticks, [stick, 1], [[id, 1]]),
+					fills(craftPlanks, [id, 1], [[log, 1]]),
+					fills(sawPlanks, [id, 2], [[log, 1]]),
+				],
+			},
+			bundle.recipes,
+		),
+		{ item: id, stream: 1 },
+		Fraction.of(12),
+	);
+	const rate = fixProcess(
+		flowsheetOf(
+			{
+				mode: "rate",
+				targets: [target([id, 1], 30)],
+				processes: [fills(sawPlanks, [id, 1], [[log, 1]])],
+			},
+			bundle.recipes,
+		),
+		0,
+		{ output: id, rate: Fraction.of(30) },
+		bundle.recipes,
+	);
+	return { ...bundle, flowsheets: [total, rate] };
+}
+
+describe("an Item's ID the player changes", () => {
+	it("changes everywhere the Bundle refers to the Item", () => {
+		const changed = changeItemId(pickaxeWithPlanks(planks), planks, "planks");
+
+		expect(changed).toEqual(pickaxeWithPlanks("planks"));
+	});
+
+	it("isn't applied when another Item has the new ID, and says why", () => {
+		const bundle = pickaxeWithPlanks(planks);
+
+		expect(itemIdProblem(bundle.items, stick, planks)).toBe("taken");
+		expect(changeItemId(bundle, planks, stick)).toBe(bundle);
+	});
+
+	it("isn't applied when the new ID is empty, and says why", () => {
+		const bundle = pickaxeWithPlanks(planks);
+
+		expect(itemIdProblem(bundle.items, " ", planks)).toBe("empty");
+		expect(changeItemId(bundle, planks, " ")).toBe(bundle);
+	});
+
+	it("can be the ID the Item has already", () => {
+		const bundle = pickaxeWithPlanks(planks);
+
+		expect(itemIdProblem(bundle.items, planks, planks)).toBeNull();
+		expect(changeItemId(bundle, planks, planks)).toBe(bundle);
+	});
+});
 
 describe("Default Recipe", () => {
 	it("is the first Recipe that makes the Item, until the player chooses one", () => {

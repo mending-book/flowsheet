@@ -1,22 +1,33 @@
 import { type FormEvent, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type Item, type ItemId, isItemId, type Unit } from "../bundle";
+import {
+	type Item,
+	type ItemId,
+	type ItemIdProblem,
+	idFromName,
+	isItemName,
+	itemIdProblem,
+	type NewItem,
+	type Unit,
+} from "../bundle";
 import {
 	buttonClass,
 	fieldClass,
 	primaryButtonClass,
 	problemClass,
 } from "../styles";
+import { useItemText } from "../useItemText";
 
 /**
- * The Bundle's Items, each with a display name and a unit the player can
- * change. The player can add Items before any Recipe uses them, and delete
+ * The Bundle's Items, each with an ID, a display name, and a unit the player
+ * can change. The player can add Items before any Recipe uses them, and delete
  * any of them.
  */
 export function ItemList({
 	items,
 	deleteDisabled,
 	onAdd,
+	onChangeId,
 	onRename,
 	onSetUnit,
 	onDelete,
@@ -24,7 +35,9 @@ export function ItemList({
 	items: Item[];
 	/** Whether deleting is off, as while a Recipe is being edited. */
 	deleteDisabled: boolean;
-	onAdd: (item: Item) => void;
+	onAdd: (item: NewItem) => void;
+	/** Changes the ID of the Item `from` to `to`, which no other Item has. */
+	onChangeId: (from: ItemId, to: ItemId) => void;
 	onRename: (id: ItemId, name: string) => void;
 	onSetUnit: (id: ItemId, unit: Unit) => void;
 	onDelete: (id: ItemId) => void;
@@ -40,7 +53,9 @@ export function ItemList({
 				<p className="text-gray-600">{t("items.empty")}</p>
 			) : (
 				<>
-					<p className="text-sm text-gray-600">{t("items.hint")}</p>
+					<p className="text-sm text-gray-600">
+						{t("items.hint")} {t("items.idHint")}
+					</p>
 					<table className="w-full text-left text-sm">
 						<thead>
 							<tr className="border-b border-gray-300">
@@ -53,18 +68,24 @@ export function ItemList({
 							</tr>
 						</thead>
 						<tbody>
-							{items.map((item) => (
-								<tr key={item.id} className="border-b border-gray-100">
-									<td className="py-1 pr-4 font-mono break-all">{item.id}</td>
+							{items.map((item, index) => (
+								// Keyed by place, so a row keeps its fields, and their focus,
+								// when its ID changes. A row keeps only a half-typed ID or
+								// name, and only while its field has focus, so a shifted
+								// index loses nothing.
+								// biome-ignore lint/suspicious/noArrayIndexKey: see above
+								<tr key={index} className="border-b border-gray-100 align-top">
 									<td className="py-1 pr-4">
-										<input
-											value={item.name}
-											onChange={(event) =>
-												onRename(item.id, event.target.value)
-											}
-											placeholder={item.id}
-											aria-label={t("items.nameOf", { id: item.id })}
-											className={`${fieldClass()} w-full`}
+										<ItemIdField
+											item={item}
+											items={items}
+											onChange={(to) => onChangeId(item.id, to)}
+										/>
+									</td>
+									<td className="py-1 pr-4">
+										<ItemNameField
+											item={item}
+											onChange={(name) => onRename(item.id, name)}
 										/>
 									</td>
 									<td className="py-1 pr-4">
@@ -91,71 +112,171 @@ export function ItemList({
 					</table>
 				</>
 			)}
-			<NewItem items={items} onAdd={onAdd} />
+			<AddItemForm items={items} onAdd={onAdd} />
 		</section>
 	);
 }
 
-/** A form that adds an Item, with its display name, to the Bundle. */
-function NewItem({
+/**
+ * Writes why `id` can't be an Item's ID, as the player reads it: "Stick
+ * already has this ID." or "An Item needs an ID."
+ */
+function useIdProblemText(items: Item[]) {
+	const { t } = useTranslation();
+	const { nameOf } = useItemText(items);
+	return (problem: ItemIdProblem, id: ItemId) =>
+		problem === "taken"
+			? t("items.idTaken", { item: nameOf(id) })
+			: t("items.needsId");
+}
+
+/**
+ * An Item's ID, which the player can change. A change applies when the field
+ * loses focus or the player presses Enter, unless the new ID is empty or
+ * another Item's, which the field says while the player types. Such a change
+ * isn't applied: losing focus, or pressing Escape, goes back to the Item's ID.
+ */
+function ItemIdField({
+	item,
+	items,
+	onChange,
+}: {
+	item: Item;
+	items: Item[];
+	onChange: (to: ItemId) => void;
+}) {
+	const { t } = useTranslation();
+	const fieldId = useId();
+	const problemText = useIdProblemText(items);
+	/** The ID the player is typing, or null while they aren't. */
+	const [typed, setTyped] = useState<string | null>(null);
+	const to = typed === null ? item.id : typed.trim();
+	const problem = typed === null ? null : itemIdProblem(items, to, item.id);
+
+	const apply = () => {
+		if (!problem && to !== item.id) onChange(to);
+		setTyped(null);
+	};
+
+	return (
+		<>
+			<input
+				value={typed ?? item.id}
+				onChange={(event) => setTyped(event.target.value)}
+				onBlur={apply}
+				onKeyDown={(event) => {
+					if (event.key === "Enter" && !problem) apply();
+					if (event.key === "Escape") setTyped(null);
+				}}
+				aria-label={t("items.idOf", { id: item.id })}
+				aria-invalid={problem !== null}
+				aria-describedby={problem ? `${fieldId}-problem` : undefined}
+				autoCapitalize="none"
+				autoCorrect="off"
+				spellCheck={false}
+				className={`${fieldClass(problem !== null)} w-full min-w-40 font-mono`}
+			/>
+			{problem && (
+				<p id={`${fieldId}-problem`} className={problemClass}>
+					{problemText(problem, to)}
+				</p>
+			)}
+		</>
+	);
+}
+
+/**
+ * An Item's display name, which the player can change; another Item can have
+ * the same one. A change applies as the player types, unless the name is
+ * empty, which the field says. Such a change isn't applied: losing focus goes
+ * back to the Item's name.
+ */
+function ItemNameField({
+	item,
+	onChange,
+}: {
+	item: Item;
+	onChange: (name: string) => void;
+}) {
+	const { t } = useTranslation();
+	const fieldId = useId();
+	/** The name the player is typing, or null while they aren't. */
+	const [typed, setTyped] = useState<string | null>(null);
+	const problem = typed !== null && !isItemName(typed);
+
+	return (
+		<>
+			<input
+				value={typed ?? item.name}
+				onChange={(event) => {
+					setTyped(event.target.value);
+					if (isItemName(event.target.value)) onChange(event.target.value);
+				}}
+				onBlur={() => setTyped(null)}
+				placeholder={item.id}
+				aria-label={t("items.nameOf", { id: item.id })}
+				aria-invalid={problem}
+				aria-describedby={problem ? `${fieldId}-problem` : undefined}
+				className={`${fieldClass(problem)} w-full`}
+			/>
+			{problem && (
+				<p id={`${fieldId}-problem`} className={problemClass}>
+					{t("items.needsName")}
+				</p>
+			)}
+		</>
+	);
+}
+
+/**
+ * A form that adds an Item to the Bundle by its display name, with the ID the
+ * player types, or else one made from the name.
+ */
+function AddItemForm({
 	items,
 	onAdd,
 }: {
 	items: Item[];
-	onAdd: (item: Item) => void;
+	onAdd: (item: NewItem) => void;
 }) {
 	const { t } = useTranslation();
 	const formId = useId();
-	const [id, setId] = useState("");
+	const idProblemText = useIdProblemText(items);
 	const [name, setName] = useState("");
+	const [id, setId] = useState("");
 	const [unit, setUnit] = useState<Unit>("pieces");
 	const [showProblem, setShowProblem] = useState(false);
 
-	const trimmed = id.trim();
-	const problem = !isItemId(trimmed)
-		? t("recipe.needsItem")
-		: items.some((item) => item.id === trimmed)
-			? t("items.alreadyListed")
-			: null;
+	const typedId = id.trim();
+	/** The ID the Item gets: the one the player typed, or else one made from its name. */
+	const newId = typedId || idFromName(items, name);
+	const hasName = isItemName(name);
+	const idProblem = itemIdProblem(items, newId);
+	const nameInvalid = showProblem && !hasName;
+	const idInvalid = showProblem && hasName && idProblem !== null;
 
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
-		if (problem) {
+		if (!hasName || idProblem) {
 			setShowProblem(true);
 			return;
 		}
-		onAdd({ id: trimmed, name, unit });
-		setId("");
+		onAdd(typedId ? { id: typedId, name, unit } : { name, unit });
 		setName("");
+		setId("");
 		setUnit("pieces");
 		setShowProblem(false);
 	};
 
-	const shownProblem = showProblem ? problem : null;
+	const shownProblem = nameInvalid
+		? t("items.needsName")
+		: idInvalid && idProblem
+			? idProblemText(idProblem, newId)
+			: null;
 
 	return (
 		<form onSubmit={submit} noValidate>
 			<div className="flex flex-wrap items-end gap-2">
-				<div>
-					<label htmlFor={`${formId}-id`} className="block text-sm font-medium">
-						{t("recipe.item")}
-					</label>
-					<input
-						id={`${formId}-id`}
-						value={id}
-						onChange={(event) => {
-							setId(event.target.value);
-							setShowProblem(false);
-						}}
-						placeholder={t("recipe.itemExample")}
-						aria-invalid={shownProblem !== null}
-						aria-describedby={shownProblem ? `${formId}-problem` : undefined}
-						autoCapitalize="none"
-						autoCorrect="off"
-						spellCheck={false}
-						className={`${fieldClass(shownProblem !== null)} mt-1 w-64 font-mono`}
-					/>
-				</div>
 				<div>
 					<label
 						htmlFor={`${formId}-name`}
@@ -166,8 +287,36 @@ function NewItem({
 					<input
 						id={`${formId}-name`}
 						value={name}
-						onChange={(event) => setName(event.target.value)}
-						className={`${fieldClass()} mt-1 w-48`}
+						onChange={(event) => {
+							setName(event.target.value);
+							setShowProblem(false);
+						}}
+						placeholder={t("items.nameExample")}
+						aria-invalid={nameInvalid}
+						aria-describedby={nameInvalid ? `${formId}-problem` : undefined}
+						className={`${fieldClass(nameInvalid)} mt-1 w-48`}
+					/>
+				</div>
+				<div>
+					<label htmlFor={`${formId}-id`} className="block text-sm font-medium">
+						{t("items.optionalId")}
+					</label>
+					<input
+						id={`${formId}-id`}
+						value={id}
+						onChange={(event) => {
+							setId(event.target.value);
+							setShowProblem(false);
+						}}
+						placeholder={
+							idFromName(items, name) || idFromName([], t("items.nameExample"))
+						}
+						aria-invalid={idInvalid}
+						aria-describedby={idInvalid ? `${formId}-problem` : undefined}
+						autoCapitalize="none"
+						autoCorrect="off"
+						spellCheck={false}
+						className={`${fieldClass(idInvalid)} mt-1 w-64 font-mono`}
 					/>
 				</div>
 				<div>
