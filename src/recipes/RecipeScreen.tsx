@@ -12,6 +12,7 @@ import {
 	type Item,
 	type ItemId,
 	itemsInUse,
+	nameAndId,
 	type Recipe,
 	renameItem,
 	replaceRecipe,
@@ -24,9 +25,13 @@ import { useFlowsheetNames } from "../useFlowsheetNames";
 import { useItemText } from "../useItemText";
 import { ItemList } from "./ItemList";
 import { RecipeEditor } from "./RecipeEditor";
+import type { SavedDraft } from "./recipeDraft";
 
-/** Where the Recipe editor is open: on a Recipe, on a new one, or nowhere. */
-type Editing = number | "new" | null;
+/**
+ * Where the Recipe editor is open: on the Recipe at an index, on a new one
+ * (that makes an Item, if given), or nowhere.
+ */
+type Editing = number | { makes?: ItemId } | null;
 
 /** The Recipe screen: the Bundle's Recipes and its Items, to add, edit, and delete. */
 export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
@@ -35,21 +40,40 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 	const { flowsheetName } = useFlowsheetNames();
 	/** The Recipe whose card asks which Item to make it the Default Recipe for. */
 	const [choosingDefault, setChoosingDefault] = useState<number | null>(null);
+	/** What the last save says it did besides saving the Recipe, such as adding new Items. */
+	const [notice, setNotice] = useState<string | null>(null);
+	/** The new Recipe the editor is open on, if it is. */
+	const adding = typeof editing === "object" ? editing : null;
+
+	const startEditing = (at: Editing) => {
+		setEditing(at);
+		setNotice(null);
+		setChoosingDefault(null);
+	};
 
 	const setDefault = (index: number, item: ItemId) => {
 		edit((bundle) => setDefaultRecipe(bundle, item, index));
 		setChoosingDefault(null);
 	};
 
-	const save = (recipe: Recipe) => {
+	const save = ({ recipe, newItems }: SavedDraft) => {
 		const at = editing;
 		if (at === null) return;
-		edit((bundle) =>
-			at === "new"
-				? addRecipe(bundle, recipe)
-				: replaceRecipe(bundle, at, recipe),
-		);
+		edit((bundle) => {
+			const withItems = newItems.reduce(addItem, bundle);
+			return typeof at === "number"
+				? replaceRecipe(withItems, at, recipe)
+				: addRecipe(withItems, recipe);
+		});
 		setEditing(null);
+		setNotice(
+			newItems.length > 0
+				? t("recipe.addedItems", {
+						count: newItems.length,
+						items: newItems.map(nameAndId),
+					})
+				: null,
+		);
 	};
 
 	const remove = (index: number, recipe: Recipe) => {
@@ -62,9 +86,10 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 		}
 	};
 
-	const editor = (recipe: Recipe | null) => (
+	const editor = (recipe: Recipe | null, makes?: ItemId) => (
 		<RecipeEditor
 			recipe={recipe}
+			makes={makes}
 			items={bundle.items}
 			onSave={save}
 			onCancel={() => setEditing(null)}
@@ -98,10 +123,7 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 									)}
 									{...choosableOutputs(bundle, index)}
 									choosingDefault={choosingDefault === index}
-									onEdit={() => {
-										setEditing(index);
-										setChoosingDefault(null);
-									}}
+									onEdit={() => startEditing(index)}
 									onDelete={() => remove(index, recipe)}
 									onChooseDefault={(choosing) =>
 										setChoosingDefault(choosing ? index : null)
@@ -112,12 +134,17 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 						</li>
 					))}
 				</ul>
-				{editing === "new" ? (
-					editor(null)
+				{notice && (
+					<p role="status" className="text-sm text-green-800">
+						{notice}
+					</p>
+				)}
+				{adding ? (
+					editor(null, adding.makes)
 				) : (
 					<button
 						type="button"
-						onClick={() => setEditing("new")}
+						onClick={() => startEditing({})}
 						disabled={editing !== null}
 						className={primaryButtonClass}
 					>
@@ -130,6 +157,8 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 				items={bundle.items}
 				used={itemsInUse(bundle)}
 				onAdd={(item) => edit((bundle) => addItem(bundle, item))}
+				onNewRecipe={(makes) => startEditing({ makes })}
+				newRecipeDisabled={editing !== null}
 				onChangeId={(from, to) =>
 					edit((bundle) => changeItemId(bundle, from, to))
 				}
@@ -235,12 +264,16 @@ function RecipeCard({
 				</div>
 			</div>
 			<div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-start gap-3">
-				{list(
-					t("recipe.ingredients"),
-					recipe.ingredients.map(({ item, amount }) => ({
-						item,
-						text: amountText(amount, item),
-					})),
+				{recipe.ingredients.length > 0 ? (
+					list(
+						t("recipe.ingredients"),
+						recipe.ingredients.map(({ item, amount }) => ({
+							item,
+							text: amountText(amount, item),
+						})),
+					)
+				) : (
+					<p className="text-gray-500">{t("recipe.noIngredients")}</p>
 				)}
 				<svg
 					viewBox="0 0 16 16"

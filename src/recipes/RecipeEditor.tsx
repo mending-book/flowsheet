@@ -1,17 +1,6 @@
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-	type Ingredient,
-	type Item,
-	isAmount,
-	isChance,
-	isItemId,
-	nameAndId,
-	type Output,
-	parseAmount,
-	parseChance,
-	type Recipe,
-} from "../bundle";
+import type { Item, ItemId, Recipe } from "../bundle";
 import {
 	buttonClass,
 	fieldClass,
@@ -20,107 +9,146 @@ import {
 } from "../styles";
 import { UnitSuffix } from "../UnitSuffix";
 import { useItemText } from "../useItemText";
+import { ItemDropdown } from "./ItemDropdown";
+import {
+	type DraftProblem,
+	type IngredientRow,
+	leftOut,
+	newItemIds,
+	type OutputRow,
+	type RowItem,
+	recipeFromDraft,
+	type SavedDraft,
+	type Rows as WhichRows,
+} from "./recipeDraft";
 
-/**
- * One Ingredient or Output as the player is typing it. `chance` is the
- * percentage of a Chance Output, and null for any other row.
- */
-type Row = { key: number; item: string; amount: string; chance: string | null };
+/** A row of the editor, with the key React tells it apart by. */
+type Keyed<Row> = Row & { key: number };
 
 type Draft = {
 	machine: string;
-	ingredients: Row[];
-	outputs: Row[];
+	ingredients: Keyed<IngredientRow>[];
+	outputs: Keyed<OutputRow>[];
 };
 
 let nextRowKey = 0;
-function row(item = "", amount = "1", chance: string | null = null): Row {
+function ingredientRow(
+	item: RowItem = null,
+	amount = "",
+): Keyed<IngredientRow> {
+	return { key: nextRowKey++, item, amount };
+}
+function outputRow(
+	item: RowItem = null,
+	amount = "",
+	chance = "",
+): Keyed<OutputRow> {
 	return { key: nextRowKey++, item, amount, chance };
 }
 
-function draftOf(recipe: Recipe | null): Draft {
+/** The draft of `recipe`, or of a new Recipe that makes `makes`, if given. */
+function draftOf(recipe: Recipe | null, makes: ItemId | undefined): Draft {
 	if (!recipe) {
 		return {
 			machine: "",
-			ingredients: [row()],
-			outputs: [row()],
+			ingredients: [ingredientRow()],
+			outputs: [outputRow(makes === undefined ? null : { id: makes })],
 		};
 	}
+	const ingredients = recipe.ingredients.map(({ item, amount }) =>
+		ingredientRow({ id: item }, String(amount)),
+	);
 	return {
 		machine: recipe.machine,
-		ingredients: recipe.ingredients.map(({ item, amount }) =>
-			row(item, String(amount)),
-		),
+		// A row to fill in, which is left out while it names no Item.
+		ingredients: ingredients.length > 0 ? ingredients : [ingredientRow()],
 		outputs: recipe.outputs.map(({ item, amount, chance }) =>
-			row(item, String(amount), chance === undefined ? null : String(chance)),
+			outputRow(
+				{ id: item },
+				String(amount),
+				chance === undefined ? "" : String(chance),
+			),
 		),
 	};
 }
 
-function isAmountText(text: string): boolean {
-	return isAmount(parseAmount(text));
-}
-
-function isChanceText(text: string | null): boolean {
-	return text === null || isChance(parseChance(text));
-}
-
-/** The Recipe in `draft`, or null while any part of it isn't valid. */
-function recipeOf(draft: Draft): Recipe | null {
-	const rows = [...draft.ingredients, ...draft.outputs];
-	if (!draft.machine.trim()) return null;
-	if (
-		!rows.every(
-			(row) =>
-				isItemId(row.item) &&
-				isAmountText(row.amount) &&
-				isChanceText(row.chance),
-		)
-	)
-		return null;
-	/** An Ingredient, or an Output without its chance. */
-	const itemAmountOf = (row: Row): Ingredient => ({
-		item: row.item.trim(),
-		amount: parseAmount(row.amount),
-	});
-	const outputOf = (row: Row): Output =>
-		row.chance === null
-			? itemAmountOf(row)
-			: { ...itemAmountOf(row), chance: parseChance(row.chance) };
-	return {
-		machine: draft.machine.trim(),
-		ingredients: draft.ingredients.map(itemAmountOf),
-		outputs: draft.outputs.map(outputOf),
-	};
-}
-
-/** A form that adds a Recipe or edits one. Nothing changes until the player saves a valid Recipe. */
+/**
+ * A form that adds a Recipe or edits one. It saves whatever makes sense
+ * (`recipeFromDraft`): rows with no Item, an amount of 0, or a chance of 0%
+ * are left out, and Items new to the Bundle are added with it. Nothing changes
+ * until the player saves.
+ */
 export function RecipeEditor({
 	recipe,
+	makes,
 	items,
 	onSave,
 	onCancel,
 }: {
 	/** The Recipe to edit, or null to add a new one. */
 	recipe: Recipe | null;
-	/** The Bundle's Items, offered as suggestions. */
+	/** The Item a new Recipe starts with as its Output, if any. */
+	makes?: ItemId | undefined;
+	/** The Bundle's Items, to choose from. */
 	items: Item[];
-	onSave: (recipe: Recipe) => void;
+	onSave: (saved: SavedDraft) => void;
 	onCancel: () => void;
 }) {
 	const { t } = useTranslation();
 	const id = useId();
-	const [draft, setDraft] = useState(() => draftOf(recipe));
+	const machineRef = useRef<HTMLInputElement>(null);
+	const [draft, setDraft] = useState(() => draftOf(recipe, makes));
 	const [showProblems, setShowProblems] = useState(false);
+	/** The key of the row whose Item dropdown is open: one at a time. */
+	const [openRow, setOpenRow] = useState<number | null>(null);
+	const { nameOf } = useItemText(items);
+
+	// Brings the editor into view, also when it opens from the Item list.
+	useEffect(() => machineRef.current?.focus(), []);
+
+	const saved = recipeFromDraft(items, draft);
+	const problems = showProblems && "problems" in saved ? saved.problems : [];
+	const newItemId = newItemIds(items, draft);
 
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
-		const saved = recipeOf(draft);
-		if (saved) onSave(saved);
-		else setShowProblems(true);
+		if ("problems" in saved) setShowProblems(true);
+		else onSave(saved);
 	};
 
-	const machineProblem = showProblems && !draft.machine.trim();
+	/** What the player calls the Item of `row`. */
+	const rowName = (row: IngredientRow | undefined) =>
+		!row?.item
+			? ""
+			: "id" in row.item
+				? nameOf(row.item.id)
+				: row.item.newName.trim();
+
+	const problemText = (problem: DraftProblem) => {
+		switch (problem.problem) {
+			case "machine":
+				return t("recipe.needsMachine");
+			case "amount":
+				return t("recipe.amountProblem", {
+					item: rowName(draft[problem.rows][problem.index]),
+				});
+			case "chance":
+				return t("recipe.chanceProblem", {
+					item: rowName(draft.outputs[problem.index]),
+				});
+			case "output":
+				return t("recipe.needsOutput");
+		}
+	};
+
+	const machineProblem = problems.some(({ problem }) => problem === "machine");
+	const rowsProps = {
+		items,
+		newItemId,
+		problems,
+		openRow,
+		onOpenRow: setOpenRow,
+	};
 
 	return (
 		<form
@@ -133,6 +161,7 @@ export function RecipeEditor({
 					{t("recipe.machine")}
 				</label>
 				<input
+					ref={machineRef}
 					id={`${id}-machine`}
 					value={draft.machine}
 					onChange={(event) =>
@@ -140,45 +169,38 @@ export function RecipeEditor({
 					}
 					placeholder={t("recipe.machineExample")}
 					aria-invalid={machineProblem}
-					aria-describedby={
-						machineProblem ? `${id}-machine-problem` : undefined
-					}
 					className={`${fieldClass(machineProblem)} mt-1 w-full max-w-sm`}
 				/>
-				{machineProblem && (
-					<p id={`${id}-machine-problem`} className={problemClass}>
-						{t("recipe.needsMachine")}
-					</p>
-				)}
 			</div>
 
 			<Rows
+				which="ingredients"
 				heading={t("recipe.ingredients")}
 				add={t("recipe.addIngredient")}
 				rows={draft.ingredients}
+				newRow={() => ingredientRow()}
 				onChange={(ingredients) => setDraft({ ...draft, ingredients })}
-				items={items}
-				suggestions={`${id}-items`}
-				showProblems={showProblems}
+				{...rowsProps}
 			/>
 			<Rows
+				which="outputs"
 				heading={t("recipe.outputs")}
 				add={t("recipe.addOutput")}
 				rows={draft.outputs}
+				newRow={() => outputRow()}
 				onChange={(outputs) => setDraft({ ...draft, outputs })}
-				items={items}
-				suggestions={`${id}-items`}
-				showProblems={showProblems}
-				chances
+				{...rowsProps}
 			/>
 
-			<datalist id={`${id}-items`}>
-				{items.map((item) => (
-					<option key={item.id} value={item.id}>
-						{nameAndId(item)}
-					</option>
-				))}
-			</datalist>
+			{problems.length > 0 && (
+				<ul aria-live="polite" className="space-y-1">
+					{problems.map((problem) => (
+						<li key={problemKey(problem)} className={problemClass}>
+							{problemText(problem)}
+						</li>
+					))}
+				</ul>
+			)}
 
 			<div className="flex gap-2">
 				<button type="submit" className={primaryButtonClass}>
@@ -192,103 +214,139 @@ export function RecipeEditor({
 	);
 }
 
+function problemKey(problem: DraftProblem): string {
+	return [
+		problem.problem,
+		"rows" in problem ? problem.rows : "",
+		"index" in problem ? problem.index : "",
+	].join(" ");
+}
+
 /**
- * The Ingredients or the Outputs: one or more Items, each with an amount in
- * its unit. With `chances`, each row can be marked as a Chance Output.
+ * The Ingredients or the Outputs: Items, each with an amount in its unit, and
+ * for an Output its chance. A row that will be left out says why.
  */
-function Rows({
+function Rows<Row extends Keyed<IngredientRow | OutputRow>>({
+	which,
 	heading,
 	add,
 	rows,
+	newRow,
 	onChange,
 	items,
-	suggestions,
-	showProblems,
-	chances = false,
+	newItemId,
+	problems,
+	openRow,
+	onOpenRow,
 }: {
+	which: WhichRows;
 	heading: string;
 	add: string;
 	rows: Row[];
+	newRow: () => Row;
 	onChange: (rows: Row[]) => void;
 	items: Item[];
-	suggestions: string;
-	showProblems: boolean;
-	chances?: boolean;
+	newItemId: (name: string) => ItemId;
+	problems: DraftProblem[];
+	openRow: number | null;
+	onOpenRow: (key: number | null) => void;
 }) {
 	const { t } = useTranslation();
 	const { unitOf } = useItemText(items);
-	const update = (key: number, change: Partial<Row>) =>
+	/** Changes the row `key`. Only an Output row has a chance to change. */
+	const update = (key: number, change: Partial<OutputRow>) =>
 		onChange(
-			rows.map((row) => (row.key === key ? { ...row, ...change } : row)),
+			rows.map((row) =>
+				row.key === key ? ({ ...row, ...change } as Row) : row,
+			),
+		);
+	const has = (problem: "amount" | "chance", index: number) =>
+		problems.some(
+			(shown) =>
+				shown.problem === problem &&
+				shown.index === index &&
+				(shown.problem === "chance" || shown.rows === which),
 		);
 
 	return (
 		<fieldset>
 			<legend className="text-sm font-medium">{heading}</legend>
 			<ul className="mt-1 space-y-2">
-				{rows.map((row) => {
-					const itemProblem = showProblems && !isItemId(row.item);
-					const amountProblem = showProblems && !isAmountText(row.amount);
-					const chanceProblem = showProblems && !isChanceText(row.chance);
+				{rows.map((row, index) => {
+					const amountProblem = has("amount", index);
+					const chanceProblem = has("chance", index);
+					const why = leftOut(row);
 					return (
 						<li key={row.key}>
 							<div className="flex flex-wrap items-center gap-2">
-								<input
-									value={row.item}
-									onChange={(event) =>
-										update(row.key, { item: event.target.value })
-									}
-									list={suggestions}
-									placeholder={t("recipe.itemExample")}
-									aria-label={t("recipe.item")}
-									aria-invalid={itemProblem}
-									autoCapitalize="none"
-									autoCorrect="off"
-									spellCheck={false}
-									className={`${fieldClass(itemProblem)} w-64 font-mono`}
+								<ItemDropdown
+									item={row.item}
+									items={items}
+									newItemId={newItemId}
+									open={openRow === row.key}
+									onOpenChange={(open) => onOpenRow(open ? row.key : null)}
+									onChoose={(item) => update(row.key, { item })}
 								/>
 								<span className="flex items-center gap-1">
 									<input
-										type="number"
-										min={1}
-										step={1}
 										inputMode="numeric"
 										value={row.amount}
 										onChange={(event) =>
-											update(row.key, { amount: event.target.value })
+											update(row.key, {
+												amount: event.target.value,
+											})
 										}
+										placeholder="1"
 										aria-label={t("recipe.amount")}
 										aria-invalid={amountProblem}
-										className={`${fieldClass(amountProblem)} w-24`}
+										className={`${fieldClass(amountProblem)} w-20`}
 									/>
-									<UnitSuffix unit={unitOf(row.item.trim())} />
+									<UnitSuffix
+										unit={
+											row.item && "id" in row.item
+												? unitOf(row.item.id)
+												: "pieces"
+										}
+									/>
 								</span>
-								{chances && (
-									<ChanceField
-										chance={row.chance}
-										onChange={(chance) => update(row.key, { chance })}
-										problem={chanceProblem}
-									/>
+								{"chance" in row && (
+									<label className="flex items-center gap-1 text-sm">
+										{t("recipe.chance")}
+										<input
+											inputMode="decimal"
+											value={row.chance}
+											onChange={(event) =>
+												update(row.key, {
+													chance: event.target.value,
+												})
+											}
+											placeholder="100"
+											aria-label={t("recipe.chancePercent")}
+											aria-invalid={chanceProblem}
+											className={`${fieldClass(chanceProblem)} w-20`}
+										/>
+										<span className="text-gray-600">{t("recipe.percent")}</span>
+									</label>
 								)}
 								<button
 									type="button"
 									onClick={() =>
 										onChange(rows.filter((other) => other.key !== row.key))
 									}
-									disabled={rows.length === 1}
 									className={buttonClass}
 								>
 									{t("recipe.remove")}
 								</button>
 							</div>
-							{itemProblem && (
-								<p className={problemClass}>{t("recipe.needsItem")}</p>
+							{why === "amount" && (
+								<p className="mt-1 text-sm text-amber-800">
+									{t("recipe.leftOutAmount")}
+								</p>
 							)}
-							{amountProblem && (
-								<p className={problemClass}>{t("recipe.needsAmount")}</p>
-							)}
-							{chanceProblem && (
-								<p className={problemClass}>{t("recipe.needsChance")}</p>
+							{why === "chance" && (
+								<p className="mt-1 text-sm text-amber-800">
+									{t("recipe.leftOutChance")}
+								</p>
 							)}
 						</li>
 					);
@@ -296,57 +354,11 @@ function Rows({
 			</ul>
 			<button
 				type="button"
-				onClick={() => onChange([...rows, row()])}
+				onClick={() => onChange([...rows, newRow()])}
 				className={`${buttonClass} mt-2`}
 			>
 				{add}
 			</button>
 		</fieldset>
-	);
-}
-
-/**
- * Marks an Output as a Chance Output, and takes its percentage once it is
- * one. The percentage is null while the Output isn't a Chance Output.
- */
-function ChanceField({
-	chance,
-	onChange,
-	problem,
-}: {
-	chance: string | null;
-	onChange: (chance: string | null) => void;
-	problem: boolean;
-}) {
-	const { t } = useTranslation();
-
-	return (
-		<span className="flex items-center gap-2">
-			<label className="flex items-center gap-1 text-sm">
-				<input
-					type="checkbox"
-					checked={chance !== null}
-					onChange={(event) => onChange(event.target.checked ? "" : null)}
-				/>
-				{t("recipe.chance")}
-			</label>
-			{chance !== null && (
-				<span className="flex items-center gap-1">
-					<input
-						type="number"
-						min={0}
-						max={100}
-						step="any"
-						inputMode="decimal"
-						value={chance}
-						onChange={(event) => onChange(event.target.value)}
-						aria-label={t("recipe.chancePercent")}
-						aria-invalid={problem}
-						className={`${fieldClass(problem)} w-20`}
-					/>
-					<span className="text-sm text-gray-600">{t("recipe.percent")}</span>
-				</span>
-			)}
-		</span>
 	);
 }

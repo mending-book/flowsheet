@@ -190,18 +190,19 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 			? output
 			: { ...output, chance: asChance(chance) };
 	};
-	/** The Ingredients or the Outputs of a Recipe: one or more of `asEntry`. */
-	const asOneOrMore = <T>(value: unknown, asEntry: (entry: unknown) => T) => {
-		const list = asList(value).map(asEntry);
-		if (list.length === 0) fail("A Recipe has no Ingredients or no Outputs");
+	/** The Outputs of a Recipe: one or more. */
+	const asOutputs = (value: unknown) => {
+		const list = asList(value).map(asOutput);
+		if (list.length === 0) fail("A Recipe has no Outputs");
 		return list;
 	};
 	const recipes = asList(compact.recipes).map((entry) => {
 		const [machine, ingredients, outputs] = asList(entry);
 		return {
 			machine: asText(machine),
-			ingredients: asOneOrMore(ingredients, asItemAmount),
-			outputs: asOneOrMore(outputs, asOutput),
+			// A Recipe can have no Ingredients, such as a cobblestone generator.
+			ingredients: asList(ingredients).map(asItemAmount),
+			outputs: asOutputs(outputs),
 		};
 	});
 

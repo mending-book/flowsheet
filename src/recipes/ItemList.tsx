@@ -27,6 +27,8 @@ export function ItemList({
 	items,
 	used,
 	onAdd,
+	onNewRecipe,
+	newRecipeDisabled,
 	onChangeId,
 	onRename,
 	onSetUnit,
@@ -36,6 +38,10 @@ export function ItemList({
 	/** The Items a Recipe uses, which can't be deleted. */
 	used: Set<ItemId>;
 	onAdd: (item: NewItem) => void;
+	/** Opens the Recipe editor on a new Recipe that makes the Item. */
+	onNewRecipe: (id: ItemId) => void;
+	/** Whether the Recipe editor is open already, so no new Recipe can start. */
+	newRecipeDisabled: boolean;
 	/** Changes the ID of the Item `from` to `to`, which no other Item has. */
 	onChangeId: (from: ItemId, to: ItemId) => void;
 	onRename: (id: ItemId, name: string) => void;
@@ -43,6 +49,7 @@ export function ItemList({
 	onDelete: (id: ItemId) => void;
 }) {
 	const { t } = useTranslation();
+	const { nameOf } = useItemText(items);
 
 	return (
 		<section aria-labelledby="items-heading" className="space-y-3">
@@ -95,7 +102,18 @@ export function ItemList({
 											label={t("items.unitOf", { id: item.id })}
 										/>
 									</td>
-									<td className="py-1">
+									<td className="flex gap-2 py-1">
+										<button
+											type="button"
+											onClick={() => onNewRecipe(item.id)}
+											disabled={newRecipeDisabled}
+											aria-label={t("items.newRecipeFor", {
+												item: nameOf(item.id),
+											})}
+											className={buttonClass}
+										>
+											{t("items.newRecipe")}
+										</button>
 										<button
 											type="button"
 											onClick={() => onDelete(item.id)}
