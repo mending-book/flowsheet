@@ -1,9 +1,11 @@
 import {
 	type Bundle,
 	type Connection,
+	connects,
 	type Flowsheet,
 	type ItemId,
 	type Output,
+	type ProcessIngredient,
 	type Recipe,
 	type Stream,
 	streamKey,
@@ -16,6 +18,11 @@ export interface StreamAmount extends Stream {
 	amount: Fraction;
 }
 
+/** An amount of an Item for the Ingredient of it of the Process at index `process`. */
+export interface IngredientAmount extends ProcessIngredient {
+	amount: Fraction;
+}
+
 /** What a Flowsheet comes to: its Runs, Inputs, Leftovers, and Streams. */
 export interface Solution {
 	/**
@@ -24,11 +31,17 @@ export interface Solution {
 	 */
 	processes: ProcessResult[];
 	/**
-	 * What the player has to gather, by Stream: in every Stream that something
-	 * draws from and nothing puts into, even when that is nothing, and in every
-	 * other Stream where the Processes can't cover what is drawn.
+	 * What the player has to gather into Streams: in every Stream that
+	 * something draws from and nothing puts into, even when that is nothing,
+	 * and in every other Stream where the Processes can't cover what is drawn.
 	 */
 	inputs: StreamAmount[];
+	/**
+	 * What the player has to gather at Ingredients: all that each Ingredient
+	 * that draws from no Stream uses, even when that is nothing. In the order
+	 * of the Processes, and of each one's Ingredients.
+	 */
+	gathered: IngredientAmount[];
 	/** What the Flowsheet makes beyond what it uses, by Stream. */
 	leftovers: StreamAmount[];
 	/** Each of the Flowsheet's Streams, with what it carries. */
@@ -56,8 +69,10 @@ export interface ProcessResult {
 /**
  * Solves a Flowsheet of `bundle`: how many Runs each Process needs, the
  * Inputs, and the Leftovers. Each Stream balances: what goes in equals what
- * is drawn out plus Leftover. A connection whose Item the Process's Recipe no
- * longer has carries nothing.
+ * is drawn out plus Leftover. An Ingredient that draws from no Stream is
+ * gathered, all of it, as if from a Stream of its own that nothing puts into
+ * (ADR-0010). A connection whose Item the Process's Recipe no longer has
+ * carries nothing.
  *
  * A fixed Process runs exactly as fixed: in rate mode, as often as makes its
  * fixed rate of its fixed Output. The Targets usually leave many ways to run
@@ -71,7 +86,8 @@ export interface ProcessResult {
  *    Input only for what its Processes can't make, as when a Loop uses more
  *    than it makes. The Streams nearer the Targets are covered first, so such
  *    Input goes as far from the Targets as it can.
- * 2. The least Input in all, counting 1000 mB of a fluid as one.
+ * 2. The least Input in all, into Streams and at Ingredients, counting
+ *    1000 mB of a fluid as one.
  * 3. The fewest Runs in all.
  * 4. The Process added first covers the need, then the one added next.
  * 5. An Ingredient that draws from several Streams draws from the one it was
@@ -109,16 +125,16 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 	const puts = flowsheet.puts.filter(({ process, item }) =>
 		perRunAt(process).outputs.has(item),
 	);
+	/** Each Ingredient that draws from no Stream, and how much a Run uses of it. */
+	const gatheredPerRun: IngredientAmount[] = [];
 	perRun.forEach(({ ingredients, outputs }, process) => {
-		const connected = (connections: Connection[], item: ItemId) =>
-			connections.some((c) => c.process === process && c.item === item);
-		for (const item of ingredients.keys()) {
-			if (!connected(draws, item)) {
-				throw new Error(`Process ${process} draws ${item} from no Stream`);
+		for (const [item, amount] of ingredients) {
+			if (!connects(draws, process, item)) {
+				gatheredPerRun.push({ process, item, amount });
 			}
 		}
 		for (const item of outputs.keys()) {
-			if (!connected(puts, item)) {
+			if (!connects(puts, process, item)) {
 				throw new Error(`Process ${process} puts ${item} into no Stream`);
 			}
 		}
@@ -248,9 +264,9 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 		solved(inputOf(stream)).times(stepOf(stream));
 
 	const covered = new Set(puts.map(streamKey));
-	/** What one of each Stream's Items counts for as Input. */
-	const weightOf = (stream: Stream) =>
-		bundle.items.find(({ id }) => id === stream.item)?.unit === "mB"
+	/** What one of `item` counts for as Input. */
+	const weightOf = ({ item }: { item: ItemId }) =>
+		bundle.items.find(({ id }) => id === item)?.unit === "mB"
 			? one.dividedBy(Fraction.of(1000))
 			: one;
 	/** The Input of each of `of`, each by what one of its Items counts for. */
@@ -287,13 +303,19 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 				return [variables[which], weightOf(stream)];
 			}),
 		);
+	/** All Input, into Streams and at Ingredients, each by what one of its Items counts for. */
+	const allInput = gatheredPerRun.reduce(
+		(all, { process, item, amount }) =>
+			addTo(all, runsOf(process), weightOf({ item }).times(amount)),
+		inputOfAll(streams),
+	);
 	const objectives: Linear[] = [
 		ofFixed("short"),
 		ofFixed("over"),
 		...levels.map((level) =>
 			inputOfAll(level.filter((stream) => covered.has(streamKey(stream)))),
 		),
-		inputOfAll(streams),
+		allInput,
 		new Map(allRuns.map((runs) => [runs, one])),
 		...allRuns.map((runs): Linear => new Map([[runs, Fraction.of(-1)]])),
 		...[...shares.values()].map(
@@ -361,6 +383,11 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 				input.amount.isPositive() ||
 				(drawn.has(streamKey(input)) && !covered.has(streamKey(input))),
 		),
+		gathered: gatheredPerRun.map(({ process, item, amount }) => ({
+			process,
+			item,
+			amount: solved(runsOf(process)).times(amount),
+		})),
 		leftovers: amountsOf(leftoverAt).filter(({ amount }) =>
 			amount.isPositive(),
 		),

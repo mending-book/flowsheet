@@ -75,8 +75,9 @@ export interface ProcessSketch {
 
 /**
  * A Process of the Recipe at index `recipe` that puts its Output into `put`
- * and draws its Ingredients from `draws`. Any other Output goes into a new
- * Stream of its Item, as when the player makes an Input with the Recipe.
+ * and draws its Ingredients from `draws`, gathering any Ingredient they leave
+ * out. Any other Output goes into a new Stream of its Item, as when the player
+ * makes an Input with the Recipe.
  */
 export function fills(
 	recipe: number,
@@ -104,7 +105,8 @@ export type FlowsheetSketch = Partial<
  * The Flowsheet `sketch` describes, in total mode unless it says otherwise.
  * Its Streams come in the order they're first named: the Targets', then each
  * Process's, Ingredients before Outputs. `recipes` connect each Output a
- * Process doesn't name into a new Stream of its Item.
+ * Process doesn't name into a new Stream of its Item; an Ingredient it
+ * doesn't name is gathered.
  */
 export function flowsheetOf(
 	sketch: FlowsheetSketch,

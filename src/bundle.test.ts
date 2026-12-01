@@ -16,6 +16,7 @@ import {
 	deleteRecipe,
 	emptyBundle,
 	emptyFlowsheet,
+	expandIngredient,
 	expandItem,
 	type Flowsheet,
 	fixProcess,
@@ -48,6 +49,7 @@ import {
 	makePickaxe,
 	makePlanks,
 	makeSticks,
+	makeSword,
 	pickaxe,
 	pickaxeFlowsheet,
 	planks,
@@ -688,7 +690,7 @@ describe("making an Input with a Recipe", () => {
 	/** A Bundle of the wooden tools whose Flowsheet takes 1 pickaxe from Wooden Pickaxe 1. */
 	const pickaxeTarget = bundleOfTools({ targets: [target([pickaxe, 1], 1)] });
 
-	it("adds a Process that puts its Output into the Input's Stream, and draws each Ingredient from a new Stream when its Item has none", () => {
+	it("adds a Process that puts its Output into the Input's Stream, and gathers each Ingredient whose Item has no Stream", () => {
 		const made = expandItem(
 			pickaxeTarget,
 			0,
@@ -698,50 +700,35 @@ describe("making an Input with a Recipe", () => {
 		);
 
 		expect(made.flowsheets[0]).toMatchObject({
-			streams: [
-				{ item: pickaxe, stream: 1 },
-				{ item: planks, stream: 1 },
-				{ item: stick, stream: 1 },
-			],
+			streams: [{ item: pickaxe, stream: 1 }],
 			processes: [{ recipe: makePickaxe }],
-			draws: [
-				{ process: 0, item: planks, stream: 1 },
-				{ process: 0, item: stick, stream: 1 },
-			],
+			draws: [],
 			puts: [{ process: 0, item: pickaxe, stream: 1 }],
 		});
 	});
 
 	it("draws an Ingredient from its Item's first Stream, or from the Stream the player picks", () => {
-		const withSticks = bundleOfTools(separateSticks);
-		const expand = (draws: Record<ItemId, number>) =>
+		/** The Streams the new Process's Ingredients draw from, after making Oak Planks 1 in `bundle`. */
+		const drawn = (bundle: Bundle, draws: Record<ItemId, number>) =>
 			expandItem(
-				withSticks,
+				bundle,
 				0,
 				{ item: planks, stream: 1 },
 				makePlanks,
 				draws,
-			).flowsheets[0]?.draws.at(-1);
+			).flowsheets[0]?.draws.filter(({ process }) => process === 4);
 		const logs = bundleOfTools({
 			...separateSticks,
 			targets: [...(separateSticks.targets ?? []), target([log, 2], 1)],
 		});
 
-		expect(expand({})).toEqual({ process: 4, item: log, stream: 1 });
-		expect(
-			expandItem(
-				logs,
-				0,
-				{ item: planks, stream: 1 },
-				makePlanks,
-				{},
-			).flowsheets[0]?.draws.at(-1),
-		).toEqual({ process: 4, item: log, stream: 2 });
-		expect(
-			expandItem(logs, 0, { item: planks, stream: 1 }, makePlanks, {
-				[log]: 3,
-			}).flowsheets[0]?.draws.at(-1),
-		).toEqual({ process: 4, item: log, stream: 3 });
+		expect(drawn(logs, {})).toEqual([{ process: 4, item: log, stream: 2 }]);
+		expect(drawn(logs, { [log]: 3 })).toEqual([
+			{ process: 4, item: log, stream: 3 },
+		]);
+		expect(drawn(bundleOfTools(separateSticks), { [log]: 1 })).toEqual([
+			{ process: 4, item: log, stream: 1 },
+		]);
 	});
 
 	it("puts every other Output into a new Stream of its Item", () => {
@@ -761,7 +748,7 @@ describe("making an Input with a Recipe", () => {
 		]);
 	});
 
-	it("makes a Recipe that makes its own Ingredient draw it from one Stream and put it into another", () => {
+	it("gathers the Ingredient of a Recipe that makes its own Ingredient, rather than drawing it from the Stream it puts into", () => {
 		const made = expandItem(
 			bundleOf([treeFarm], { targets: [target([log, 1], 9)] }),
 			0,
@@ -769,14 +756,80 @@ describe("making an Input with a Recipe", () => {
 			0,
 			{},
 		);
+		const replanting = expandItem(
+			bundleOf([treeFarm], {
+				targets: [target([log, 1], 9), target([sapling, 1], 1)],
+			}),
+			0,
+			{ item: log, stream: 1 },
+			0,
+			{},
+		);
 
 		expect(made.flowsheets[0]).toMatchObject({
+			draws: [],
+			puts: [
+				{ process: 0, item: log, stream: 1 },
+				{ process: 0, item: sapling, stream: 1 },
+			],
+		});
+		expect(replanting.flowsheets[0]).toMatchObject({
 			draws: [{ process: 0, item: sapling, stream: 1 }],
 			puts: [
 				{ process: 0, item: log, stream: 1 },
 				{ process: 0, item: sapling, stream: 2 },
 			],
 		});
+	});
+
+	it("makes a gathered Ingredient into a new Stream only it draws from, which the new Process's own Ingredient of that Item doesn't draw from", () => {
+		const farm = expandItem(
+			bundleOf([treeFarm], { targets: [target([log, 1], 9)] }),
+			0,
+			{ item: log, stream: 1 },
+			0,
+			{},
+		);
+		const saplings = { process: 0, item: sapling };
+
+		const made = expandIngredient(farm, 0, saplings, 0, {});
+
+		expect(made.flowsheets[0]).toMatchObject({
+			streams: [
+				{ item: log, stream: 1 },
+				{ item: sapling, stream: 1 },
+				{ item: sapling, stream: 2 },
+				{ item: log, stream: 2 },
+			],
+			draws: [
+				{ process: 1, item: sapling, stream: 1 },
+				{ process: 0, item: sapling, stream: 2 },
+			],
+			puts: [
+				{ process: 0, item: log, stream: 1 },
+				{ process: 0, item: sapling, stream: 1 },
+				{ process: 1, item: log, stream: 2 },
+				{ process: 1, item: sapling, stream: 2 },
+			],
+		});
+		// It is no longer gathered, so it can't be made again.
+		expect(expandIngredient(made, 0, saplings, 0, {})).toBe(made);
+	});
+
+	it("makes a gathered Ingredient only with a Recipe that makes its Item, and makes that the Item's Default Recipe", () => {
+		const twoWays = bundleOf(
+			[...woodworking, crafting([[log, 1]], [[stick, 16]])],
+			{
+				targets: [target([pickaxe, 1], 1)],
+				processes: [fills(makePickaxe, [pickaxe, 1], [])],
+			},
+		);
+		const sticks = { process: 0, item: stick };
+
+		expect(expandIngredient(twoWays, 0, sticks, makePlanks, {})).toBe(twoWays);
+		expect(
+			defaultRecipe(expandIngredient(twoWays, 0, sticks, 4, {}), stick),
+		).toBe(4);
 	});
 
 	it("adds another Process to a Stream that a Process already puts into", () => {
@@ -885,6 +938,44 @@ describe("a Recipe the player edits", () => {
 			item: log,
 			stream: 1,
 		});
+	});
+
+	it("gathers an Ingredient it gains whose Item has no Stream, and leaves a gathered Ingredient gathered", () => {
+		// The pickaxe gathers its Sticks, though Sticks 1 feeds the sword.
+		const gathering = bundleOfTools({
+			targets: [target([pickaxe, 1], 1), target([sword, 1], 1)],
+			processes: [
+				fills(makePickaxe, [pickaxe, 1], [[planks, 1]]),
+				fills(
+					makeSword,
+					[sword, 1],
+					[
+						[planks, 1],
+						[stick, 1],
+					],
+				),
+				fills(makeSticks, [stick, 1], [[planks, 1]]),
+			],
+		});
+		const coal = "minecraft:coal";
+
+		const edited = replaceRecipe(
+			gathering,
+			makePickaxe,
+			crafting(
+				[
+					[planks, 3],
+					[stick, 2],
+					[coal, 1],
+				],
+				[[pickaxe, 1]],
+			),
+		);
+
+		expect(edited.flowsheets[0]?.draws).toEqual(gathering.flowsheets[0]?.draws);
+		expect(edited.flowsheets[0]?.streams).toEqual(
+			gathering.flowsheets[0]?.streams,
+		);
 	});
 
 	it("connects an Output it gains into a new Stream of its Item", () => {
