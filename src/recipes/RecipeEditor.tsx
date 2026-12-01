@@ -1,12 +1,12 @@
 import { type FormEvent, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-	displayName,
 	type Ingredient,
 	type Item,
 	isAmount,
 	isChance,
 	isItemId,
+	nameAndId,
 	type Output,
 	parseAmount,
 	parseChance,
@@ -57,10 +57,6 @@ function draftOf(recipe: Recipe | null): Draft {
 	};
 }
 
-function isItemText(text: string): boolean {
-	return isItemId(text.trim());
-}
-
 function isAmountText(text: string): boolean {
 	return isAmount(parseAmount(text));
 }
@@ -76,7 +72,7 @@ function recipeOf(draft: Draft): Recipe | null {
 	if (
 		!rows.every(
 			(row) =>
-				isItemText(row.item) &&
+				isItemId(row.item) &&
 				isAmountText(row.amount) &&
 				isChanceText(row.chance),
 		)
@@ -179,7 +175,7 @@ export function RecipeEditor({
 			<datalist id={`${id}-items`}>
 				{items.map((item) => (
 					<option key={item.id} value={item.id}>
-						{displayName(item)}
+						{nameAndId(item)}
 					</option>
 				))}
 			</datalist>
@@ -231,7 +227,7 @@ function Rows({
 			<legend className="text-sm font-medium">{heading}</legend>
 			<ul className="mt-1 space-y-2">
 				{rows.map((row) => {
-					const itemProblem = showProblems && !isItemText(row.item);
+					const itemProblem = showProblems && !isItemId(row.item);
 					const amountProblem = showProblems && !isAmountText(row.amount);
 					const chanceProblem = showProblems && !isChanceText(row.chance);
 					return (
