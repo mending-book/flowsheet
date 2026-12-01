@@ -846,6 +846,11 @@ export function ingredientItems(recipe: Recipe): ItemId[] {
 	return [...new Set(recipe.ingredients.map(({ item }) => item))];
 }
 
+/** The Items `recipe` has as Outputs, each once, in order. */
+export function outputItems(recipe: Recipe): ItemId[] {
+	return [...new Set(recipe.outputs.map(({ item }) => item))];
+}
+
 /** Whether `connections` has one between the Process at `process` and a Stream of `item`. */
 export function connects(
 	connections: Connection[],
@@ -895,7 +900,7 @@ function connectOutputs(
 	puts: Record<ItemId, number>,
 ): Flowsheet {
 	let connected = flowsheet;
-	for (const item of new Set(recipe.outputs.map(({ item }) => item))) {
+	for (const item of outputItems(recipe)) {
 		if (connects(connected.puts, process, item)) continue;
 		const stream = puts[item] ?? newStream(connected.streams, item);
 		connected = withStreams(

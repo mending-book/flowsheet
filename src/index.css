@@ -28,8 +28,8 @@
 	/* The borders of cards, and of fields and buttons. */
 	--color-line: #e2e8f0;
 	--color-line-strong: #cbd5e1;
-	/* The graph's lines. */
-	--color-edge: #64748b;
+	/* What says even less: a Leftover's dashed border, and its line in a tooltip. */
+	--color-faint: #94a3b8;
 
 	/*
 	 * What the player acts on: main buttons, links, what is current. Text on
@@ -51,13 +51,20 @@
 	--color-ok: #047857;
 	--color-ok-soft: #ecfdf5;
 
-	/* What the player gathers, the Targets, and Streams. */
-	--color-gather-line: #f59e0b;
+	/*
+	 * What the player gathers: a GATHER tag's fill, border, and text, and its
+	 * dashed line. A Target: its pill's border and fill; its text is `ok`.
+	 */
 	--color-gather-soft: #fffbeb;
-	--color-target-line: #059669;
+	--color-gather-border: #fcd34d;
+	--color-gather-ink: #b45309;
+	--color-gather-line: #f59e0b;
+	--color-target-line: #10b981;
 	--color-target-soft: #ecfdf5;
-	--color-stream-line: #0ea5e9;
-	--color-stream-soft: #f0f9ff;
+
+	/* A Process's Runs badge. */
+	--color-runs: #4338ca;
+	--color-runs-soft: #eef2ff;
 
 	/* A Machine's icon. */
 	--color-machine: #475569;

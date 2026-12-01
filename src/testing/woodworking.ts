@@ -222,3 +222,31 @@ export const separateSticks: FlowsheetSketch = {
 		fills(makeSticks, [stick, 2], [[planks, 1]]),
 	],
 };
+
+/**
+ * The finished wooden pickaxe and sword: each Item's uses sharing one Stream,
+ * and the Oak Logs gathered at their Ingredient, as no Stream holds them.
+ */
+export const finishedWoodenTools: FlowsheetSketch = {
+	targets: [target([pickaxe, 1], 1), target([sword, 1], 1)],
+	processes: [
+		fills(
+			makePickaxe,
+			[pickaxe, 1],
+			[
+				[planks, 1],
+				[stick, 1],
+			],
+		),
+		fills(
+			makeSword,
+			[sword, 1],
+			[
+				[planks, 1],
+				[stick, 1],
+			],
+		),
+		fills(makeSticks, [stick, 1], [[planks, 1]]),
+		fills(makePlanks, [planks, 1], []),
+	],
+};
