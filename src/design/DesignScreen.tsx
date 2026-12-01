@@ -9,7 +9,6 @@ import {
 	changeMode,
 	changeRateUnit,
 	deleteFlowsheet,
-	displayName,
 	emptyFlowsheet,
 	type Flowsheet,
 	firstStream,
@@ -18,6 +17,7 @@ import {
 	isPutInto,
 	type Mode,
 	modes,
+	nameAndId,
 	parseTargetAmount,
 	type RateUnit,
 	rateUnits,
@@ -470,7 +470,7 @@ function ItemOptions({
 			)}
 			{items.map((item) => (
 				<option key={item.id} value={item.id}>
-					{displayName(item)}
+					{nameAndId(item)}
 				</option>
 			))}
 		</>

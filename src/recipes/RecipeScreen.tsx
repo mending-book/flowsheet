@@ -1,16 +1,15 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	addItem,
 	addRecipe,
 	type Bundle,
+	changeItemId,
 	choosableOutputs,
 	deleteItem,
 	deleteRecipe,
-	flowsheetsUsing,
 	type Item,
 	type ItemId,
-	itemsInUse,
 	type Recipe,
 	renameItem,
 	replaceRecipe,
@@ -19,7 +18,6 @@ import {
 } from "../bundle";
 import { buttonClass, primaryButtonClass } from "../styles";
 import type { Edit } from "../url/useBundleInUrl";
-import { useFlowsheetNames } from "../useFlowsheetNames";
 import { useItemText } from "../useItemText";
 import { ItemList } from "./ItemList";
 import { RecipeEditor } from "./RecipeEditor";
@@ -31,9 +29,9 @@ type Editing = number | "new" | null;
 export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 	const { t } = useTranslation();
 	const [editing, setEditing] = useState<Editing>(null);
-	const { flowsheetName } = useFlowsheetNames();
 	/** The Recipe whose card asks which Item to make it the Default Recipe for. */
 	const [choosingDefault, setChoosingDefault] = useState<number | null>(null);
+	const { nameOf } = useItemText(bundle.items);
 
 	const setDefault = (index: number, item: ItemId) => {
 		edit((bundle) => setDefaultRecipe(bundle, item, index));
@@ -51,12 +49,18 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 		setEditing(null);
 	};
 
-	const remove = (index: number, recipe: Recipe) => {
-		if (
-			window.confirm(t("recipes.confirmDelete", { machine: recipe.machine }))
-		) {
+	const remove = (index: number) => {
+		if (window.confirm(t("recipes.confirmDelete"))) {
 			edit((bundle) => deleteRecipe(bundle, index));
 			// The Recipes after it move up, so a card asking which Item would ask about another Recipe.
+			setChoosingDefault(null);
+		}
+	};
+
+	const removeItem = (id: ItemId) => {
+		if (window.confirm(t("items.confirmDelete", { item: nameOf(id) }))) {
+			edit((bundle) => deleteItem(bundle, id));
+			// The Recipes that use the Item go too, so the ones after them move up.
 			setChoosingDefault(null);
 		}
 	};
@@ -92,16 +96,13 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 									recipe={recipe}
 									items={bundle.items}
 									disabled={editing !== null}
-									usedBy={flowsheetsUsing(bundle, index).map((flowsheetIndex) =>
-										flowsheetName(bundle, flowsheetIndex),
-									)}
 									{...choosableOutputs(bundle, index)}
 									choosingDefault={choosingDefault === index}
 									onEdit={() => {
 										setEditing(index);
 										setChoosingDefault(null);
 									}}
-									onDelete={() => remove(index, recipe)}
+									onDelete={() => remove(index)}
 									onChooseDefault={(choosing) =>
 										setChoosingDefault(choosing ? index : null)
 									}
@@ -127,13 +128,18 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 
 			<ItemList
 				items={bundle.items}
-				used={itemsInUse(bundle)}
+				// Deleting an Item deletes the Recipes that use it, so, as with deleting a
+				// Recipe, it waits until the editor is closed.
+				deleteDisabled={editing !== null}
 				onAdd={(item) => edit((bundle) => addItem(bundle, item))}
+				onChangeId={(from, to) =>
+					edit((bundle) => changeItemId(bundle, from, to))
+				}
 				onRename={(id, name) => edit((bundle) => renameItem(bundle, id, name))}
 				onSetUnit={(id, unit) =>
 					edit((bundle) => setItemUnit(bundle, id, unit))
 				}
-				onDelete={(id) => edit((bundle) => deleteItem(bundle, id))}
+				onDelete={removeItem}
 			/>
 		</div>
 	);
@@ -143,7 +149,6 @@ function RecipeCard({
 	recipe,
 	items,
 	disabled,
-	usedBy,
 	defaultFor,
 	notDefaultFor,
 	choosingDefault,
@@ -155,8 +160,6 @@ function RecipeCard({
 	recipe: Recipe;
 	items: Item[];
 	disabled: boolean;
-	/** The names of the Flowsheets that use the Recipe, which keep it from being deleted. */
-	usedBy: string[];
 	/** The Output Items, each made by more than one Recipe, that this Recipe is the Default Recipe for. */
 	defaultFor: ItemId[];
 	/** The Output Items, each made by more than one Recipe, that this Recipe could be the Default Recipe for. */
@@ -169,9 +172,7 @@ function RecipeCard({
 	onSetDefault: (item: ItemId) => void;
 }) {
 	const { t } = useTranslation();
-	const inUseId = useId();
-	const inUse = usedBy.length > 0;
-	const { nameOf, amountText, outputText } = useItemText(items);
+	const { nameOf, nameAndIdOf, amountText, outputText } = useItemText(items);
 
 	/** Whether the player picks which Item to make the Recipe the Default Recipe for. */
 	const picksItem = notDefaultFor.length > 1;
@@ -222,8 +223,7 @@ function RecipeCard({
 					<button
 						type="button"
 						onClick={onDelete}
-						disabled={disabled || inUse}
-						aria-describedby={inUse ? inUseId : undefined}
+						disabled={disabled}
 						className={buttonClass}
 					>
 						{t("recipes.delete")}
@@ -268,10 +268,9 @@ function RecipeCard({
 								type="button"
 								onClick={() => onSetDefault(item)}
 								disabled={disabled}
-								title={item}
 								className={buttonClass}
 							>
-								{nameOf(item)}
+								{nameAndIdOf(item)}
 							</button>
 						))}
 						<button
@@ -288,12 +287,6 @@ function RecipeCard({
 				<p className="mt-2 text-sm text-gray-600">
 					{t("recipes.defaultFor", { items: defaultFor.map(nameOf) })}
 				</p>
-			)}
-			{inUse && (
-				<div id={inUseId} className="mt-2 text-sm text-gray-600">
-					<p>{t("recipes.usedBy", { flowsheets: usedBy.join(", ") })}</p>
-					<p>{t("recipes.inUse")}</p>
-				</div>
 			)}
 		</article>
 	);

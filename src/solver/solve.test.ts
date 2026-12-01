@@ -1175,11 +1175,20 @@ describe("a Flowsheet whose Recipes the player edits", () => {
 		],
 	};
 
-	it("keeps a Recipe the Flowsheet uses from being deleted", () => {
-		const deleted = deleteRecipe(pickaxeBundle, makeSticks);
+	it("loses the Processes of a Recipe the player deletes, so what they made is an Input", () => {
+		const bundle = bundleOf(woodworking, woodenTools);
 
-		expect(deleted.recipes).toHaveLength(woodworking.length);
-		expect(show(solveFirst(deleted))).toEqual(pickaxeSolution);
+		const deleted = deleteRecipe(bundle, makeSticks);
+
+		// The pickaxe, the sword, and the Planks run; the Sticks are an Input.
+		expect(show(solveFirst(deleted))).toEqual({
+			runs: ["1", "1", "2"],
+			inputs: [
+				[stick, 1, "3"],
+				[log, 1, "2"],
+			],
+			leftovers: [[planks, 1, "3"]],
+		});
 	});
 
 	it("keeps each Process on its own Recipe when a Recipe listed before it is deleted", () => {

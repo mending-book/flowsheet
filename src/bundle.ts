@@ -1,6 +1,10 @@
 import { Fraction } from "./fraction";
 
-/** A Minecraft ID, such as `create:brass_ingot`. */
+/**
+ * What tells an Item apart from every other Item in its Bundle: its Minecraft
+ * ID when the player knows it, such as `create:brass_ingot`, or any other
+ * text, such as `raw_iron` (ADR-0009).
+ */
 export type ItemId = string;
 
 /** How an Item is counted: in pieces, or in millibuckets for a fluid. */
@@ -184,9 +188,18 @@ export interface Bundle {
 
 export const emptyBundle: Bundle = { items: [], recipes: [], flowsheets: [] };
 
-/** Whether `id` is a Minecraft ID: `namespace:path`, in lowercase. */
+/**
+ * Whether `id` can be an Item's ID: any text with more than spaces in it
+ * (ADR-0009). The Minecraft ID when the player knows it, such as
+ * `minecraft:iron_ingot`, or any other, such as `raw_iron`.
+ */
 export function isItemId(id: string): boolean {
-	return /^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(id);
+	return id.trim() !== "";
+}
+
+/** Whether `name` can be an Item's display name: any text with more than spaces in it. */
+export function isItemName(name: string): boolean {
+	return name.trim() !== "";
 }
 
 /** Whether `amount` can be the amount of an Ingredient or an Output: a whole number above 0. */
@@ -244,6 +257,17 @@ export function displayName(item: Item): string {
 }
 
 /**
+ * An Item as the player sees it where Items are listed for choosing: its
+ * display name and its ID, such as "Oak Planks (minecraft:oak_planks)", so
+ * Items of the same name differ. Its ID alone when the name is empty or is
+ * the ID.
+ */
+export function nameAndId(item: Item): string {
+	const name = displayName(item);
+	return name === item.id ? name : `${name} (${item.id})`;
+}
+
+/**
  * Whether the Bundle has nothing in it to keep. Every Recipe and Target uses
  * listed Items, so a Bundle without Items has neither.
  */
@@ -297,63 +321,180 @@ export function replaceRecipe(
 }
 
 /**
- * Removes the Recipe at `index`, unless a Flowsheet uses it. Processes keep
- * using the same Recipes, now at their new indexes.
+ * Deletes the Recipe at `index` and, in each Flowsheet, the Processes that use
+ * it, as when the player removes them: with every Process that then leads to
+ * no Target. Processes keep using the same Recipes, now at their new indexes.
+ * The Recipe's Items stay listed.
  */
 export function deleteRecipe(bundle: Bundle, index: number): Bundle {
-	if (flowsheetsUsing(bundle, index).length > 0) return bundle;
-	/** The new index of the Recipe at `old`, any but the deleted one. */
-	const moved = (old: number) => (old > index ? old - 1 : old);
-	const deleted = withRecipes(
-		{
-			...bundle,
-			items: bundle.items.map((item) =>
-				item.chosenRecipe === undefined
-					? item
-					: withChosenRecipe(
-							item,
-							item.chosenRecipe === index
-								? undefined
-								: moved(item.chosenRecipe),
-						),
-			),
-		},
-		bundle.recipes.filter((_, i) => i !== index),
+	return withoutRecipes(bundle, [index]);
+}
+
+/**
+ * Deletes the Item `id` with what uses it: every Recipe that makes or uses it,
+ * as `deleteRecipe` does, and then, in each Flowsheet, its Targets and every
+ * connection to a Stream of it, even one that carries nothing, as when the
+ * player removes them. The other Items stay listed, even those only the
+ * deleted Recipes used.
+ */
+export function deleteItem(bundle: Bundle, id: ItemId): Bundle {
+	const recipesUsing = bundle.recipes.flatMap((recipe, index) =>
+		usedItems([recipe]).has(id) ? [index] : [],
 	);
+	const deleted = withoutRecipes(bundle, recipesUsing);
 	return {
 		...deleted,
-		flowsheets: bundle.flowsheets.map((flowsheet) => ({
-			...flowsheet,
-			processes: flowsheet.processes.map((process) => ({
-				...process,
-				recipe: moved(process.recipe),
-			})),
-		})),
+		items: deleted.items.filter((item) => item.id !== id),
+		flowsheets: deleted.flowsheets.map(
+			(flowsheet) =>
+				changeConnections(flowsheet, (kept) => withoutItem(kept, id)).flowsheet,
+		),
 	};
 }
 
-/** The indexes of the Flowsheets that use the Recipe at index `recipe`, in order. */
-export function flowsheetsUsing(bundle: Bundle, recipe: number): number[] {
-	return bundle.flowsheets.flatMap((flowsheet, index) =>
-		flowsheet.processes.some((process) => process.recipe === recipe)
-			? [index]
-			: [],
+/**
+ * `bundle` without the Recipes at `gone` and, in each Flowsheet, their
+ * Processes, with every Process that then leads to no Target. Processes and
+ * Default Recipes keep the same Recipes, now at their new indexes.
+ */
+function withoutRecipes(bundle: Bundle, gone: number[]): Bundle {
+	/** The new index of the Recipe at `old`, any but a deleted one. */
+	const moved = (old: number) =>
+		old - gone.filter((index) => index < old).length;
+	const deleted = withRecipes(
+		{
+			...bundle,
+			items: bundle.items.map((listed) =>
+				listed.chosenRecipe === undefined
+					? listed
+					: withChosenRecipe(
+							listed,
+							gone.includes(listed.chosenRecipe)
+								? undefined
+								: moved(listed.chosenRecipe),
+						),
+			),
+		},
+		bundle.recipes.filter((_, i) => !gone.includes(i)),
 	);
+	return {
+		...deleted,
+		flowsheets: bundle.flowsheets.map((flowsheet) => {
+			const kept = withoutProcessesOf(flowsheet, gone);
+			return {
+				...kept,
+				processes: kept.processes.map((process) => ({
+					...process,
+					recipe: moved(process.recipe),
+				})),
+			};
+		}),
+	};
 }
 
-/** Adds `item` to the Bundle's Items, unless an Item with its ID is listed already. */
-export function addItem(bundle: Bundle, item: Item): Bundle {
-	if (bundle.items.some(({ id }) => id === item.id)) return bundle;
-	return { ...bundle, items: [...bundle.items, item] };
+/**
+ * An Item the player adds: its display name, its unit, and the ID the player
+ * typed, if any.
+ */
+export type NewItem = Pick<Item, "name" | "unit"> & { id?: ItemId };
+
+/**
+ * Adds `item` to the Bundle's Items, with an ID made from its name when it has
+ * none (`idFromName`). Nothing changes when its name is empty, or when that
+ * can't be its ID (`itemIdProblem`).
+ */
+export function addItem(bundle: Bundle, item: NewItem): Bundle {
+	const id = item.id ?? idFromName(bundle.items, item.name);
+	if (!isItemName(item.name) || itemIdProblem(bundle.items, id)) return bundle;
+	return {
+		...bundle,
+		items: [...bundle.items, { id, name: item.name, unit: item.unit }],
+	};
 }
 
-/** Changes an Item's display name. */
+/** Why some text can't be an Item's ID: it is empty, or another Item has it. */
+export type ItemIdProblem = "empty" | "taken";
+
+/**
+ * Why `id` can't be the ID of an Item among `items`, if given the one whose ID
+ * is `current`: it is "empty", or another Item has it. Null when it can be.
+ */
+export function itemIdProblem(
+	items: Item[],
+	id: ItemId,
+	current?: ItemId,
+): ItemIdProblem | null {
+	if (!isItemId(id)) return "empty";
+	return id !== current && items.some((item) => item.id === id)
+		? "taken"
+		: null;
+}
+
+/**
+ * The ID a new Item named `name` gets when the player types none: the name in
+ * lower case with `_` for each space, such as `raw_iron` for Raw Iron,
+ * followed by `_2`, `_3`, and so on when one of `items` has that ID already.
+ * Empty when the name is.
+ */
+export function idFromName(items: Item[], name: string): ItemId {
+	const made = name.trim().toLowerCase().replace(/\s/g, "_");
+	if (made === "") return "";
+	const taken = new Set(items.map(({ id }) => id));
+	if (!taken.has(made)) return made;
+	let number = 2;
+	while (taken.has(`${made}_${number}`)) number++;
+	return `${made}_${number}`;
+}
+
+/**
+ * Changes an Item's display name. Another Item can have the same name. Nothing
+ * changes when the name is empty.
+ */
 export function renameItem(bundle: Bundle, id: ItemId, name: string): Bundle {
+	if (!isItemName(name)) return bundle;
 	return {
 		...bundle,
 		items: bundle.items.map((item) =>
 			item.id === id ? { ...item, name } : item,
 		),
+	};
+}
+
+/**
+ * Changes the ID of the Item `from` to `to` everywhere the Bundle refers to
+ * it: its Recipes, and in each Flowsheet its Targets, Streams, connections,
+ * and the Processes fixed by it. The Item keeps its place, its display name,
+ * its unit, and its Default Recipe. Nothing changes when `to` can't be its ID
+ * (`itemIdProblem`).
+ */
+export function changeItemId(bundle: Bundle, from: ItemId, to: ItemId): Bundle {
+	if (from === to || itemIdProblem(bundle.items, to, from)) return bundle;
+	const withNewId = <T extends { item: ItemId }>(use: T): T =>
+		use.item === from ? { ...use, item: to } : use;
+	return {
+		...bundle,
+		items: bundle.items.map((item) =>
+			item.id === from ? { ...item, id: to } : item,
+		),
+		recipes: bundle.recipes.map((recipe) => ({
+			...recipe,
+			ingredients: recipe.ingredients.map(withNewId),
+			outputs: recipe.outputs.map(withNewId),
+		})),
+		flowsheets: bundle.flowsheets.map((flowsheet) => ({
+			...flowsheet,
+			targets: flowsheet.targets.map(withNewId),
+			streams: flowsheet.streams.map(withNewId),
+			processes: flowsheet.processes.map((process) =>
+				process.fixed &&
+				"output" in process.fixed &&
+				process.fixed.output === from
+					? { ...process, fixed: { ...process.fixed, output: to } }
+					: process,
+			),
+			draws: flowsheet.draws.map(withNewId),
+			puts: flowsheet.puts.map(withNewId),
+		})),
 	};
 }
 
@@ -368,24 +509,6 @@ export function setItemUnit(bundle: Bundle, id: ItemId, unit: Unit): Bundle {
 			item.id === id ? { ...item, unit } : item,
 		),
 	};
-}
-
-/** Removes an Item, unless a Recipe or a Flowsheet uses it. */
-export function deleteItem(bundle: Bundle, id: ItemId): Bundle {
-	if (itemsInUse(bundle).has(id)) return bundle;
-	return { ...bundle, items: bundle.items.filter((item) => item.id !== id) };
-}
-
-/**
- * The Items a Recipe or a Flowsheet uses. A Flowsheet uses the Item of each
- * of its Streams, even one only a connection the Recipe no longer has reaches.
- */
-export function itemsInUse(bundle: Bundle): Set<ItemId> {
-	const items = usedItems(bundle.recipes);
-	for (const { streams } of bundle.flowsheets) {
-		for (const { item } of streams) items.add(item);
-	}
-	return items;
 }
 
 /** The Items `recipes` use, as Ingredients or Outputs, in the order they're first used. */
@@ -958,6 +1081,40 @@ export function changeConnections(
 	};
 }
 
+/**
+ * `flowsheet` without the Processes of the Recipes at `recipes`, as when the
+ * player removes them: with every Process that then leads to no Target. A
+ * Stream nothing connects to any more goes.
+ */
+function withoutProcessesOf(
+	flowsheet: Flowsheet,
+	recipes: number[],
+): Flowsheet {
+	const gone = flowsheet.processes.flatMap((process, index) =>
+		recipes.includes(process.recipe) ? [index] : [],
+	);
+	if (gone.length === 0) return flowsheet;
+	const leading = processesLeadingToTargets(flowsheet, gone);
+	return withoutProcesses(
+		flowsheet,
+		[...flowsheet.processes.keys()].filter((i) => !leading.has(i)),
+	);
+}
+
+/**
+ * `flowsheet` without the Targets of `item` and every connection to a Stream
+ * of it, so those Streams go. Its Processes stay in their places.
+ */
+function withoutItem(flowsheet: Flowsheet, item: ItemId): Flowsheet {
+	const isOther = (stream: Stream) => stream.item !== item;
+	return withoutLooseStreams({
+		...flowsheet,
+		targets: flowsheet.targets.filter(isOther),
+		draws: flowsheet.draws.filter(isOther),
+		puts: flowsheet.puts.filter(isOther),
+	});
+}
+
 /** Changes the Process at `index`. */
 function changeProcess(
 	flowsheet: Flowsheet,
@@ -1055,19 +1212,19 @@ export function processesRemovedWith(
 	flowsheet: Flowsheet,
 	index: number,
 ): number[] {
-	const leading = processesLeadingToTargets(flowsheet, index);
+	const leading = processesLeadingToTargets(flowsheet, [index]);
 	return [...flowsheet.processes.keys()].filter((i) => !leading.has(i));
 }
 
 /**
- * The indexes of the Processes that lead to a Target, leaving out the one at
- * `without`, if given. A Process leads to a Target when a Target takes from a
+ * The indexes of the Processes that lead to a Target, leaving out those at
+ * `without`. A Process leads to a Target when a Target takes from a
  * Stream it puts into, or when a Process that leads to a Target draws from
  * one.
  */
 function processesLeadingToTargets(
 	flowsheet: Flowsheet,
-	without?: number,
+	without: number[] = [],
 ): Set<number> {
 	const leading = new Set<number>();
 	const reached = new Set<string>();
@@ -1076,7 +1233,7 @@ function processesLeadingToTargets(
 		if (reached.has(key)) return;
 		reached.add(key);
 		for (const { process, ...into } of flowsheet.puts) {
-			if (process === without || leading.has(process)) continue;
+			if (without.includes(process) || leading.has(process)) continue;
 			if (streamKey(into) !== key) continue;
 			leading.add(process);
 			for (const draw of flowsheet.draws) {

@@ -943,7 +943,7 @@ export function ProcessFixField({
 	onFix: ResultActions["fixProcess"];
 }) {
 	const { t } = useTranslation();
-	const { nameOf, unitOf } = useItemText(bundle.items);
+	const { nameOf, nameAndIdOf, unitOf } = useItemText(bundle.items);
 	const { per, processName } = useResultText(bundle, flowsheet);
 	/** The Output the player picked to fix the rate of, while none is fixed. */
 	const [picked, setPicked] = useState<ItemId | null>(null);
@@ -999,7 +999,7 @@ export function ProcessFixField({
 					>
 						{outputs.map((item) => (
 							<option key={item} value={item}>
-								{nameOf(item)}
+								{nameAndIdOf(item)}
 							</option>
 						))}
 					</select>

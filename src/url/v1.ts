@@ -362,7 +362,7 @@ function asOneOf<T extends string>(value: unknown, options: readonly T[]): T {
 
 function asItemId(value: unknown): ItemId {
 	const id = asText(value);
-	if (!isItemId(id)) fail("Expected a Minecraft ID");
+	if (!isItemId(id)) fail("Expected an Item ID");
 	return id;
 }
 
