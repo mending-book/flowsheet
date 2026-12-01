@@ -22,7 +22,7 @@ export function ItemList({
 	onDelete,
 }: {
 	items: Item[];
-	/** Whether the delete buttons are disabled for now. */
+	/** Whether deleting is off, as while a Recipe is being edited. */
 	deleteDisabled: boolean;
 	onAdd: (item: Item) => void;
 	onRename: (id: ItemId, name: string) => void;

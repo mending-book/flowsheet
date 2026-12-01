@@ -30,6 +30,7 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 	const [editing, setEditing] = useState<Editing>(null);
 	/** The Recipe whose card asks which Item to make it the Default Recipe for. */
 	const [choosingDefault, setChoosingDefault] = useState<number | null>(null);
+	const { nameOf } = useItemText(bundle.items);
 
 	const setDefault = (index: number, item: ItemId) => {
 		edit((bundle) => setDefaultRecipe(bundle, item, index));
@@ -55,7 +56,6 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 		}
 	};
 
-	const { nameOf } = useItemText(bundle.items);
 	const removeItem = (id: ItemId) => {
 		if (window.confirm(t("items.confirmDelete", { item: nameOf(id) }))) {
 			edit((bundle) => deleteItem(bundle, id));

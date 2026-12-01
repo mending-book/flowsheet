@@ -281,37 +281,42 @@ export function replaceRecipe(
 
 /**
  * Deletes the Recipe at `index` and, in each Flowsheet, the Processes that use
- * it, with every Process that then no longer leads to a Target. Processes keep
- * using the same Recipes, now at their new indexes. The Recipe's Items stay
- * listed.
+ * it, as when the player removes them: with every Process that then leads to
+ * no Target. Processes keep using the same Recipes, now at their new indexes.
+ * The Recipe's Items stay listed.
  */
 export function deleteRecipe(bundle: Bundle, index: number): Bundle {
 	return withoutRecipes(bundle, [index]);
 }
 
 /**
- * Deletes the Item `id` with what uses it: every Recipe that makes or uses it
- * and, in each Flowsheet, its Targets, the Processes of those Recipes, and
- * every connection to a Stream of it, even one that carries nothing. Every
- * Process that then no longer leads to a Target goes too. The other Items stay
- * listed, even those only the deleted Recipes used.
+ * Deletes the Item `id` with what uses it: every Recipe that makes or uses it,
+ * as `deleteRecipe` does, and then, in each Flowsheet, its Targets and every
+ * connection to a Stream of it, even one that carries nothing, as when the
+ * player removes them. The other Items stay listed, even those only the
+ * deleted Recipes used.
  */
 export function deleteItem(bundle: Bundle, id: ItemId): Bundle {
-	const using = bundle.recipes.flatMap((recipe, index) =>
+	const recipesUsing = bundle.recipes.flatMap((recipe, index) =>
 		usedItems([recipe]).has(id) ? [index] : [],
 	);
-	const deleted = withoutRecipes(bundle, using, id);
-	return { ...deleted, items: deleted.items.filter((item) => item.id !== id) };
+	const deleted = withoutRecipes(bundle, recipesUsing);
+	return {
+		...deleted,
+		items: deleted.items.filter((item) => item.id !== id),
+		flowsheets: deleted.flowsheets.map(
+			(flowsheet) =>
+				changeConnections(flowsheet, (kept) => withoutItem(kept, id)).flowsheet,
+		),
+	};
 }
 
 /**
  * `bundle` without the Recipes at `gone` and, in each Flowsheet, their
- * Processes; with `item`, also without each Flowsheet's Targets of that Item
- * and connections to its Streams. Every Process that then no longer leads to a
- * Target goes too. Processes and Default Recipes keep the same Recipes, now at
- * their new indexes.
+ * Processes, with every Process that then leads to no Target. Processes and
+ * Default Recipes keep the same Recipes, now at their new indexes.
  */
-function withoutRecipes(bundle: Bundle, gone: number[], item?: ItemId): Bundle {
+function withoutRecipes(bundle: Bundle, gone: number[]): Bundle {
 	/** The new index of the Recipe at `old`, any but a deleted one. */
 	const moved = (old: number) =>
 		old - gone.filter((index) => index < old).length;
@@ -334,7 +339,7 @@ function withoutRecipes(bundle: Bundle, gone: number[], item?: ItemId): Bundle {
 	return {
 		...deleted,
 		flowsheets: bundle.flowsheets.map((flowsheet) => {
-			const kept = withoutUses(flowsheet, gone, item);
+			const kept = withoutProcessesOf(flowsheet, gone);
 			return {
 				...kept,
 				processes: kept.processes.map((process) => ({
@@ -821,7 +826,11 @@ export function changeConnections(
 	change: FlowsheetChange,
 ): { flowsheet: Flowsheet; removed: number[] } {
 	const changed = change(flowsheet);
-	const removed = processesCutOff(flowsheet, changed);
+	const led = processesLeadingToTargets(flowsheet);
+	const leading = processesLeadingToTargets(changed);
+	const removed = [...changed.processes.keys()].filter(
+		(i) => led.has(i) && !leading.has(i),
+	);
 	return {
 		flowsheet:
 			removed.length === 0 ? changed : withoutProcesses(changed, removed),
@@ -830,43 +839,37 @@ export function changeConnections(
 }
 
 /**
- * The indexes of the Processes that led to a Target in `before` and no longer
- * do in `after`, which has the same Processes in the same places, in order.
+ * `flowsheet` without the Processes of the Recipes at `recipes`, as when the
+ * player removes them: with every Process that then leads to no Target. A
+ * Stream nothing connects to any more goes.
  */
-function processesCutOff(before: Flowsheet, after: Flowsheet): number[] {
-	const led = processesLeadingToTargets(before);
-	const leading = processesLeadingToTargets(after);
-	return [...after.processes.keys()].filter(
-		(i) => led.has(i) && !leading.has(i),
-	);
-}
-
-/**
- * `flowsheet` without the Processes of the Recipes at `recipes`; with `item`,
- * also without the Targets of that Item and every connection to a Stream of
- * it. Every Process that led to a Target and then no longer does goes too, and
- * so does a Stream nothing connects to any more.
- */
-function withoutUses(
+function withoutProcessesOf(
 	flowsheet: Flowsheet,
 	recipes: number[],
-	item?: ItemId,
 ): Flowsheet {
 	const gone = flowsheet.processes.flatMap((process, index) =>
 		recipes.includes(process.recipe) ? [index] : [],
 	);
-	const isCut = (connection: Connection) =>
-		gone.includes(connection.process) || connection.item === item;
-	const changed = {
+	if (gone.length === 0) return flowsheet;
+	const leading = processesLeadingToTargets(flowsheet, gone);
+	return withoutProcesses(
+		flowsheet,
+		[...flowsheet.processes.keys()].filter((i) => !leading.has(i)),
+	);
+}
+
+/**
+ * `flowsheet` without the Targets of `item` and every connection to a Stream
+ * of it, so those Streams go. Its Processes stay in their places.
+ */
+function withoutItem(flowsheet: Flowsheet, item: ItemId): Flowsheet {
+	const isOther = (stream: Stream) => stream.item !== item;
+	return withoutLooseStreams({
 		...flowsheet,
-		targets: flowsheet.targets.filter((target) => target.item !== item),
-		draws: flowsheet.draws.filter((draw) => !isCut(draw)),
-		puts: flowsheet.puts.filter((put) => !isCut(put)),
-	};
-	return withoutProcesses(changed, [
-		...gone,
-		...processesCutOff(flowsheet, changed),
-	]);
+		targets: flowsheet.targets.filter(isOther),
+		draws: flowsheet.draws.filter(isOther),
+		puts: flowsheet.puts.filter(isOther),
+	});
 }
 
 /** Changes the Process at `index`. */
@@ -965,19 +968,19 @@ export function processesRemovedWith(
 	flowsheet: Flowsheet,
 	index: number,
 ): number[] {
-	const leading = processesLeadingToTargets(flowsheet, index);
+	const leading = processesLeadingToTargets(flowsheet, [index]);
 	return [...flowsheet.processes.keys()].filter((i) => !leading.has(i));
 }
 
 /**
- * The indexes of the Processes that lead to a Target, leaving out the one at
- * `without`, if given. A Process leads to a Target when a Target takes from a
+ * The indexes of the Processes that lead to a Target, leaving out those at
+ * `without`. A Process leads to a Target when a Target takes from a
  * Stream it puts into, or when a Process that leads to a Target draws from
  * one.
  */
 function processesLeadingToTargets(
 	flowsheet: Flowsheet,
-	without?: number,
+	without: number[] = [],
 ): Set<number> {
 	const leading = new Set<number>();
 	const reached = new Set<string>();
@@ -986,7 +989,7 @@ function processesLeadingToTargets(
 		if (reached.has(key)) return;
 		reached.add(key);
 		for (const { process, ...into } of flowsheet.puts) {
-			if (process === without || leading.has(process)) continue;
+			if (without.includes(process) || leading.has(process)) continue;
 			if (streamKey(into) !== key) continue;
 			leading.add(process);
 			for (const draw of flowsheet.draws) {
