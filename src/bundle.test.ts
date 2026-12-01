@@ -17,7 +17,6 @@ import {
 	expandItem,
 	type Flowsheet,
 	flowsheetsOf,
-	flowsheetsUsing,
 	type ItemId,
 	outputStream,
 	parseFixedAmount,
@@ -40,12 +39,15 @@ import {
 	makePickaxe,
 	makePlanks,
 	makeSticks,
+	makeSword,
 	pickaxe,
 	pickaxeFlowsheet,
 	planks,
 	separateSticks,
 	stick,
+	sword,
 	target,
+	woodenTools,
 	woodworking,
 } from "./testing/woodworking";
 
@@ -402,16 +404,74 @@ describe("a Fixed amount the player types", () => {
 });
 
 describe("a Recipe", () => {
-	it("lists the Flowsheets that use it, in their order", () => {
-		const bundle = bundleWith(brassLine, emptyFlowsheet, zincLine);
-		expect(flowsheetsUsing(bundle, mixBrass)).toEqual([0]);
-		expect(flowsheetsUsing(bundle, crushZinc)).toEqual([0, 2]);
-		expect(flowsheetsUsing(bundle, smeltZinc)).toEqual([]);
+	it("is deleted with its Processes, and the Processes that only fed them, in every Flowsheet", () => {
+		const deleted = deleteRecipe(
+			bundleWith(brassLine, emptyFlowsheet, zincLine),
+			mixBrass,
+		);
+
+		expect(deleted.recipes.map((recipe) => recipe.machine)).toEqual([
+			"Crushing",
+			"Furnace",
+		]);
+		expect(deleted.flowsheets).toEqual([
+			flowsheetOf({ targets: [target([brass, 1], 64)] }, deleted.recipes),
+			emptyFlowsheet,
+			{ ...zincLine, processes: [{ recipe: 0 }] },
+		]);
 	});
 
-	it("can't be deleted while a Flowsheet uses it, whichever Flowsheet that is", () => {
-		const bundle = bundleWith(emptyFlowsheet, zincLine);
-		expect(deleteRecipe(bundle, crushZinc)).toEqual(bundle);
+	it("is deleted with its Processes, while the Processes they fed stay", () => {
+		const deleted = deleteRecipe(bundleWith(brassLine), crushZinc);
+
+		expect(deleted.flowsheets).toEqual([
+			flowsheetOf(
+				{
+					targets: [target([brass, 1], 64)],
+					processes: [
+						fills(
+							mixBrass,
+							[brass, 1],
+							[
+								[copper, 1],
+								[zincIngot, 1],
+							],
+						),
+					],
+				},
+				deleted.recipes,
+			),
+		]);
+	});
+
+	it("is deleted without removing a Process that led to no Target before", () => {
+		// The sword was a Target too, and the player removed it.
+		const bundle = bundleOfTools({
+			...woodenTools,
+			targets: [target([pickaxe, 1], 1)],
+		});
+
+		const deleted = deleteRecipe(bundle, makePickaxe);
+
+		// The Sticks and Planks no longer lead to the pickaxe, so they go.
+		expect(deleted.flowsheets).toEqual([
+			flowsheetOf(
+				{
+					targets: [target([pickaxe, 1], 1)],
+					processes: [
+						fills(
+							makeSword - 1,
+							[sword, 1],
+							[
+								[planks, 1],
+								[stick, 1],
+							],
+						),
+					],
+				},
+				deleted.recipes,
+			),
+		]);
 	});
 
 	it("can be deleted when no Flowsheet uses it, and every Process keeps its own Recipe", () => {
@@ -684,15 +744,86 @@ describe("a Recipe the player edits", () => {
 		]);
 		expect(again.flowsheets[0]?.puts).toEqual(without.flowsheets[0]?.puts);
 	});
+});
 
-	it("keeps the Item of a connection it no longer has from being deleted", () => {
-		const ladder = "minecraft:ladder";
-		const without = replaceRecipe(
-			pickaxes,
-			makeSticks,
-			crafting([[planks, 2]], [[ladder, 1]]),
+describe("deleting an Item", () => {
+	it("deletes every Recipe that makes or uses it, and the Processes of those Recipes", () => {
+		const deleted = deleteItem(bundleOfTools(woodenTools), planks);
+
+		expect(deleted.recipes).toEqual([]);
+		expect(deleted.items.map(({ id }) => id)).toEqual([
+			log,
+			stick,
+			pickaxe,
+			sword,
+		]);
+		expect(deleted.flowsheets).toEqual([
+			flowsheetOf(
+				{ targets: [target([pickaxe, 1], 1), target([sword, 1], 1)] },
+				[],
+			),
+		]);
+	});
+
+	it("deletes its Targets and Streams, and the Processes that led only to them", () => {
+		const bundle = bundleOfTools({
+			targets: [
+				target([planks, 1], 8),
+				target([pickaxe, 1], 1),
+				target([stick, 1], 4),
+			],
+			processes: [
+				fills(
+					makePickaxe,
+					[pickaxe, 1],
+					[
+						[planks, 1],
+						[stick, 1],
+					],
+				),
+				fills(makeSticks, [stick, 1], [[planks, 1]]),
+				fills(makePlanks, [planks, 1], [[log, 1]]),
+			],
+		});
+
+		const deleted = deleteItem(bundle, stick);
+
+		expect(deleted.recipes).toEqual([woodworking[makePlanks]]);
+		expect(deleted.flowsheets).toEqual([
+			flowsheetOf(
+				{
+					targets: [target([planks, 1], 8), target([pickaxe, 1], 1)],
+					processes: [fills(makePlanks, [planks, 1], [[log, 1]])],
+				},
+				deleted.recipes,
+			),
+		]);
+	});
+
+	it("deletes a connection to it that a Process's Recipe no longer has", () => {
+		// The pickaxe Recipe was edited to need no Sticks, so its Process still
+		// draws from Stick 1, carrying nothing.
+		const edited = replaceRecipe(
+			bundleOfTools(pickaxeFlowsheet),
+			makePickaxe,
+			crafting([[planks, 3]], [[pickaxe, 1]]),
 		);
 
-		expect(deleteItem(without, stick)).toEqual(without);
+		const deleted = deleteItem(edited, stick);
+
+		// Making Sticks and the sword are deleted, so the pickaxe moves up to 1.
+		expect(deleted.flowsheets).toEqual([
+			flowsheetOf(
+				{
+					targets: [target([pickaxe, 1], 1)],
+					processes: [
+						fills(1, [pickaxe, 1], [[planks, 1]]),
+						fills(makePlanks, [planks, 1], [[log, 1]]),
+					],
+				},
+				deleted.recipes,
+			),
+		]);
+		expect(deleted.items.map(({ id }) => id)).not.toContain(stick);
 	});
 });

@@ -171,6 +171,31 @@ export const pickaxeFlowsheet: FlowsheetSketch = {
 	],
 };
 
+/** The wooden pickaxe and sword, each Item's uses sharing one Stream. */
+export const woodenTools: FlowsheetSketch = {
+	targets: [target([pickaxe, 1], 1), target([sword, 1], 1)],
+	processes: [
+		fills(
+			makePickaxe,
+			[pickaxe, 1],
+			[
+				[planks, 1],
+				[stick, 1],
+			],
+		),
+		fills(
+			makeSword,
+			[sword, 1],
+			[
+				[planks, 1],
+				[stick, 1],
+			],
+		),
+		fills(makeSticks, [stick, 1], [[planks, 1]]),
+		fills(makePlanks, [planks, 1], [[log, 1]]),
+	],
+};
+
 /** The wooden pickaxe and sword, drawing their Sticks from Stick 1 and Stick 2. */
 export const separateSticks: FlowsheetSketch = {
 	targets: [target([pickaxe, 1], 1), target([sword, 1], 1)],

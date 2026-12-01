@@ -38,9 +38,8 @@ export const en = {
 		add: "Add Recipe",
 		edit: "Edit",
 		delete: "Delete",
-		confirmDelete: "Delete the {{machine}} Recipe?",
-		usedBy: "Flowsheets that use this Recipe: {{flowsheets}}",
-		inUse: "A Recipe a Flowsheet uses can't be deleted.",
+		confirmDelete:
+			"Delete this Recipe? The Processes that use it are removed from Flowsheets too.",
 		setAsDefault: "Set as default",
 		chooseDefaultFor: "Which Item should this be the Default Recipe for?",
 		defaultFor: "The Default Recipe for {{items, list}}.",
@@ -77,7 +76,7 @@ export const en = {
 		heading: "Items",
 		empty:
 			"No Items yet. The Items your Recipes use are listed here, and you can add more.",
-		hint: "An empty display name shows the ID. Count fluids in mB. An Item a Recipe or a Flowsheet uses can't be deleted.",
+		hint: "An empty display name shows the ID. Count fluids in mB.",
 		id: "ID",
 		name: "Display name",
 		nameOf: "Display name of {{id}}",
@@ -87,6 +86,8 @@ export const en = {
 		alreadyListed: "This Item is already in the list.",
 		delete: "Delete",
 		deleteOf: "Delete {{id}}",
+		confirmDelete:
+			"Delete {{item}}? The Recipes and the Flowsheet parts that use it are deleted too.",
 	},
 	flowsheets: {
 		list: "Flowsheets",

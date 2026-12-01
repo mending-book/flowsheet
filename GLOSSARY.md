@@ -7,11 +7,11 @@ Plans Minecraft production, especially modded factories such as Create. It shows
 ### Recipes
 
 **Item**:
-Anything a Recipe consumes or produces. Its ID tells it apart from every other Item in the Bundle: the Minecraft ID when the player knows it (such as `minecraft:iron_ingot`), or any other text, such as one made from its name (`raw_iron`). Its display name is how people know it, and two Items may share one. Fluids are Items too, counted in millibuckets (mB; 1 bucket = 1000 mB) instead of pieces.
+Anything a Recipe consumes or produces. Its ID tells it apart from every other Item in the Bundle: the Minecraft ID when the player knows it (such as `minecraft:iron_ingot`), or any other text, such as one made from its name (`raw_iron`). Its display name is how people know it, and two Items may share one. Fluids are Items too, counted in millibuckets (mB; 1 bucket = 1000 mB) instead of pieces. Deleting an Item, after one warning, also deletes what uses it: every Recipe that makes or uses it and, in each Flowsheet, its Targets and the Processes of those Recipes, with the Processes that then no longer lead to any Target.
 _Avoid_: Material, Component, Resource
 
 **Recipe**:
-A rule that turns Ingredients into Outputs using a Machine. A Recipe can have more than one Output. A Recipe that a Flowsheet uses can't be deleted.
+A rule that turns Ingredients into Outputs using a Machine. A Recipe can have more than one Output. Deleting a Recipe, after one warning, also removes its Processes from every Flowsheet, with the Processes that then no longer lead to any Target.
 _Avoid_: Craft, Crafting recipe (in Minecraft these mean the crafting-table kind only)
 
 **Ingredient**:

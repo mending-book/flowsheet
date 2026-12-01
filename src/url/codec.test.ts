@@ -474,13 +474,17 @@ describe("URL fragment", () => {
 			expect(await roundTrip(planned)).toEqual(planned);
 		});
 
-		it("keeps the Items a Flowsheet uses, which the player can't delete", async () => {
+		it("keeps what is left after the player deletes the Items of those connections and of the Target", async () => {
 			const deleted = [diamond, brassIngot, andesite].reduce(
 				deleteItem,
 				planned,
 			);
 
-			expect(await roundTrip(deleted)).toEqual(planned);
+			expect(deleted.flowsheets[0]?.streams).toEqual([
+				{ item: zinc, stream: 1 },
+				{ item: copper, stream: 1 },
+			]);
+			expect(await roundTrip(deleted)).toEqual(deleted);
 		});
 	});
 
