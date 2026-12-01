@@ -66,7 +66,7 @@ export function Workspace({
 	bundle,
 	edit,
 	at,
-	opened,
+	timesOpened,
 }: {
 	bundle: Bundle;
 	edit: Edit;
@@ -76,7 +76,7 @@ export function Workspace({
 	 * How many times the player opened a Flowsheet. Each time, the open
 	 * Flowsheet starts with fresh forms.
 	 */
-	opened: number;
+	timesOpened: number;
 }) {
 	const { t } = useTranslation();
 	const flowsheet = flowsheetsOf(bundle)[at] ?? emptyFlowsheet;
@@ -88,7 +88,7 @@ export function Workspace({
 		/>
 	) : (
 		<FlowsheetDesign
-			key={opened}
+			key={timesOpened}
 			bundle={bundle}
 			flowsheet={flowsheet}
 			at={at}

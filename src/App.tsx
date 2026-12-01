@@ -60,10 +60,20 @@ export function App({
 		history.replaceState({ ...history.state, view: to }, "");
 	};
 
+	/**
+	 * Opens or closes the Recent Bundles popup, and remembers it in the current
+	 * browser history entry, like the view.
+	 */
+	const showRecentBundles = (open: boolean) => {
+		setRecentOpen(open);
+		history.replaceState({ ...history.state, recent: open }, "");
+	};
+
 	useEffect(() => {
 		const restore = () => {
 			const left: unknown = history.state?.view;
 			if (isView(left)) setView(left);
+			setRecentOpen(history.state?.recent === true);
 		};
 		window.addEventListener("popstate", restore);
 		return () => window.removeEventListener("popstate", restore);
@@ -77,12 +87,17 @@ export function App({
 	/**
 	 * Opens the Bundle in `fragment`, or an empty Bundle for "", in a new
 	 * browser history entry, on the workspace. Back returns to the Bundle
-	 * before.
+	 * before, and to the Recent Bundles popup when it was opened from there.
 	 */
 	const openBundle = (fragment: string) => {
-		setRecentOpen(false);
+		history.replaceState({ ...history.state, recent: recentOpen }, "");
 		location.hash = fragment;
-		show("workspace");
+		setView("workspace");
+		setRecentOpen(false);
+		history.replaceState(
+			{ ...history.state, view: "workspace", recent: false },
+			"",
+		);
 	};
 
 	const flowsheetIndex =
@@ -117,7 +132,7 @@ export function App({
 				{state.status === "open" && <CopyLink />}
 				<button
 					type="button"
-					onClick={() => setRecentOpen(true)}
+					onClick={() => showRecentBundles(true)}
 					className={headerButtonClass}
 				>
 					{t("app.recent")}
@@ -147,7 +162,7 @@ export function App({
 						bundle={state.bundle}
 						edit={edit}
 						at={flowsheetIndex}
-						opened={opened.times}
+						timesOpened={opened.times}
 					/>
 				)}
 				{state.status === "open" && view === "recipes" && (
@@ -162,7 +177,7 @@ export function App({
 				<RecentBundles
 					recent={recent}
 					onOpen={openBundle}
-					onClose={() => setRecentOpen(false)}
+					onClose={() => showRecentBundles(false)}
 				/>
 			)}
 		</div>

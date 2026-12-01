@@ -233,6 +233,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 						"controls.fitView.ariaLabel": t("graph.fitView"),
 					}}
 				>
+					{/* The same dots as `dot-grid` in index.css, where there is no graph yet. */}
 					<Background
 						variant={BackgroundVariant.Dots}
 						gap={20}

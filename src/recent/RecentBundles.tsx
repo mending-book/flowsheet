@@ -138,7 +138,7 @@ function RecentRow({
 				</p>
 			</div>
 			{isOpen ? (
-				<span className="rounded-full bg-target-soft px-2 py-0.5 text-xs font-semibold text-target">
+				<span className="rounded-full bg-ok-soft px-2 py-0.5 text-xs font-semibold text-ok">
 					{t("recent.isOpen")}
 				</span>
 			) : (

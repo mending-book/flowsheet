@@ -42,3 +42,12 @@ export function LinkGlyph() {
 		</svg>
 	);
 }
+
+/** A cross, for a button that closes what it sits in. */
+export function CloseGlyph() {
+	return (
+		<svg viewBox="0 0 16 16" aria-hidden="true" className="size-4">
+			<path d="M3.5 3.5l9 9M12.5 3.5l-9 9" {...line} />
+		</svg>
+	);
+}

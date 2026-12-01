@@ -47,11 +47,13 @@
 	--color-danger-line: #dc2626;
 	--color-danger-soft: #fef2f2;
 
+	/* Something as it should be, such as the Bundle open now. */
+	--color-ok: #047857;
+	--color-ok-soft: #ecfdf5;
+
 	/* What the player gathers, the Targets, and Streams. */
-	--color-gather: #b45309;
 	--color-gather-line: #f59e0b;
 	--color-gather-soft: #fffbeb;
-	--color-target: #047857;
 	--color-target-line: #059669;
 	--color-target-soft: #ecfdf5;
 	--color-stream-line: #0ea5e9;
@@ -93,7 +95,10 @@ body {
 	color: var(--color-ink);
 }
 
-/* The dots behind the graph, also where there is no graph yet. */
+/*
+ * The dots behind the graph where there is no graph yet. The graph draws the
+ * same dots itself (`Background` in FlowsheetGraph.tsx), so they move with it.
+ */
 @utility dot-grid {
 	background-image: radial-gradient(
 		circle,

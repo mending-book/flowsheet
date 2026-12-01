@@ -49,14 +49,15 @@ export function FlowsheetMenu({
 	const menu = useRef<HTMLDivElement>(null);
 	const button = useRef<HTMLButtonElement>(null);
 
-	const close = () => {
-		setOpen(false);
+	/** Opens the menu, without the mode choice a closed menu may have left. */
+	const show = () => {
 		setAdding(false);
+		setOpen(true);
 	};
 
 	/** Closes the menu and puts the focus back on its button. */
 	const closeToButton = () => {
-		close();
+		setOpen(false);
 		button.current?.focus();
 	};
 
@@ -66,19 +67,15 @@ export function FlowsheetMenu({
 		if (!open) return;
 		const outside = (target: EventTarget | null) =>
 			target instanceof Node && !menu.current?.contains(target);
-		const closeMenu = () => {
-			setOpen(false);
-			setAdding(false);
-		};
 		const onPointerDown = (event: PointerEvent) => {
-			if (outside(event.target)) closeMenu();
+			if (outside(event.target)) setOpen(false);
 		};
 		const onFocusOut = (event: FocusEvent) => {
-			if (outside(event.relatedTarget)) closeMenu();
+			if (outside(event.relatedTarget)) setOpen(false);
 		};
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.key !== "Escape") return;
-			closeMenu();
+			setOpen(false);
 			button.current?.focus();
 		};
 		const within = menu.current;
@@ -117,7 +114,7 @@ export function FlowsheetMenu({
 			<button
 				ref={button}
 				type="button"
-				onClick={() => (open ? close() : setOpen(true))}
+				onClick={() => (open ? setOpen(false) : show())}
 				aria-expanded={open}
 				aria-controls={`${id}-menu`}
 				aria-label={t("flowsheets.menuOf", { name })}
@@ -129,7 +126,7 @@ export function FlowsheetMenu({
 			{open && (
 				<div
 					id={`${id}-menu`}
-					className="absolute top-full left-0 z-30 mt-2 w-96 max-w-[calc(100vw-2rem)] space-y-3 rounded-xl border border-line bg-surface p-3 text-sm shadow-popup"
+					className="z-30 mt-2 space-y-3 max-sm:fixed max-sm:inset-x-4 sm:absolute sm:top-full sm:left-0 sm:w-96 rounded-xl border border-line bg-surface p-3 text-sm shadow-popup"
 				>
 					<div className="flex items-end gap-2">
 						<div className="min-w-0 flex-1">

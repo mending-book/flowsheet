@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { CloseGlyph } from "./glyphs";
 import { iconButtonClass } from "./styles";
 
 /**
@@ -53,15 +54,7 @@ export function Popup({
 						aria-label={t("app.close")}
 						className={iconButtonClass}
 					>
-						<svg viewBox="0 0 16 16" aria-hidden="true" className="size-4">
-							<path
-								d="M3.5 3.5l9 9M12.5 3.5l-9 9"
-								fill="none"
-								stroke="currentColor"
-								strokeWidth="1.6"
-								strokeLinecap="round"
-							/>
-						</svg>
+						<CloseGlyph />
 					</button>
 				</div>
 				{children}
