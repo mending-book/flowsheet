@@ -3,6 +3,7 @@ import {
 	addItem,
 	addRecipe,
 	type Bundle,
+	changeItemId,
 	deleteItem,
 	emptyBundle,
 	emptyFlowsheet,
@@ -21,8 +22,10 @@ import {
 	bundleOf,
 	fills,
 	flowsheetOf,
+	pickaxeFlowsheet,
 	process,
 	target,
+	woodworking,
 } from "../testing/woodworking";
 import { DecodeError, decodeBundle, encodeBundle } from "./codec";
 
@@ -102,6 +105,32 @@ describe("URL fragment", () => {
 	it("keeps a Bundle with many Recipes", async () => {
 		const many = smeltery(500);
 		expect(await roundTrip(many)).toEqual(many);
+	});
+
+	it("keeps Item IDs that aren't Minecraft IDs", async () => {
+		const smelting: Bundle = {
+			items: [
+				{ id: "raw_iron", name: "Raw Iron", unit: "pieces" },
+				{ id: "Iron Ingot", name: "", unit: "pieces" },
+			],
+			recipes: [
+				{
+					machine: "Furnace",
+					ingredients: [{ item: "raw_iron", amount: 1 }],
+					outputs: [{ item: "Iron Ingot", amount: 1 }],
+				},
+			],
+			flowsheets: [],
+		};
+		expect(await roundTrip(smelting)).toEqual(smelting);
+	});
+
+	it("keeps an Item whose ID the player changed, in its Recipes and Flowsheets", async () => {
+		const planned = bundleOf(woodworking, pickaxeFlowsheet);
+		const changed = changeItemId(planned, "minecraft:oak_planks", "planks");
+
+		expect(changed).not.toEqual(planned);
+		expect(await roundTrip(changed)).toEqual(changed);
 	});
 
 	it("keeps Items no Recipe uses", async () => {
@@ -451,7 +480,7 @@ describe("URL fragment", () => {
 			},
 		);
 		const planned = replaceRecipe(
-			addItem(before, { id: diamond, name: "", unit: "pieces" }),
+			addItem(before, { id: diamond, name: "Diamond", unit: "pieces" }),
 			0,
 			{
 				machine: "Mixing (Heated)",
@@ -1009,10 +1038,8 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 			{ items: [["minecraft:log"]], recipes: [] },
 		],
 		["an empty Item ID", { items: [["", ""]], recipes: [] }],
-		[
-			"an Item ID that isn't a Minecraft ID",
-			{ items: [["Iron Ingot", ""]], recipes: [] },
-		],
+		["an Item ID of only spaces", { items: [[" ", ""]], recipes: [] }],
+		["an Item ID that isn't text", { items: [[7, ""]], recipes: [] }],
 		[
 			"an Item ID listed twice",
 			{ items: [...items, ["minecraft:log", ""]], recipes: [] },

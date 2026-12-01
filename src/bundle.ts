@@ -1,6 +1,10 @@
 import { Fraction } from "./fraction";
 
-/** A Minecraft ID, such as `create:brass_ingot`. */
+/**
+ * What tells an Item apart from every other Item in its Bundle: its Minecraft
+ * ID when the player knows it, such as `create:brass_ingot`, or any other
+ * text, such as `raw_iron` (ADR-0009).
+ */
 export type ItemId = string;
 
 /** How an Item is counted: in pieces, or in millibuckets for a fluid. */
@@ -181,9 +185,18 @@ export interface Bundle {
 
 export const emptyBundle: Bundle = { items: [], recipes: [], flowsheets: [] };
 
-/** Whether `id` is a Minecraft ID: `namespace:path`, in lowercase. */
+/**
+ * Whether `id` can be an Item's ID: any text with more than spaces in it
+ * (ADR-0009). The Minecraft ID when the player knows it, such as
+ * `minecraft:iron_ingot`, or any other, such as `raw_iron`.
+ */
 export function isItemId(id: string): boolean {
-	return /^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(id);
+	return id.trim() !== "";
+}
+
+/** Whether `name` can be an Item's display name: any text with more than spaces in it. */
+export function isItemName(name: string): boolean {
+	return name.trim() !== "";
 }
 
 /** Whether `amount` can be the amount of an Ingredient or an Output: a whole number above 0. */
@@ -238,6 +251,17 @@ export function parseChance(text: string): number {
 /** What the player sees for an Item: its display name, or its ID when the name is empty. */
 export function displayName(item: Item): string {
 	return item.name.trim() || item.id;
+}
+
+/**
+ * An Item as the player sees it where Items are listed for choosing: its
+ * display name and its ID, such as "Oak Planks (minecraft:oak_planks)", so
+ * Items of the same name differ. Its ID alone when the name is empty or is
+ * the ID.
+ */
+export function nameAndId(item: Item): string {
+	const name = displayName(item);
+	return name === item.id ? name : `${name} (${item.id})`;
 }
 
 /**
@@ -324,19 +348,109 @@ export function flowsheetsUsing(bundle: Bundle, recipe: number): number[] {
 	);
 }
 
-/** Adds `item` to the Bundle's Items, unless an Item with its ID is listed already. */
-export function addItem(bundle: Bundle, item: Item): Bundle {
-	if (bundle.items.some(({ id }) => id === item.id)) return bundle;
-	return { ...bundle, items: [...bundle.items, item] };
+/**
+ * An Item the player adds: its display name, its unit, and the ID the player
+ * typed, if any.
+ */
+export type NewItem = Pick<Item, "name" | "unit"> & { id?: ItemId };
+
+/**
+ * Adds `item` to the Bundle's Items, with an ID made from its name when it has
+ * none (`idFromName`). Nothing changes when its name is empty, or when that
+ * can't be its ID (`itemIdProblem`).
+ */
+export function addItem(bundle: Bundle, item: NewItem): Bundle {
+	const id = item.id ?? idFromName(bundle.items, item.name);
+	if (!isItemName(item.name) || itemIdProblem(bundle.items, id)) return bundle;
+	return {
+		...bundle,
+		items: [...bundle.items, { id, name: item.name, unit: item.unit }],
+	};
 }
 
-/** Changes an Item's display name. */
+/** Why some text can't be an Item's ID: it is empty, or another Item has it. */
+export type ItemIdProblem = "empty" | "taken";
+
+/**
+ * Why `id` can't be the ID of an Item among `items`, if given the one whose ID
+ * is `current`: it is "empty", or another Item has it. Null when it can be.
+ */
+export function itemIdProblem(
+	items: Item[],
+	id: ItemId,
+	current?: ItemId,
+): ItemIdProblem | null {
+	if (!isItemId(id)) return "empty";
+	return id !== current && items.some((item) => item.id === id)
+		? "taken"
+		: null;
+}
+
+/**
+ * The ID a new Item named `name` gets when the player types none: the name in
+ * lower case with `_` for each space, such as `raw_iron` for Raw Iron,
+ * followed by `_2`, `_3`, and so on when one of `items` has that ID already.
+ * Empty when the name is.
+ */
+export function idFromName(items: Item[], name: string): ItemId {
+	const made = name.trim().toLowerCase().replace(/\s/g, "_");
+	if (made === "") return "";
+	const taken = new Set(items.map(({ id }) => id));
+	if (!taken.has(made)) return made;
+	let number = 2;
+	while (taken.has(`${made}_${number}`)) number++;
+	return `${made}_${number}`;
+}
+
+/**
+ * Changes an Item's display name. Another Item can have the same name. Nothing
+ * changes when the name is empty.
+ */
 export function renameItem(bundle: Bundle, id: ItemId, name: string): Bundle {
+	if (!isItemName(name)) return bundle;
 	return {
 		...bundle,
 		items: bundle.items.map((item) =>
 			item.id === id ? { ...item, name } : item,
 		),
+	};
+}
+
+/**
+ * Changes the ID of the Item `from` to `to` everywhere the Bundle refers to
+ * it: its Recipes, and in each Flowsheet its Targets, Streams, connections,
+ * and the Processes fixed by it. The Item keeps its place, its display name,
+ * its unit, and its Default Recipe. Nothing changes when `to` can't be its ID
+ * (`itemIdProblem`).
+ */
+export function changeItemId(bundle: Bundle, from: ItemId, to: ItemId): Bundle {
+	if (from === to || itemIdProblem(bundle.items, to, from)) return bundle;
+	const withNewId = <T extends { item: ItemId }>(use: T): T =>
+		use.item === from ? { ...use, item: to } : use;
+	return {
+		...bundle,
+		items: bundle.items.map((item) =>
+			item.id === from ? { ...item, id: to } : item,
+		),
+		recipes: bundle.recipes.map((recipe) => ({
+			...recipe,
+			ingredients: recipe.ingredients.map(withNewId),
+			outputs: recipe.outputs.map(withNewId),
+		})),
+		flowsheets: bundle.flowsheets.map((flowsheet) => ({
+			...flowsheet,
+			targets: flowsheet.targets.map(withNewId),
+			streams: flowsheet.streams.map(withNewId),
+			processes: flowsheet.processes.map((process) =>
+				process.fixed &&
+				"output" in process.fixed &&
+				process.fixed.output === from
+					? { ...process, fixed: { ...process.fixed, output: to } }
+					: process,
+			),
+			draws: flowsheet.draws.map(withNewId),
+			puts: flowsheet.puts.map(withNewId),
+		})),
 	};
 }
 
