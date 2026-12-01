@@ -17,7 +17,7 @@ import {
 	setDefaultRecipe,
 	setItemUnit,
 } from "../bundle";
-import { buttonClass, primaryButtonClass } from "../styles";
+import { buttonClass, cardClass, primaryButtonClass } from "../styles";
 import type { Edit } from "../url/useBundleInUrl";
 import { useFlowsheetNames } from "../useFlowsheetNames";
 import { useItemText } from "../useItemText";
@@ -77,7 +77,7 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 					{t("recipes.heading")}
 				</h2>
 				{bundle.recipes.length === 0 && editing === null && (
-					<p className="text-gray-600">{t("recipes.empty")}</p>
+					<p className="text-muted">{t("recipes.empty")}</p>
 				)}
 				<ul className="space-y-3">
 					{bundle.recipes.map((recipe, index) => (
@@ -194,7 +194,7 @@ function RecipeCard({
 	);
 
 	return (
-		<article className="rounded-lg border border-gray-300 p-4">
+		<article className={`${cardClass} p-4`}>
 			<div className="flex flex-wrap items-start justify-between gap-2">
 				<div className="flex flex-wrap items-baseline gap-x-2">
 					<h3 className="font-semibold">{recipe.machine}</h3>
@@ -241,7 +241,7 @@ function RecipeCard({
 				<svg
 					viewBox="0 0 16 16"
 					aria-hidden="true"
-					className="mt-1 size-4 text-gray-500"
+					className="mt-1 size-4 text-muted"
 				>
 					<path
 						d="M2 8h11M9 4l4 4-4 4"
@@ -285,12 +285,12 @@ function RecipeCard({
 				</fieldset>
 			)}
 			{defaultFor.length > 0 && (
-				<p className="mt-2 text-sm text-gray-600">
+				<p className="mt-2 text-sm text-muted">
 					{t("recipes.defaultFor", { items: defaultFor.map(nameOf) })}
 				</p>
 			)}
 			{inUse && (
-				<div id={inUseId} className="mt-2 text-sm text-gray-600">
+				<div id={inUseId} className="mt-2 text-sm text-muted">
 					<p>{t("recipes.usedBy", { flowsheets: usedBy.join(", ") })}</p>
 					<p>{t("recipes.inUse")}</p>
 				</div>

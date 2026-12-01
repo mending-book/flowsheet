@@ -68,7 +68,7 @@ export interface GraphEdge {
 	invalid: boolean;
 }
 
-/** A Flowsheet as a graph: what the Design screen draws. */
+/** A Flowsheet as a graph: what the workspace draws. */
 export interface Graph {
 	nodes: GraphNode[];
 	edges: GraphEdge[];

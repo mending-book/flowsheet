@@ -1,32 +1,40 @@
+// The look of shared parts. Their colors are the tokens in index.css.
+
 export const buttonClass =
-	"rounded border border-gray-300 bg-white px-3 py-1 text-sm hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50";
+	"rounded-lg border border-line-strong bg-surface px-3 py-1 text-sm hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50";
 
 export const primaryButtonClass =
-	"rounded bg-blue-600 px-3 py-1 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50";
+	"rounded-lg bg-accent px-3 py-1 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50";
 
-/** A tab, underlined while it is the current one. */
-export function tabClass(current: boolean): string {
-	const look = current
-		? "border-blue-600 text-blue-700"
-		: "border-transparent text-gray-600 hover:text-gray-900";
-	return `-mb-px border-b-2 px-3 py-2 font-medium ${look}`;
-}
+/** A button in the header, as tall as the Flowsheet menu's. */
+export const headerButtonClass =
+	"flex min-h-10 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium hover:bg-hover";
+
+/** A button that reads like a link, such as "+ New Flowsheet". */
+export const textButtonClass =
+	"flex items-center gap-1 rounded-md px-2 py-1 text-sm font-semibold text-accent-ink hover:bg-accent-soft";
+
+/** A square button that shows only an icon, such as a popup's ×. */
+export const iconButtonClass =
+	"flex size-9 shrink-0 items-center justify-center rounded-lg text-ink-soft hover:bg-hover";
 
 /** A text field, with a red border while it has a problem. */
 export function fieldClass(problem = false): string {
-	const border = problem ? "border-red-600" : "border-gray-300";
-	return `rounded border ${border} bg-white px-2 py-1`;
+	const border = problem ? "border-danger-line" : "border-line-strong";
+	return `rounded-md border ${border} bg-surface px-2 py-1`;
 }
 
 /** The text that says what a field's problem is. */
-export const problemClass = "mt-1 text-sm text-red-700";
+export const problemClass = "mt-1 text-sm text-danger";
 
-/**
- * The page's column. Screens keep their content in it; the Design screen's
- * graph alone spans the whole window.
- */
+/** A white card on the slate background. */
+export const cardClass = "rounded-xl border border-line bg-surface shadow-card";
+
+/** A column of text, such as the Recipe screen's. */
 export const columnClass = "mx-auto w-full max-w-3xl";
 
-/** The frame the Flowsheet's graph is drawn in, also while its code loads. */
-export const graphFrameClass =
-	"h-80 w-full overflow-hidden rounded-lg border border-gray-300 bg-gray-50 sm:h-[480px]";
+/**
+ * The frame the Flowsheet's graph is drawn in, also while its code loads. It
+ * fills the space the workspace gives the graph.
+ */
+export const graphFrameClass = "h-full w-full overflow-hidden bg-canvas";

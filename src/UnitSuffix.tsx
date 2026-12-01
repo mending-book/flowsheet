@@ -5,6 +5,6 @@ import type { Unit } from "./bundle";
 export function UnitSuffix({ unit }: { unit: Unit }) {
 	const { t } = useTranslation();
 	return unit === "mB" ? (
-		<span className="text-sm text-gray-600">{t("units.mB")}</span>
+		<span className="text-sm text-muted">{t("units.mB")}</span>
 	) : null;
 }

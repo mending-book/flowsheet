@@ -37,13 +37,13 @@ export function ItemList({
 				{t("items.heading")}
 			</h2>
 			{items.length === 0 ? (
-				<p className="text-gray-600">{t("items.empty")}</p>
+				<p className="text-muted">{t("items.empty")}</p>
 			) : (
 				<>
-					<p className="text-sm text-gray-600">{t("items.hint")}</p>
+					<p className="text-sm text-muted">{t("items.hint")}</p>
 					<table className="w-full text-left text-sm">
 						<thead>
-							<tr className="border-b border-gray-300">
+							<tr className="border-b border-line">
 								<th className="py-1 pr-4 font-medium">{t("items.id")}</th>
 								<th className="py-1 pr-4 font-medium">{t("items.name")}</th>
 								<th className="py-1 pr-4 font-medium">{t("items.unit")}</th>
@@ -54,7 +54,7 @@ export function ItemList({
 						</thead>
 						<tbody>
 							{items.map((item) => (
-								<tr key={item.id} className="border-b border-gray-100">
+								<tr key={item.id} className="border-b border-line">
 									<td className="py-1 pr-4 font-mono break-all">{item.id}</td>
 									<td className="py-1 pr-4">
 										<input

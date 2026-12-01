@@ -1,1 +1,104 @@
 @import "tailwindcss";
+
+/*
+ * The app's look, in one place: white cards on slate, light theme only for
+ * now. Components use these tokens, such as `bg-surface`, `text-muted`, and
+ * `border-line`. Tailwind's own palette is switched off, so a color that isn't
+ * defined here draws nothing. `static` keeps every token as a CSS variable,
+ * also those used only in `var()`, such as the Item colors.
+ */
+@theme static {
+	--color-*: initial;
+	--font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+	/* Cards, popups, fields, and the header. */
+	--color-surface: #ffffff;
+	/* Behind the cards: the left panel and the graph. */
+	--color-canvas: #f8fafc;
+	/* A button or row under the pointer. */
+	--color-hover: #f1f5f9;
+	/* The dot grid behind the graph. */
+	--color-dot: #cbd5e1;
+
+	/* Text, and text that says less. */
+	--color-ink: #0f172a;
+	--color-ink-soft: #334155;
+	--color-muted: #475569;
+
+	/* The borders of cards, and of fields and buttons. */
+	--color-line: #e2e8f0;
+	--color-line-strong: #cbd5e1;
+	/* The graph's lines. */
+	--color-edge: #64748b;
+
+	/*
+	 * What the player acts on: main buttons, links, what is current. Text on
+	 * the accent, or on ink, is `on-accent`.
+	 */
+	--color-accent: #2563eb;
+	--color-accent-hover: #1d4ed8;
+	--color-accent-ink: #1d4ed8;
+	--color-accent-soft: #eff6ff;
+	--color-accent-line: #93c5fd;
+	--color-on-accent: #ffffff;
+
+	/* Problems, and what can't be undone. */
+	--color-danger: #b91c1c;
+	--color-danger-line: #dc2626;
+	--color-danger-soft: #fef2f2;
+
+	/* What the player gathers, the Targets, and Streams. */
+	--color-gather: #b45309;
+	--color-gather-line: #f59e0b;
+	--color-gather-soft: #fffbeb;
+	--color-target: #047857;
+	--color-target-line: #059669;
+	--color-target-soft: #ecfdf5;
+	--color-stream-line: #0ea5e9;
+	--color-stream-soft: #f0f9ff;
+
+	/* A Machine's icon. */
+	--color-machine: #475569;
+
+	/*
+	 * The colors an Item's icon is picked from by its ID (`itemIcon` in
+	 * icon.ts, which knows how many there are). The wooden tools' Items get
+	 * 6 (Oak Log), 8 (Oak Planks), 12 (Stick), 0 (Wooden Pickaxe), and
+	 * 3 (Wooden Sword).
+	 */
+	--color-item-0: #2563eb;
+	--color-item-1: #dc2626;
+	--color-item-2: #0d9488;
+	--color-item-3: #7c3aed;
+	--color-item-4: #ea580c;
+	--color-item-5: #0891b2;
+	--color-item-6: #92400e;
+	--color-item-7: #db2777;
+	--color-item-8: #d97706;
+	--color-item-9: #16a34a;
+	--color-item-10: #c026d3;
+	--color-item-11: #4f46e5;
+	--color-item-12: #65a30d;
+
+	--shadow-card: 0 1px 3px rgb(15 23 42 / 0.08);
+	--shadow-popup: 0 12px 32px rgb(15 23 42 / 0.18);
+}
+
+:root {
+	color-scheme: light;
+}
+
+body {
+	background-color: var(--color-canvas);
+	color: var(--color-ink);
+}
+
+/* The dots behind the graph, also where there is no graph yet. */
+@utility dot-grid {
+	background-image: radial-gradient(
+		circle,
+		var(--color-dot) 1.5px,
+		transparent 1.5px
+	);
+	background-size: 20px 20px;
+}
