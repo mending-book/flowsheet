@@ -44,7 +44,7 @@ export interface SavedDraft {
 }
 
 /** Which rows of a draft: its Ingredients or its Outputs. */
-export type Rows = "ingredients" | "outputs";
+export type RowKind = "ingredients" | "outputs";
 
 /**
  * Why a draft can't be saved: it has no Machine; the row at `index` of `rows`
@@ -54,7 +54,7 @@ export type Rows = "ingredients" | "outputs";
  */
 export type DraftProblem =
 	| { problem: "machine" }
-	| { problem: "amount"; rows: Rows; index: number }
+	| { problem: "amount"; rows: RowKind; index: number }
 	| { problem: "chance"; index: number }
 	| { problem: "output" };
 
@@ -62,12 +62,12 @@ export type DraftProblem =
  * Why a row is left out of the saved Recipe: it names no Item, its amount is
  * 0, or its chance is 0%.
  */
-export type LeftOut = "item" | "amount" | "chance";
+export type LeftOutReason = "item" | "amount" | "chance";
 
 /** A row as saving reads it: what it saves, why it is left out, or what is wrong with it. */
-type Reading =
+type RowReading =
 	| { kept: Output }
-	| { leftOut: LeftOut }
+	| { leftOut: LeftOutReason }
 	| { wrong: ("amount" | "chance")[] };
 
 /**
@@ -84,7 +84,7 @@ export function recipeFromDraft(
 
 	const idOf = newItemIds(items, draft);
 	const newItems = new Map<ItemId, Item>();
-	const read = (rows: Rows, drafted: (IngredientRow | OutputRow)[]) =>
+	const read = (rows: RowKind, drafted: (IngredientRow | OutputRow)[]) =>
 		drafted.flatMap((row, index): Output[] => {
 			const reading = readRow(row, idOf);
 			if ("kept" in reading) {
@@ -132,7 +132,7 @@ export function newItemIds(
 ): (name: string) => ItemId {
 	const made = new Map<ItemId, ItemId>();
 	const taken = [...items];
-	const unmade = (name: string) =>
+	const idOf = (name: string) =>
 		made.get(idFromName([], name)) ?? idFromName(taken, name);
 	for (const { item } of [...draft.ingredients, ...draft.outputs]) {
 		const key = item && "newName" in item ? idFromName([], item.newName) : "";
@@ -142,14 +142,14 @@ export function newItemIds(
 			taken.push({ id, name: item.newName, unit: "pieces" });
 		}
 	}
-	return unmade;
+	return idOf;
 }
 
 /**
  * Why `row` is left out of the saved Recipe, or null when it isn't: also
  * while its amount or chance has a problem to fix.
  */
-export function leftOut(row: IngredientRow | OutputRow): LeftOut | null {
+export function leftOut(row: IngredientRow | OutputRow): LeftOutReason | null {
 	const reading = readRow(row, () => "");
 	return "leftOut" in reading ? reading.leftOut : null;
 }
@@ -158,7 +158,7 @@ export function leftOut(row: IngredientRow | OutputRow): LeftOut | null {
 function readRow(
 	row: IngredientRow | OutputRow,
 	idOf: (name: string) => ItemId,
-): Reading {
+): RowReading {
 	const { item } = row;
 	if (item === null || ("newName" in item && !isItemName(item.newName))) {
 		return { leftOut: "item" };
@@ -204,8 +204,9 @@ function chanceOf(text: string): number | "always" | null {
 
 /**
  * What the Item dropdown lists for `search`: the Items whose display name or
- * ID has it in it, ignoring case, and whether it offers to add a new Item by
- * that name, which it does unless an Item's name or ID is the search.
+ * ID has it in it, ignoring case, first those whose name or ID is the search;
+ * and whether it offers to add a new Item by that name, which it does unless
+ * an Item's name or ID is the search.
  */
 export function itemChoices(
 	items: Item[],
@@ -215,10 +216,11 @@ export function itemChoices(
 	if (searched === "") return { items, offersNewItem: false };
 	const texts = (item: Item) =>
 		[displayName(item), item.id].map((text) => text.toLowerCase());
-	return {
-		items: items.filter((item) =>
-			texts(item).some((text) => text.includes(searched)),
-		),
-		offersNewItem: !items.some((item) => texts(item).includes(searched)),
-	};
+	const isSearched = (item: Item) => texts(item).includes(searched);
+	const others = items.filter(
+		(item) =>
+			!isSearched(item) && texts(item).some((text) => text.includes(searched)),
+	);
+	const exact = items.filter(isSearched);
+	return { items: [...exact, ...others], offersNewItem: exact.length === 0 };
 }

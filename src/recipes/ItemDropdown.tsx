@@ -111,7 +111,7 @@ function ChosenItem({
 				{t("recipe.newItem")}
 			</span>
 			<span className="shrink-0 font-mono text-xs text-gray-500">
-				{t("recipe.newItemId", { id: newItemId(item.newName) })}
+				{t("recipe.idInParentheses", { id: newItemId(item.newName) })}
 			</span>
 		</span>
 	);
@@ -164,7 +164,7 @@ function ItemPanel({
 	return (
 		<div
 			id={id}
-			className="order-last basis-full rounded border border-gray-300 bg-white p-2 shadow-sm"
+			className="order-last flex max-h-[200px] basis-full flex-col rounded border border-gray-300 bg-white p-2 shadow-sm"
 		>
 			<input
 				ref={searchRef}
@@ -189,7 +189,7 @@ function ItemPanel({
 				spellCheck={false}
 				className={`${fieldClass()} w-full`}
 			/>
-			<ul className="mt-1 max-h-[200px] overflow-y-auto">
+			<ul className="mt-1 min-h-0 flex-1 overflow-y-auto">
 				{offersNewItem && (
 					<li>
 						<button

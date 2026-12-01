@@ -43,7 +43,8 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 	/** What the last save says it did besides saving the Recipe, such as adding new Items. */
 	const [notice, setNotice] = useState<string | null>(null);
 	/** The new Recipe the editor is open on, if it is. */
-	const adding = typeof editing === "object" ? editing : null;
+	const adding =
+		editing !== null && typeof editing === "object" ? editing : null;
 
 	const startEditing = (at: Editing) => {
 		setEditing(at);

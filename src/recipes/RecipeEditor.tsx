@@ -17,9 +17,9 @@ import {
 	newItemIds,
 	type OutputRow,
 	type RowItem,
+	type RowKind,
 	recipeFromDraft,
 	type SavedDraft,
-	type Rows as WhichRows,
 } from "./recipeDraft";
 
 /** A row of the editor, with the key React tells it apart by. */
@@ -239,7 +239,7 @@ function Rows<Row extends Keyed<IngredientRow | OutputRow>>({
 	openRow,
 	onOpenRow,
 }: {
-	which: WhichRows;
+	which: RowKind;
 	heading: string;
 	add: string;
 	rows: Row[];

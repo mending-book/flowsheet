@@ -305,6 +305,18 @@ describe("itemChoices", () => {
 		expect(itemChoices(items, "MINECRAFT:STICK").offersNewItem).toBe(false);
 	});
 
+	it("lists first the Items whose name or ID is the search, so Enter chooses them", () => {
+		const withSlab: Item[] = [
+			{ id: "minecraft:oak_slab", name: "Oak Log Slab", unit: "pieces" },
+			...items,
+		];
+		const listed = (search: string) =>
+			itemChoices(withSlab, search).items.map(({ id }) => id);
+		expect(listed("oak log")).toEqual([log, "minecraft:oak_slab"]);
+		expect(listed("minecraft:oak_log")).toEqual([log]);
+		expect(listed("oak")).toEqual(["minecraft:oak_slab", log, planks]);
+	});
+
 	it("matches an Item with no name by its ID", () => {
 		const unnamed: Item[] = [{ id: "raw_iron", name: "", unit: "pieces" }];
 		expect(itemChoices(unnamed, "raw_iron")).toEqual({

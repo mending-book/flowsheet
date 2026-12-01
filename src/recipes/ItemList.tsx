@@ -49,7 +49,7 @@ export function ItemList({
 	onDelete: (id: ItemId) => void;
 }) {
 	const { t } = useTranslation();
-	const { nameOf } = useItemText(items);
+	const { nameAndIdOf } = useItemText(items);
 
 	return (
 		<section aria-labelledby="items-heading" className="space-y-3">
@@ -108,7 +108,7 @@ export function ItemList({
 											onClick={() => onNewRecipe(item.id)}
 											disabled={newRecipeDisabled}
 											aria-label={t("items.newRecipeFor", {
-												item: nameOf(item.id),
+												item: nameAndIdOf(item.id),
 											})}
 											className={buttonClass}
 										>

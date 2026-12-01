@@ -55,7 +55,7 @@ export const en = {
 		searchItems: "Search by name or ID",
 		newItemOf: '+ New Item "{{name}}" ({{id}})',
 		newItem: "New Item",
-		newItemId: "({{id}})",
+		idInParentheses: "({{id}})",
 		typeNewItem: "Type a name to add a new Item.",
 		amount: "Amount",
 		amountOf: "{{amount}} × {{item}}",
