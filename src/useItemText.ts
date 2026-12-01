@@ -5,6 +5,7 @@ import {
 	type Ingredient,
 	type Item,
 	type ItemId,
+	nameAndId,
 	type Output,
 	type Recipe,
 	type Stream,
@@ -24,10 +25,16 @@ export function useItemText(items: Item[]) {
 export function itemText(items: Item[], t: TFunction) {
 	const byId = new Map(items.map((item) => [item.id, item]));
 
-	const nameOf = (id: ItemId) => {
+	/** The Item `id` as `write` writes it, or its ID when it isn't listed yet. */
+	const writeItem = (id: ItemId, write: (item: Item) => string) => {
 		const item = byId.get(id);
-		return item ? displayName(item) : id;
+		return item ? write(item) : id;
 	};
+
+	const nameOf = (id: ItemId) => writeItem(id, displayName);
+
+	/** An Item where Items are listed for choosing: its name and its ID. */
+	const nameAndIdOf = (id: ItemId) => writeItem(id, nameAndId);
 
 	/** How an Item is counted. One that isn't listed yet is counted in pieces. */
 	const unitOf = (id: ItemId): Unit => byId.get(id)?.unit ?? "pieces";
@@ -85,6 +92,7 @@ export function itemText(items: Item[], t: TFunction) {
 
 	return {
 		nameOf,
+		nameAndIdOf,
 		unitOf,
 		iconOf,
 		amountText,

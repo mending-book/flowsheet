@@ -36,6 +36,7 @@ import {
 	type Flowsheet,
 	fixedAmount,
 	type ItemId,
+	isAtIngredient,
 	recipesMaking,
 	replaceTarget,
 } from "../bundle";
@@ -559,8 +560,11 @@ function KindAndAmount({
 	flowsheet,
 }: { node: NodeOf<"input" | "target"> } & Drawn) {
 	const { t } = useTranslation();
-	const { resultText } = useResultText(bundle, flowsheet);
-	const text = resultText(node);
+	const { gatheredText, resultText } = useResultText(bundle, flowsheet);
+	const text =
+		node.kind === "input" && isAtIngredient(node)
+			? gatheredText(node)
+			: resultText(node);
 	return (
 		<>
 			<span className="text-xs text-ink-soft">{t(`graph.${node.kind}`)}</span>

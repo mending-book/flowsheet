@@ -7,7 +7,6 @@ import {
 	changeFlowsheet,
 	changeMode,
 	changeRateUnit,
-	displayName,
 	emptyFlowsheet,
 	type Flowsheet,
 	firstStream,
@@ -16,6 +15,7 @@ import {
 	isPutInto,
 	type Mode,
 	modes,
+	nameAndId,
 	parseTargetAmount,
 	type RateUnit,
 	rateUnits,
@@ -390,7 +390,7 @@ function ItemOptions({
 			)}
 			{items.map((item) => (
 				<option key={item.id} value={item.id}>
-					{displayName(item)}
+					{nameAndId(item)}
 				</option>
 			))}
 		</>
@@ -652,8 +652,14 @@ function Results({
 }) {
 	const { t } = useTranslation();
 	const { iconOf, recipeText, streamName } = useItemText(bundle.items);
-	const { perUnit, processName, resultText, quantityText, runsText } =
-		useResultText(bundle, flowsheet);
+	const {
+		perUnit,
+		processName,
+		resultText,
+		gatheredText,
+		quantityText,
+		runsText,
+	} = useResultText(bundle, flowsheet);
 
 	return (
 		<>
@@ -673,6 +679,24 @@ function Results({
 								bundle={bundle}
 								flowsheet={flowsheet}
 								input={input}
+								onExpand={actions.expand}
+								className="ml-8"
+							/>
+						</li>
+					))}
+					{solution.gathered.map((gathered) => (
+						<li
+							key={`${gathered.process} ${gathered.item}`}
+							className="space-y-1"
+						>
+							<p title={gathered.item} className="flex items-center gap-2">
+								<IconTile icon={iconOf(gathered.item)} />
+								{gatheredText(gathered)}
+							</p>
+							<MakeInput
+								bundle={bundle}
+								flowsheet={flowsheet}
+								input={gathered}
 								onExpand={actions.expand}
 								className="ml-8"
 							/>

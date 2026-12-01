@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
 	addFlowsheet,
+	addItem,
 	addRecipe,
 	addTarget,
 	type Bundle,
 	canChangeMode,
 	changeFlowsheet,
+	changeItemId,
 	changeMode,
 	choosableOutputs,
 	defaultRecipe,
@@ -14,16 +16,23 @@ import {
 	deleteRecipe,
 	emptyBundle,
 	emptyFlowsheet,
+	expandIngredient,
 	expandItem,
 	type Flowsheet,
+	fixProcess,
+	fixStream,
 	flowsheetsOf,
-	flowsheetsUsing,
 	type ItemId,
+	isItemName,
+	itemIdProblem,
+	nameAndId,
 	outputStream,
 	parseFixedAmount,
 	type Recipe,
+	removeProcess,
 	removeTarget,
 	renameFlowsheet,
+	renameItem,
 	replaceRecipe,
 	replaceTarget,
 	setDefaultRecipe,
@@ -40,12 +49,15 @@ import {
 	makePickaxe,
 	makePlanks,
 	makeSticks,
+	makeSword,
 	pickaxe,
 	pickaxeFlowsheet,
 	planks,
 	separateSticks,
 	stick,
+	sword,
 	target,
+	woodenTools,
 	woodworking,
 } from "./testing/woodworking";
 
@@ -184,6 +196,196 @@ const zincLine = flowsheetOf(
 function bundleWith(...flowsheets: Flowsheet[]): Bundle {
 	return { ...recipes.reduce(addRecipe, emptyBundle), flowsheets };
 }
+
+describe("an Item listed for choosing", () => {
+	it("shows its display name and its ID, so Items of the same name differ", () => {
+		const copperIngots = [
+			{ id: "minecraft:copper_ingot", name: "Copper Ingot", unit: "pieces" },
+			{ id: "thermal:copper_ingot", name: "Copper Ingot", unit: "pieces" },
+		] as const;
+
+		expect(copperIngots.map(nameAndId)).toEqual([
+			"Copper Ingot (minecraft:copper_ingot)",
+			"Copper Ingot (thermal:copper_ingot)",
+		]);
+	});
+
+	it("shows only its ID when it has no display name", () => {
+		expect(nameAndId({ id: "raw_iron", name: " ", unit: "pieces" })).toBe(
+			"raw_iron",
+		);
+	});
+});
+
+describe("an Item the player adds", () => {
+	it("gets an ID made from its name when the player types none", () => {
+		const added = addItem(emptyBundle, { name: "Raw Iron", unit: "pieces" });
+
+		expect(added.items).toEqual([
+			{ id: "raw_iron", name: "Raw Iron", unit: "pieces" },
+		]);
+	});
+
+	it("gets a numbered ID when an Item has the one made from its name", () => {
+		const added = [1, 2, 3].reduce(
+			(bundle) => addItem(bundle, { name: "Raw Iron", unit: "pieces" }),
+			emptyBundle,
+		);
+
+		expect(added.items.map(({ id }) => id)).toEqual([
+			"raw_iron",
+			"raw_iron_2",
+			"raw_iron_3",
+		]);
+	});
+
+	it("keeps the ID the player types", () => {
+		const added = addItem(emptyBundle, {
+			id: "minecraft:raw_iron",
+			name: "Raw Iron",
+			unit: "pieces",
+		});
+
+		expect(added.items).toEqual([
+			{ id: "minecraft:raw_iron", name: "Raw Iron", unit: "pieces" },
+		]);
+	});
+
+	it("isn't added with another Item's ID", () => {
+		const bundle = addItem(emptyBundle, { name: "Raw Iron", unit: "pieces" });
+
+		expect(
+			addItem(bundle, { id: "raw_iron", name: "Iron Ore", unit: "pieces" }),
+		).toBe(bundle);
+	});
+
+	it("isn't added without a name, even with an ID", () => {
+		expect(isItemName(" ")).toBe(false);
+		expect(
+			addItem(emptyBundle, { id: "raw_iron", name: " ", unit: "pieces" }),
+		).toBe(emptyBundle);
+	});
+});
+
+describe("an Item's name the player changes", () => {
+	const bundle = addItem(emptyBundle, { name: "Raw Iron", unit: "pieces" });
+
+	it("can be any name, even another Item's", () => {
+		const renamed = renameItem(
+			addItem(bundle, { name: "Iron Ore", unit: "pieces" }),
+			"iron_ore",
+			"Raw Iron",
+		);
+
+		expect(renamed.items.map(({ name }) => name)).toEqual([
+			"Raw Iron",
+			"Raw Iron",
+		]);
+	});
+
+	it("isn't applied when the new name is empty", () => {
+		expect(renameItem(bundle, "raw_iron", " ")).toBe(bundle);
+	});
+});
+
+/**
+ * The wooden pickaxe, with `id` as the ID of its Planks: Recipes that make and
+ * use them, the second as their Default Recipe, a Flowsheet with a Target of
+ * them and a fixed Stream of them, and one in rate mode with a Process fixed
+ * by the Planks it makes.
+ */
+function pickaxeWithPlanks(id: ItemId): Bundle {
+	const recipes = [
+		crafting([[log, 1]], [[id, 4]]),
+		crafting(
+			[[log, 1]],
+			[
+				[id, 6],
+				[sawdust, 1],
+			],
+		),
+		crafting([[id, 2]], [[stick, 4]]),
+		crafting(
+			[
+				[id, 3],
+				[stick, 2],
+			],
+			[[pickaxe, 1]],
+		),
+	];
+	const [craftPlanks, sawPlanks, craftSticks, craftPickaxe] = [0, 1, 2, 3];
+	const bundle = renameItem(
+		setDefaultRecipe(recipes.reduce(addRecipe, emptyBundle), id, sawPlanks),
+		id,
+		"Oak Planks",
+	);
+	const total = fixStream(
+		flowsheetOf(
+			{
+				targets: [target([pickaxe, 1], 1), target([id, 2], 8)],
+				processes: [
+					fills(
+						craftPickaxe,
+						[pickaxe, 1],
+						[
+							[id, 1],
+							[stick, 1],
+						],
+					),
+					fills(craftSticks, [stick, 1], [[id, 1]]),
+					fills(craftPlanks, [id, 1], [[log, 1]]),
+					fills(sawPlanks, [id, 2], [[log, 1]]),
+				],
+			},
+			bundle.recipes,
+		),
+		{ item: id, stream: 1 },
+		Fraction.of(12),
+	);
+	const rate = fixProcess(
+		flowsheetOf(
+			{
+				mode: "rate",
+				targets: [target([id, 1], 30)],
+				processes: [fills(sawPlanks, [id, 1], [[log, 1]])],
+			},
+			bundle.recipes,
+		),
+		0,
+		{ output: id, rate: Fraction.of(30) },
+		bundle.recipes,
+	);
+	return { ...bundle, flowsheets: [total, rate] };
+}
+
+describe("an Item's ID the player changes", () => {
+	it("changes everywhere the Bundle refers to the Item", () => {
+		const changed = changeItemId(pickaxeWithPlanks(planks), planks, "planks");
+
+		expect(changed).toEqual(pickaxeWithPlanks("planks"));
+	});
+
+	it("isn't applied when another Item has the new ID, and says why", () => {
+		const bundle = pickaxeWithPlanks(planks);
+
+		expect(itemIdProblem(bundle.items, stick, planks)).toBe("taken");
+		expect(changeItemId(bundle, planks, stick)).toBe(bundle);
+	});
+
+	it("isn't applied when the new ID is empty, and says why", () => {
+		const bundle = pickaxeWithPlanks(planks);
+
+		expect(itemIdProblem(bundle.items, " ", planks)).toBe("empty");
+		expect(changeItemId(bundle, planks, " ")).toBe(bundle);
+	});
+
+	it("can be the ID the Item has already", () => {
+		const bundle = pickaxeWithPlanks(planks);
+
+		expect(itemIdProblem(bundle.items, planks, planks)).toBeNull();
+		expect(changeItemId(bundle, planks, planks)).toBe(bundle);
+	});
+});
 
 describe("Default Recipe", () => {
 	it("is the first Recipe that makes the Item, until the player chooses one", () => {
@@ -402,19 +604,65 @@ describe("a Fixed amount the player types", () => {
 });
 
 describe("a Recipe", () => {
-	it("lists the Flowsheets that use it, in their order", () => {
-		const bundle = bundleWith(brassLine, emptyFlowsheet, zincLine);
-		expect(flowsheetsUsing(bundle, mixBrass)).toEqual([0]);
-		expect(flowsheetsUsing(bundle, crushZinc)).toEqual([0, 2]);
-		expect(flowsheetsUsing(bundle, smeltZinc)).toEqual([]);
+	it("is deleted with its Processes, and the Processes that only fed them", () => {
+		const deleted = deleteRecipe(bundleWith(brassLine), mixBrass);
+
+		expect(deleted.flowsheets).toEqual([
+			flowsheetOf({ targets: [target([brass, 1], 64)] }, deleted.recipes),
+		]);
 	});
 
-	it("can't be deleted while a Flowsheet uses it, whichever Flowsheet that is", () => {
-		const bundle = bundleWith(emptyFlowsheet, zincLine);
-		expect(deleteRecipe(bundle, crushZinc)).toEqual(bundle);
+	it("is deleted with its Processes in every Flowsheet, while the Processes they fed stay", () => {
+		const deleted = deleteRecipe(
+			bundleWith(brassLine, emptyFlowsheet, zincLine),
+			crushZinc,
+		);
+
+		expect(deleted.recipes.map((recipe) => recipe.machine)).toEqual([
+			"Mixing (Heated)",
+			"Furnace",
+		]);
+		expect(deleted.flowsheets).toEqual([
+			flowsheetOf(
+				{
+					targets: [target([brass, 1], 64)],
+					processes: [
+						fills(
+							mixBrass,
+							[brass, 1],
+							[
+								[copper, 1],
+								[zincIngot, 1],
+							],
+						),
+					],
+				},
+				deleted.recipes,
+			),
+			emptyFlowsheet,
+			flowsheetOf({ targets: [target([zincIngot, 1], 16)] }, deleted.recipes),
+		]);
 	});
 
-	it("can be deleted when no Flowsheet uses it, and every Process keeps its own Recipe", () => {
+	it("is deleted as when the player removes its Processes, so a Process no Target needed before goes too", () => {
+		// The sword was a Target too, and the player removed it.
+		const bundle = bundleOfTools({
+			...woodenTools,
+			targets: [target([pickaxe, 1], 1)],
+		});
+		const removed = changeFlowsheet(bundle, 0, (flowsheet) =>
+			removeProcess(flowsheet, 0),
+		);
+
+		const deleted = deleteRecipe(bundle, makePickaxe);
+
+		expect(deleted.flowsheets).toEqual([
+			flowsheetOf({ targets: [target([pickaxe, 1], 1)] }, deleted.recipes),
+		]);
+		expect(deleted.flowsheets).toEqual(removed.flowsheets);
+	});
+
+	it("leaves the Flowsheets that don't use it as they were, each Process keeping its own Recipe", () => {
 		const smeltedZincLine = flowsheetOf(
 			{
 				name: "제련",
@@ -442,7 +690,7 @@ describe("making an Input with a Recipe", () => {
 	/** A Bundle of the wooden tools whose Flowsheet takes 1 pickaxe from Wooden Pickaxe 1. */
 	const pickaxeTarget = bundleOfTools({ targets: [target([pickaxe, 1], 1)] });
 
-	it("adds a Process that puts its Output into the Input's Stream, and draws each Ingredient from a new Stream when its Item has none", () => {
+	it("adds a Process that puts its Output into the Input's Stream, and gathers each Ingredient whose Item has no Stream", () => {
 		const made = expandItem(
 			pickaxeTarget,
 			0,
@@ -452,50 +700,35 @@ describe("making an Input with a Recipe", () => {
 		);
 
 		expect(made.flowsheets[0]).toMatchObject({
-			streams: [
-				{ item: pickaxe, stream: 1 },
-				{ item: planks, stream: 1 },
-				{ item: stick, stream: 1 },
-			],
+			streams: [{ item: pickaxe, stream: 1 }],
 			processes: [{ recipe: makePickaxe }],
-			draws: [
-				{ process: 0, item: planks, stream: 1 },
-				{ process: 0, item: stick, stream: 1 },
-			],
+			draws: [],
 			puts: [{ process: 0, item: pickaxe, stream: 1 }],
 		});
 	});
 
 	it("draws an Ingredient from its Item's first Stream, or from the Stream the player picks", () => {
-		const withSticks = bundleOfTools(separateSticks);
-		const expand = (draws: Record<ItemId, number>) =>
+		/** The Streams the new Process's Ingredients draw from, after making Oak Planks 1 in `bundle`. */
+		const drawn = (bundle: Bundle, draws: Record<ItemId, number>) =>
 			expandItem(
-				withSticks,
+				bundle,
 				0,
 				{ item: planks, stream: 1 },
 				makePlanks,
 				draws,
-			).flowsheets[0]?.draws.at(-1);
+			).flowsheets[0]?.draws.filter(({ process }) => process === 4);
 		const logs = bundleOfTools({
 			...separateSticks,
 			targets: [...(separateSticks.targets ?? []), target([log, 2], 1)],
 		});
 
-		expect(expand({})).toEqual({ process: 4, item: log, stream: 1 });
-		expect(
-			expandItem(
-				logs,
-				0,
-				{ item: planks, stream: 1 },
-				makePlanks,
-				{},
-			).flowsheets[0]?.draws.at(-1),
-		).toEqual({ process: 4, item: log, stream: 2 });
-		expect(
-			expandItem(logs, 0, { item: planks, stream: 1 }, makePlanks, {
-				[log]: 3,
-			}).flowsheets[0]?.draws.at(-1),
-		).toEqual({ process: 4, item: log, stream: 3 });
+		expect(drawn(logs, {})).toEqual([{ process: 4, item: log, stream: 2 }]);
+		expect(drawn(logs, { [log]: 3 })).toEqual([
+			{ process: 4, item: log, stream: 3 },
+		]);
+		expect(drawn(bundleOfTools(separateSticks), { [log]: 1 })).toEqual([
+			{ process: 4, item: log, stream: 1 },
+		]);
 	});
 
 	it("puts every other Output into a new Stream of its Item", () => {
@@ -515,7 +748,7 @@ describe("making an Input with a Recipe", () => {
 		]);
 	});
 
-	it("makes a Recipe that makes its own Ingredient draw it from one Stream and put it into another", () => {
+	it("gathers the Ingredient of a Recipe that makes its own Ingredient, rather than drawing it from the Stream it puts into", () => {
 		const made = expandItem(
 			bundleOf([treeFarm], { targets: [target([log, 1], 9)] }),
 			0,
@@ -523,14 +756,80 @@ describe("making an Input with a Recipe", () => {
 			0,
 			{},
 		);
+		const replanting = expandItem(
+			bundleOf([treeFarm], {
+				targets: [target([log, 1], 9), target([sapling, 1], 1)],
+			}),
+			0,
+			{ item: log, stream: 1 },
+			0,
+			{},
+		);
 
 		expect(made.flowsheets[0]).toMatchObject({
+			draws: [],
+			puts: [
+				{ process: 0, item: log, stream: 1 },
+				{ process: 0, item: sapling, stream: 1 },
+			],
+		});
+		expect(replanting.flowsheets[0]).toMatchObject({
 			draws: [{ process: 0, item: sapling, stream: 1 }],
 			puts: [
 				{ process: 0, item: log, stream: 1 },
 				{ process: 0, item: sapling, stream: 2 },
 			],
 		});
+	});
+
+	it("makes a gathered Ingredient into a new Stream only it draws from, which the new Process's own Ingredient of that Item doesn't draw from", () => {
+		const farm = expandItem(
+			bundleOf([treeFarm], { targets: [target([log, 1], 9)] }),
+			0,
+			{ item: log, stream: 1 },
+			0,
+			{},
+		);
+		const saplings = { process: 0, item: sapling };
+
+		const made = expandIngredient(farm, 0, saplings, 0, {});
+
+		expect(made.flowsheets[0]).toMatchObject({
+			streams: [
+				{ item: log, stream: 1 },
+				{ item: sapling, stream: 1 },
+				{ item: sapling, stream: 2 },
+				{ item: log, stream: 2 },
+			],
+			draws: [
+				{ process: 1, item: sapling, stream: 1 },
+				{ process: 0, item: sapling, stream: 2 },
+			],
+			puts: [
+				{ process: 0, item: log, stream: 1 },
+				{ process: 0, item: sapling, stream: 1 },
+				{ process: 1, item: log, stream: 2 },
+				{ process: 1, item: sapling, stream: 2 },
+			],
+		});
+		// It is no longer gathered, so it can't be made again.
+		expect(expandIngredient(made, 0, saplings, 0, {})).toBe(made);
+	});
+
+	it("makes a gathered Ingredient only with a Recipe that makes its Item, and makes that the Item's Default Recipe", () => {
+		const twoWays = bundleOf(
+			[...woodworking, crafting([[log, 1]], [[stick, 16]])],
+			{
+				targets: [target([pickaxe, 1], 1)],
+				processes: [fills(makePickaxe, [pickaxe, 1], [])],
+			},
+		);
+		const sticks = { process: 0, item: stick };
+
+		expect(expandIngredient(twoWays, 0, sticks, makePlanks, {})).toBe(twoWays);
+		expect(
+			defaultRecipe(expandIngredient(twoWays, 0, sticks, 4, {}), stick),
+		).toBe(4);
 	});
 
 	it("adds another Process to a Stream that a Process already puts into", () => {
@@ -641,6 +940,44 @@ describe("a Recipe the player edits", () => {
 		});
 	});
 
+	it("gathers an Ingredient it gains whose Item has no Stream, and leaves a gathered Ingredient gathered", () => {
+		// The pickaxe gathers its Sticks, though Sticks 1 feeds the sword.
+		const gathering = bundleOfTools({
+			targets: [target([pickaxe, 1], 1), target([sword, 1], 1)],
+			processes: [
+				fills(makePickaxe, [pickaxe, 1], [[planks, 1]]),
+				fills(
+					makeSword,
+					[sword, 1],
+					[
+						[planks, 1],
+						[stick, 1],
+					],
+				),
+				fills(makeSticks, [stick, 1], [[planks, 1]]),
+			],
+		});
+		const coal = "minecraft:coal";
+
+		const edited = replaceRecipe(
+			gathering,
+			makePickaxe,
+			crafting(
+				[
+					[planks, 3],
+					[stick, 2],
+					[coal, 1],
+				],
+				[[pickaxe, 1]],
+			),
+		);
+
+		expect(edited.flowsheets[0]?.draws).toEqual(gathering.flowsheets[0]?.draws);
+		expect(edited.flowsheets[0]?.streams).toEqual(
+			gathering.flowsheets[0]?.streams,
+		);
+	});
+
 	it("connects an Output it gains into a new Stream of its Item", () => {
 		const edited = replaceRecipe(
 			pickaxes,
@@ -684,15 +1021,86 @@ describe("a Recipe the player edits", () => {
 		]);
 		expect(again.flowsheets[0]?.puts).toEqual(without.flowsheets[0]?.puts);
 	});
+});
 
-	it("keeps the Item of a connection it no longer has from being deleted", () => {
-		const ladder = "minecraft:ladder";
-		const without = replaceRecipe(
-			pickaxes,
-			makeSticks,
-			crafting([[planks, 2]], [[ladder, 1]]),
+describe("deleting an Item", () => {
+	it("deletes every Recipe that makes or uses it, and the Processes of those Recipes", () => {
+		const deleted = deleteItem(bundleOfTools(woodenTools), planks);
+
+		expect(deleted.recipes).toEqual([]);
+		expect(deleted.items.map(({ id }) => id)).toEqual([
+			log,
+			stick,
+			pickaxe,
+			sword,
+		]);
+		expect(deleted.flowsheets).toEqual([
+			flowsheetOf(
+				{ targets: [target([pickaxe, 1], 1), target([sword, 1], 1)] },
+				[],
+			),
+		]);
+	});
+
+	it("deletes its Targets and Streams, and the Processes that led only to them", () => {
+		const bundle = bundleOfTools({
+			targets: [
+				target([planks, 1], 8),
+				target([pickaxe, 1], 1),
+				target([stick, 1], 4),
+			],
+			processes: [
+				fills(
+					makePickaxe,
+					[pickaxe, 1],
+					[
+						[planks, 1],
+						[stick, 1],
+					],
+				),
+				fills(makeSticks, [stick, 1], [[planks, 1]]),
+				fills(makePlanks, [planks, 1], [[log, 1]]),
+			],
+		});
+
+		const deleted = deleteItem(bundle, stick);
+
+		expect(deleted.recipes).toEqual([woodworking[makePlanks]]);
+		expect(deleted.flowsheets).toEqual([
+			flowsheetOf(
+				{
+					targets: [target([planks, 1], 8), target([pickaxe, 1], 1)],
+					processes: [fills(makePlanks, [planks, 1], [[log, 1]])],
+				},
+				deleted.recipes,
+			),
+		]);
+	});
+
+	it("deletes a connection to it that a Process's Recipe no longer has", () => {
+		// The pickaxe Recipe was edited to need no Sticks, so its Process still
+		// draws from Stick 1, carrying nothing.
+		const edited = replaceRecipe(
+			bundleOfTools(pickaxeFlowsheet),
+			makePickaxe,
+			crafting([[planks, 3]], [[pickaxe, 1]]),
 		);
 
-		expect(deleteItem(without, stick)).toEqual(without);
+		const deleted = deleteItem(edited, stick);
+
+		// The Stick and sword Recipes are deleted, so the pickaxe Recipe moves up one place.
+		expect(deleted.flowsheets).toEqual([
+			flowsheetOf(
+				{
+					targets: [target([pickaxe, 1], 1)],
+					processes: [
+						fills(makePickaxe - 1, [pickaxe, 1], [[planks, 1]]),
+						fills(makePlanks, [planks, 1], [[log, 1]]),
+					],
+				},
+				deleted.recipes,
+			),
+		]);
+		expect(deleted.items.map(({ id }) => id)).not.toContain(stick);
 	});
 });
