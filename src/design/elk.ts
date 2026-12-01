@@ -5,7 +5,7 @@ let elk: Pick<ELK, "layout"> | undefined;
 
 /**
  * ELK running in a web worker, so laying out a large graph never holds up the
- * page. The worker starts on first use, when the Design screen first draws a
+ * page. The worker starts on first use, when the workspace first draws a
  * graph.
  */
 export function elkInWorker(): Pick<ELK, "layout"> {

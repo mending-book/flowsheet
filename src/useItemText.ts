@@ -13,6 +13,7 @@ import {
 } from "./bundle";
 import { formatAmount } from "./format";
 import type { Fraction } from "./fraction";
+import { itemIcon } from "./icon";
 
 /** Writes the Bundle's Items, and amounts of them, as the player reads them. */
 export function useItemText(items: Item[]) {
@@ -37,6 +38,10 @@ export function itemText(items: Item[], t: TFunction) {
 
 	/** How an Item is counted. One that isn't listed yet is counted in pieces. */
 	const unitOf = (id: ItemId): Unit => byId.get(id)?.unit ?? "pieces";
+
+	/** The icon of the Item `id`. One that isn't listed yet gets its icon from the ID. */
+	const iconOf = (id: ItemId) =>
+		itemIcon(byId.get(id) ?? { id, name: "", unit: "pieces" });
 
 	/** An amount of an Item, in its unit, such as `3 × Stick` or `250 mB × Milk`. */
 	const amountText = (amount: number | Fraction, id: ItemId) =>
@@ -89,6 +94,7 @@ export function itemText(items: Item[], t: TFunction) {
 		nameOf,
 		nameAndIdOf,
 		unitOf,
+		iconOf,
 		amountText,
 		outputText,
 		recipeText,

@@ -60,7 +60,7 @@ import { useItemText } from "../useItemText";
 import { chosenStream, type StreamChoice, StreamSelect } from "./StreamSelect";
 
 /*
- * What the Design screen shows and offers for the open Flowsheet's results,
+ * What the workspace shows and offers for the open Flowsheet's results,
  * the same in the lists and in the graph.
  */
 
@@ -313,11 +313,11 @@ export function MakeInput({
 				onMake={pick}
 			/>
 			{picked !== null && (
-				<fieldset className="space-y-2 rounded-lg border border-gray-300 p-3">
+				<fieldset className="space-y-2 rounded-lg border border-line p-3">
 					<legend className="px-1 text-sm font-medium">
 						{t("design.chooseStreams")}
 					</legend>
-					<p className="text-sm text-gray-600">{recipeTextAt(picked.recipe)}</p>
+					<p className="text-sm text-muted">{recipeTextAt(picked.recipe)}</p>
 					{[...picked.choices].map(([item, choice]) => (
 						<div key={item} className="flex flex-wrap items-center gap-2">
 							<label htmlFor={`${id}-${item}`} className="w-40 text-sm">
@@ -422,7 +422,7 @@ function MakeWith({
 					</select>
 				)}
 			</div>
-			<p id={`${id}-recipe`} className="text-sm text-gray-600">
+			<p id={`${id}-recipe`} className="text-sm text-muted">
 				{recipe.text}
 			</p>
 		</div>
@@ -680,7 +680,7 @@ function InvalidConnection({
 	};
 
 	return (
-		<div className="flex flex-wrap items-center gap-2 text-sm text-red-700">
+		<div className="flex flex-wrap items-center gap-2 text-sm text-danger">
 			<span>
 				{way === "draws"
 					? t("design.invalidDraw", values)

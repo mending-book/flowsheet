@@ -1,10 +1,13 @@
 export const en = {
 	app: {
 		title: "Flowsheet",
-		screens: "Screens",
 		recipes: "Recipes",
-		design: "Design",
 		recent: "Recent Bundles",
+		copyLink: "Copy link",
+		linkCopied: "Link copied",
+		copyFailed: "Couldn't copy the link. Copy it from the address bar.",
+		close: "Close",
+		panel: "Targets and results",
 	},
 	url: {
 		undecodable:
@@ -16,6 +19,7 @@ export const en = {
 		hint: "Kept in this browser only, up to the {{max}} most recently edited Bundles. Click one to open it.",
 		empty:
 			"No recent Bundles yet. The Bundles you open or edit are kept here, so you can open them again after closing their tab.",
+		newBundle: "New Bundle",
 		isOpen: "Open now",
 		remove: "Remove",
 		removeOf: "Remove '{{bundle}}' from the list",
@@ -98,6 +102,7 @@ export const en = {
 	flowsheets: {
 		list: "Flowsheets",
 		numbered: "Flowsheet {{number}}",
+		menuOf: "Flowsheet: {{name}}",
 		add: "New Flowsheet",
 		name: "Name",
 		delete: "Delete this Flowsheet",
@@ -202,7 +207,7 @@ export const en = {
 	},
 	graph: {
 		heading: "Graph",
-		hint: "Select a box to do what the lists below offer for it. A dashed red arrow is a connection to an Item its Recipe no longer has. Ctrl+scroll or pinch to zoom, and drag to move around.",
+		hint: "Select a box to do what the lists in the left panel offer for it. A dashed red arrow is a connection to an Item its Recipe no longer has. Scroll or pinch to zoom, and drag to move around.",
 		input: "Input",
 		stream: "Stream",
 		process: "Process",
@@ -215,7 +220,7 @@ export const en = {
 		zoomOut: "Zoom out",
 		fitView: "Show the whole graph",
 		failed:
-			"The graph couldn't be drawn. Reload the page to try again; the lists below still show the results.",
+			"The graph couldn't be drawn. Reload the page to try again; the lists in the left panel still show the results.",
 	},
 };
 

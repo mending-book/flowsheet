@@ -126,7 +126,7 @@ export function RecipeEditor({
 		<form
 			onSubmit={submit}
 			noValidate
-			className="space-y-4 rounded-lg border border-blue-300 bg-blue-50/40 p-4"
+			className="space-y-4 rounded-lg border border-accent-line bg-accent-soft/40 p-4"
 		>
 			<div>
 				<label htmlFor={`${id}-machine`} className="block text-sm font-medium">
@@ -344,7 +344,7 @@ function ChanceField({
 						aria-invalid={problem}
 						className={`${fieldClass(problem)} w-20`}
 					/>
-					<span className="text-sm text-gray-600">{t("recipe.percent")}</span>
+					<span className="text-sm text-muted">{t("recipe.percent")}</span>
 				</span>
 			)}
 		</span>

@@ -1,5 +1,7 @@
 import "@xyflow/react/dist/style.css";
 import {
+	Background,
+	BackgroundVariant,
 	BaseEdge,
 	Controls,
 	type Edge,
@@ -79,7 +81,7 @@ type FlowNode = Node<{ node: GraphNode } & Drawn, "box">;
 type FlowEdge = Edge<{ route: Point[] }, "routed">;
 
 /** The colour of an invalid connection. */
-const invalidColor = "var(--color-red-600)";
+const invalidColor = "var(--color-danger-line)";
 
 /** The node of the graph of one kind. */
 type NodeOf<Kind extends GraphNode["kind"]> = Extract<
@@ -109,9 +111,9 @@ const bendRadius = 8;
 
 /**
  * The Flowsheet drawn as a graph that flows from left to right. The layout is
- * automatic: nodes can't be dragged, but the player can zoom and pan. The
- * mouse wheel scrolls the page; Ctrl and the wheel, or a pinch, zooms.
- * Selecting a node offers what the lists below offer for it.
+ * automatic: nodes can't be dragged, but the player can zoom with the wheel
+ * or a pinch, and pan by dragging. Selecting a node offers what the lists in
+ * the left panel offer for it.
  */
 export function FlowsheetGraph(props: GraphProps) {
 	return (
@@ -207,7 +209,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	return (
 		<ActionsContext value={nodeActions}>
 			<div
-				className={`${graphFrameClass} [--xy-edge-stroke-width:1.5] [--xy-edge-stroke:var(--color-gray-500)]`}
+				className={`${graphFrameClass} [--xy-edge-stroke-width:1.5] [--xy-edge-stroke:var(--color-edge)]`}
 			>
 				<ReactFlow
 					nodes={nodes}
@@ -221,11 +223,8 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 					deleteKeyCode={null}
 					selectionKeyCode={null}
 					multiSelectionKeyCode={null}
-					// The wheel scrolls the page, even over the graph, which is as wide as the window.
-					zoomOnScroll={false}
-					preventScrolling={false}
 					minZoom={0.1}
-					defaultMarkerColor="var(--color-gray-500)"
+					defaultMarkerColor="var(--color-edge)"
 					ariaLabelConfig={{
 						"node.a11yDescription.default": t("graph.selectHelp"),
 						"node.a11yDescription.keyboardDisabled": t("graph.selectHelp"),
@@ -235,6 +234,13 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 						"controls.fitView.ariaLabel": t("graph.fitView"),
 					}}
 				>
+					{/* The same dots as `dot-grid` in index.css, where there is no graph yet. */}
+					<Background
+						variant={BackgroundVariant.Dots}
+						gap={20}
+						size={1.5}
+						color="var(--color-dot)"
+					/>
 					<Controls showInteractive={false} fitViewOptions={fitViewOptions} />
 				</ReactFlow>
 			</div>
@@ -368,7 +374,7 @@ function InputBox({ node, selected, bundle, flowsheet }: BoxProps<"input">) {
 	return (
 		<>
 			<Frame
-				className="rounded-md border-2 border-dashed border-amber-500 bg-amber-50"
+				className="rounded-md border-2 border-dashed border-gather-line bg-gather-soft"
 				selected={selected}
 			>
 				<KindAndAmount node={node} bundle={bundle} flowsheet={flowsheet} />
@@ -412,7 +418,7 @@ function StreamBox({ node, selected, bundle, flowsheet }: BoxProps<"stream">) {
 	return (
 		<>
 			<Frame
-				className="rounded-full border border-sky-500 bg-sky-50 px-5"
+				className="rounded-full border border-stream-line bg-stream-soft px-5"
 				selected={selected}
 			>
 				<span
@@ -421,7 +427,7 @@ function StreamBox({ node, selected, bundle, flowsheet }: BoxProps<"stream">) {
 				>
 					{name}
 				</span>
-				<span className="truncate text-xs text-gray-700" title={amounts}>
+				<span className="truncate text-xs text-ink-soft" title={amounts}>
 					{amounts}
 				</span>
 			</Frame>
@@ -469,17 +475,17 @@ function ProcessBox({
 	return (
 		<>
 			<Frame
-				className="rounded-lg border border-gray-500 bg-white shadow-sm"
+				className="rounded-lg border border-line-strong bg-surface shadow-card"
 				selected={selected}
 			>
 				<span className="truncate font-semibold" title={recipe.machine}>
 					{recipe.machine}
 				</span>
-				<span className="truncate text-xs text-gray-700" title={into}>
+				<span className="truncate text-xs text-ink-soft" title={into}>
 					{into}
 				</span>
 				<span
-					className="truncate text-xs font-semibold text-gray-900"
+					className="truncate text-xs font-semibold text-ink"
 					title={amounts}
 				>
 					{amounts}
@@ -523,7 +529,7 @@ function TargetBox({ node, selected, bundle, flowsheet }: BoxProps<"target">) {
 	return (
 		<>
 			<Frame
-				className="rounded-md border-2 border-emerald-600 bg-emerald-50"
+				className="rounded-md border-2 border-target-line bg-target-soft"
 				selected={selected}
 			>
 				<KindAndAmount node={node} bundle={bundle} flowsheet={flowsheet} />
@@ -561,7 +567,7 @@ function KindAndAmount({
 			: resultText(node);
 	return (
 		<>
-			<span className="text-xs text-gray-700">{t(`graph.${node.kind}`)}</span>
+			<span className="text-xs text-ink-soft">{t(`graph.${node.kind}`)}</span>
 			<span className="truncate font-medium" title={withId(text, node.item)}>
 				{text}
 			</span>
@@ -583,8 +589,8 @@ function Frame({
 		<div
 			className={`flex h-full w-full flex-col justify-center px-3 ${className} ${
 				selected
-					? "ring-2 ring-blue-600 ring-offset-2"
-					: "group-focus-visible:ring-2 group-focus-visible:ring-blue-400 group-focus-visible:ring-offset-2"
+					? "ring-2 ring-accent ring-offset-2"
+					: "group-focus-visible:ring-2 group-focus-visible:ring-accent-line group-focus-visible:ring-offset-2"
 			}`}
 		>
 			{children}
@@ -652,7 +658,7 @@ function PlacedOffer({ children }: { children: ReactNode }) {
 					(fromLeft ? width - left : right) - offerGap,
 				),
 			}}
-			className="overflow-y-auto rounded-md border border-gray-300 bg-white p-2 text-sm shadow-md"
+			className="overflow-y-auto rounded-md border border-line bg-surface p-2 text-sm shadow-popup"
 		>
 			{children}
 		</NodeToolbar>

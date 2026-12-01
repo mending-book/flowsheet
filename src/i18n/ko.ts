@@ -3,9 +3,7 @@ import type { PartialMessages } from "./en";
 export const ko: PartialMessages = {
 	app: {
 		title: "Flowsheet",
-		screens: "화면",
 		recipes: "레시피",
-		design: "설계",
 		recent: "최근 번들",
 	},
 	url: {
@@ -168,7 +166,7 @@ export const ko: PartialMessages = {
 	},
 	graph: {
 		heading: "그래프",
-		hint: "상자를 선택하면 아래 목록에서 할 수 있는 일이 상자 위에 뜹니다. 빨간 점선 화살표는 레시피에 더 이상 없는 아이템으로 이어진 연결입니다. Ctrl+스크롤이나 두 손가락으로 확대·축소하고, 끌어서 움직입니다.",
+		hint: "상자를 선택하면 왼쪽 패널의 목록에서 할 수 있는 일이 상자 위에 뜹니다. 빨간 점선 화살표는 레시피에 더 이상 없는 아이템으로 이어진 연결입니다. 스크롤이나 두 손가락으로 확대·축소하고, 끌어서 움직입니다.",
 		input: "투입",
 		// stream is left in English until the Korean word for Stream is decided.
 		process: "공정",
@@ -182,6 +180,6 @@ export const ko: PartialMessages = {
 		zoomOut: "축소",
 		fitView: "그래프 전체 보기",
 		failed:
-			"그래프를 그리지 못했습니다. 페이지를 새로 고쳐 다시 시도하세요. 아래 목록에는 결과가 그대로 나옵니다.",
+			"그래프를 그리지 못했습니다. 페이지를 새로 고쳐 다시 시도하세요. 왼쪽 패널의 목록에는 결과가 그대로 나옵니다.",
 	},
 };

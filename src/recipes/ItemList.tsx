@@ -50,15 +50,15 @@ export function ItemList({
 				{t("items.heading")}
 			</h2>
 			{items.length === 0 ? (
-				<p className="text-gray-600">{t("items.empty")}</p>
+				<p className="text-muted">{t("items.empty")}</p>
 			) : (
 				<>
-					<p className="text-sm text-gray-600">
+					<p className="text-sm text-muted">
 						{t("items.hint")} {t("items.idHint")}
 					</p>
 					<table className="w-full text-left text-sm">
 						<thead>
-							<tr className="border-b border-gray-300">
+							<tr className="border-b border-line">
 								<th className="py-1 pr-4 font-medium">{t("items.id")}</th>
 								<th className="py-1 pr-4 font-medium">{t("items.name")}</th>
 								<th className="py-1 pr-4 font-medium">{t("items.unit")}</th>
@@ -74,7 +74,7 @@ export function ItemList({
 								// name, and only while its field has focus, so a shifted
 								// index loses nothing.
 								// biome-ignore lint/suspicious/noArrayIndexKey: see above
-								<tr key={index} className="border-b border-gray-100 align-top">
+								<tr key={index} className="border-b border-line align-top">
 									<td className="py-1 pr-4">
 										<ItemIdField
 											item={item}
