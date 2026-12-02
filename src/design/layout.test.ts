@@ -1,146 +1,151 @@
 import ELK from "elkjs/lib/elk.bundled.js";
 import { describe, expect, it } from "vitest";
-import type { GraphNode } from "./graph";
+import type { Bundle } from "../bundle";
+import { solve } from "../solver/solve";
 import {
+	bundleOf,
+	crafting,
+	type FlowsheetSketch,
+	fills,
+	finishedWoodenTools,
+	log,
+	makePickaxe,
+	makePlanks,
+	pickaxe,
+	planks,
+	process,
+	sword,
+	target,
+	woodworking,
+} from "../testing/woodworking";
+import { flowsheetGraph, type GraphNode } from "./graph";
+import {
+	cardHeaderHeight,
+	cardPadding,
 	type GraphShape,
-	type Layout,
 	layOutGraph,
-	nodeSizes,
 	type Point,
+	pillHeight,
+	rowHeight,
+	type Size,
+	shapeOf,
+	tagSize,
 } from "./layout";
 
-type Graph = GraphShape;
-type Node = Graph["nodes"][number];
-
-function graph(
-	nodes: [GraphNode["kind"], string][],
-	edges: [string, string][],
-): Graph {
-	return {
-		nodes: nodes.map(([kind, id]) => ({ kind, id })),
-		edges: edges.map(([from, to]) => ({ id: `${from}->${to}`, from, to })),
-	};
+/** How big each node is drawn: in the app, as measured once drawn. */
+function sizeOf(node: GraphNode): Size {
+	switch (node.kind) {
+		case "process":
+			return {
+				width: 200,
+				height:
+					cardHeaderHeight +
+					2 * cardPadding +
+					rowHeight * Math.max(node.ingredients.length, node.outputs.length),
+			};
+		case "stream":
+			// Room for the Leftover's tag under the pill: 6 pixels down, 20 tall.
+			return {
+				width: 120,
+				height: pillHeight(node) + (node.leftover.isZero() ? 0 : 26),
+			};
+		case "gather":
+			return tagSize;
+	}
 }
 
-/**
- * A chain of three Processes, where a second Input feeds only the last
- * Process and a second Target draws from the middle. Left alone, ELK would
- * put both next to their neighbours, in the middle of the chain.
- */
-const chain = graph(
+/** The shape of the graph of the Bundle's one Flowsheet. */
+function shapeFor(bundle: Bundle): GraphShape {
+	const [flowsheet] = bundle.flowsheets;
+	if (!flowsheet) throw new Error("The Bundle has no Flowsheet");
+	const graph = flowsheetGraph(bundle, flowsheet, solve(bundle, flowsheet));
+	return shapeOf(
+		graph,
+		new Map(graph.nodes.map((node) => [node.id, sizeOf(node)])),
+	);
+}
+
+/** A tree farm that replants its own Saplings, the Dirt gathered into a Stream. */
+const sapling = "minecraft:oak_sapling";
+const dirt = "minecraft:dirt";
+const treeFarm = bundleOf(
 	[
-		["input", "input A"],
-		["stream", "A"],
-		["process", "make B"],
-		["stream", "B"],
-		["process", "make C"],
-		["stream", "C"],
-		["process", "make D"],
-		["stream", "D"],
-		["target", "target D"],
-		["input", "input E"],
-		["stream", "E"],
-		["target", "target B"],
+		crafting(
+			[
+				[sapling, 1],
+				[dirt, 1],
+			],
+			[
+				[log, 4],
+				[sapling, 2],
+			],
+		),
 	],
-	[
-		["input A", "A"],
-		["A", "make B"],
-		["make B", "B"],
-		["B", "make C"],
-		["make C", "C"],
-		["C", "make D"],
-		["make D", "D"],
-		["D", "target D"],
-		["input E", "E"],
-		["E", "make D"],
-		["B", "target B"],
-	],
+	{
+		targets: [target([log, 1], 9)],
+		processes: [
+			process(
+				0,
+				[
+					[sapling, 1],
+					[dirt, 1],
+				],
+				[
+					[log, 1],
+					[sapling, 1],
+				],
+			),
+		],
+	},
 );
 
-/** Saplings grow into Logs, and Logs drop Saplings that are planted again. */
-const loop = graph(
-	[
-		["input", "input dirt"],
-		["stream", "dirt"],
-		["process", "grow log"],
-		["stream", "log"],
-		["process", "drop sapling"],
-		["stream", "sapling"],
-		["target", "target log"],
-	],
-	[
-		["input dirt", "dirt"],
-		["dirt", "grow log"],
-		["sapling", "grow log"],
-		["grow log", "log"],
-		["log", "drop sapling"],
-		["drop sapling", "sapling"],
-		["log", "target log"],
-	],
-);
-
-/**
- * Iron Ingots made from Blocks of Iron, made from Iron Ingots, with an Input
- * into the Stream the Target takes from. The Block Stream is reached only
- * through the Loop.
- */
-const ingotLoop = graph(
-	[
-		["input", "input ingot"],
-		["stream", "ingot"],
-		["process", "make ingot"],
-		["process", "make block"],
-		["stream", "block"],
-		["target", "target ingot"],
-	],
-	[
-		["input ingot", "ingot"],
-		["block", "make ingot"],
-		["make ingot", "ingot"],
-		["ingot", "make block"],
-		["make block", "block"],
-		["ingot", "target ingot"],
-	],
-);
-
-async function layOut(graph: Graph) {
-	const layout = await layOutGraph(graph, new ELK());
+async function layOut(shape: GraphShape) {
+	const layout = await layOutGraph(shape, new ELK());
 	const at = (id: string): Point => {
 		const point = layout.nodes.get(id);
 		if (!point) throw new Error(`${id} has no position`);
 		return point;
 	};
-	return { layout, at };
+	const nodeOf = (id: string) => {
+		const node = shape.nodes.find((node) => node.id === id);
+		if (!node) throw new Error(`No node ${id}`);
+		return node;
+	};
+	/** Where the port named `port` of the node `id` is laid out. */
+	const portAt = ({ node, port }: { node: string; port: string }): Point => {
+		const { width, ports } = nodeOf(node);
+		const found = ports.find(({ id }) => id === port);
+		if (!found) throw new Error(`No port ${port} on ${node}`);
+		const { x, y } = at(node);
+		return { x: found.side === "in" ? x : x + width, y: y + found.y };
+	};
+	const boxOf = (id: string) => ({ ...at(id), ...nodeOf(id) });
+	return { layout, at, portAt, boxOf };
 }
 
-/** The box `node` takes up where it is laid out. */
-function boxOf(node: Node, at: (id: string) => Point) {
-	return { ...at(node.id), ...nodeSizes[node.kind] };
+/** Whether `point` is within a pixel of `expected`. */
+function near(point: Point | undefined, expected: Point): boolean {
+	return (
+		!!point &&
+		Math.abs(point.x - expected.x) <= 1 &&
+		Math.abs(point.y - expected.y) <= 1
+	);
 }
 
 /**
- * The connections of `graph` whose routes pass through a node, or don't start
- * on the edge of the node they leave and end on the edge of the node they enter.
+ * The lines of `shape` that don't start at the port they leave and end at the
+ * port they enter, or that pass through a node.
  */
-function misrouted(graph: Graph, layout: Layout, at: (id: string) => Point) {
-	const byId = new Map(graph.nodes.map((node) => [node.id, node]));
-	const boxNamed = (id: string) => {
-		const node = byId.get(id);
-		if (!node) throw new Error(`No node ${id}`);
-		return boxOf(node, at);
-	};
-	type Box = ReturnType<typeof boxNamed>;
+function misrouted(
+	shape: GraphShape,
+	{ layout, portAt, boxOf }: Awaited<ReturnType<typeof layOut>>,
+) {
+	type Box = ReturnType<typeof boxOf>;
 	const inside = ({ x, y }: Point, box: Box) =>
 		x > box.x + 1 &&
 		x < box.x + box.width - 1 &&
 		y > box.y + 1 &&
 		y < box.y + box.height - 1;
-	const onEdge = (point: Point, box: Box) =>
-		point.x >= box.x - 1 &&
-		point.x <= box.x + box.width + 1 &&
-		point.y >= box.y - 1 &&
-		point.y <= box.y + box.height + 1 &&
-		!inside(point, box);
 	/** Every point along a route, a pixel apart. */
 	const along = (route: Point[]) =>
 		route.slice(1).flatMap((end, i) => {
@@ -152,21 +157,18 @@ function misrouted(graph: Graph, layout: Layout, at: (id: string) => Point) {
 			}));
 		});
 
-	return graph.edges.flatMap(({ id, from, to }) => {
+	return shape.edges.flatMap(({ id, from, to }) => {
 		const route = layout.edges.get(id);
 		if (!route || route.length < 2) return [`${id} has no route`];
-		const [first] = route;
-		const last = route.at(-1);
 		const problems = [];
-		if (!first || !onEdge(first, boxNamed(from))) {
-			problems.push(`${id} doesn't start on ${from}`);
+		if (!near(route[0], portAt(from))) {
+			problems.push(`${id} doesn't start at its port`);
 		}
-		if (!last || !onEdge(last, boxNamed(to))) {
-			problems.push(`${id} doesn't end on ${to}`);
+		if (!near(route.at(-1), portAt(to))) {
+			problems.push(`${id} doesn't end at its port`);
 		}
-		for (const node of graph.nodes) {
-			const box = boxOf(node, at);
-			if (along(route).some((point) => inside(point, box))) {
+		for (const node of shape.nodes) {
+			if (along(route).some((point) => inside(point, boxOf(node.id)))) {
 				problems.push(`${id} passes through ${node.id}`);
 			}
 		}
@@ -174,12 +176,12 @@ function misrouted(graph: Graph, layout: Layout, at: (id: string) => Point) {
 	});
 }
 
-/** Whether any two nodes of `graph` overlap where they're laid out. */
-function overlaps(graph: Graph, at: (id: string) => Point): string[] {
-	const boxes = graph.nodes.map((node) => ({
-		id: node.id,
-		...boxOf(node, at),
-	}));
+/** Whether any two nodes of `shape` overlap where they're laid out. */
+function overlaps(
+	shape: GraphShape,
+	boxOf: (id: string) => Point & Size,
+): string[] {
+	const boxes = shape.nodes.map(({ id }) => ({ id, ...boxOf(id) }));
 	return boxes.flatMap((a, i) =>
 		boxes
 			.slice(i + 1)
@@ -195,59 +197,98 @@ function overlaps(graph: Graph, at: (id: string) => Point): string[] {
 }
 
 describe("laying out the graph of a Flowsheet", () => {
-	it.each([
-		["a chain of Processes", chain],
-		["a Loop fed by an Input into the Target's Stream", ingotLoop],
-	])(
-		"puts every Input at the left and every Target at the right, in %s",
-		async (_, graph) => {
-			const { at } = await layOut(graph);
+	it("starts and ends every line at its ports, around the nodes in between", async () => {
+		const shape = shapeFor(bundleOf(woodworking, finishedWoodenTools));
+		const laidOut = await layOut(shape);
 
-			const xOf = (kind: GraphNode["kind"]) =>
-				graph.nodes
-					.filter((node) => node.kind === kind)
-					.map(({ id }) => at(id).x);
-			const others = (kind: GraphNode["kind"]) =>
-				graph.nodes
-					.filter((node) => node.kind !== kind)
-					.map(({ id }) => at(id).x);
-			expect(Math.max(...xOf("input"))).toBeLessThan(
-				Math.min(...others("input")),
-			);
-			expect(Math.min(...xOf("target"))).toBeGreaterThan(
-				Math.max(...others("target")),
-			);
-		},
-	);
+		expect(misrouted(shape, laidOut)).toEqual([]);
+		expect(overlaps(shape, laidOut.boxOf)).toEqual([]);
+	});
 
-	it("flows from left to right along every connection", async () => {
-		const { at } = await layOut(chain);
+	it("flows from left to right along every line", async () => {
+		const shape = shapeFor(bundleOf(woodworking, finishedWoodenTools));
+		const { portAt } = await layOut(shape);
 
-		const backwards = chain.edges.filter(
-			({ from, to }) => at(from).x >= at(to).x,
+		const backwards = shape.edges.filter(
+			({ from, to }) => portAt(from).x >= portAt(to).x,
 		);
 		expect(backwards).toEqual([]);
 	});
 
-	it("keeps nodes from overlapping", async () => {
-		const { at } = await layOut(chain);
+	it.each([
+		["at the first card", finishedWoodenTools],
+		[
+			"at a card further right",
+			{
+				targets: [target([pickaxe, 1], 1)],
+				// Sticks gathered at the pickaxe, which draws Planks made from Logs.
+				processes: [
+					fills(makePickaxe, [pickaxe, 1], [[planks, 1]]),
+					fills(makePlanks, [planks, 1], []),
+				],
+			},
+		],
+	])(
+		"puts each GATHER tag just left of the port it gathers into, %s",
+		async (_, sketch) => {
+			const shape = shapeFor(bundleOf(woodworking, sketch));
+			const { portAt, boxOf } = await layOut(shape);
 
-		expect(overlaps(chain, at)).toEqual([]);
+			const gathers = shape.edges.filter(({ from }) =>
+				from.node.startsWith("gather:"),
+			);
+			expect(gathers).not.toEqual([]);
+			for (const { from, to } of gathers) {
+				const tag = boxOf(from.node);
+				const port = portAt(to);
+				expect(port.x - (tag.x + tag.width)).toBeGreaterThan(0);
+				expect(port.x - (tag.x + tag.width)).toBeLessThanOrEqual(48);
+			}
+		},
+	);
+
+	it("puts the Targets nothing draws from at the right", async () => {
+		const shape = shapeFor(bundleOf(woodworking, finishedWoodenTools));
+		const { at } = await layOut(shape);
+
+		const targets = [`stream:${pickaxe}#1`, `stream:${sword}#1`];
+		const others = shape.nodes.filter(({ id }) => !targets.includes(id));
+		for (const id of targets) {
+			expect(at(id).x).toBeGreaterThan(
+				Math.max(...others.map((node) => at(node.id).x)),
+			);
+		}
 	});
 
-	it("routes each connection around the nodes in between", async () => {
-		const { layout, at } = await layOut(chain);
+	it("lays out a Loop, its line pointing back left", async () => {
+		const shape = shapeFor(treeFarm);
+		const laidOut = await layOut(shape);
 
-		expect(misrouted(chain, layout, at)).toEqual([]);
+		expect(laidOut.layout.nodes.size).toBe(shape.nodes.length);
+		expect(misrouted(shape, laidOut)).toEqual([]);
+		expect(overlaps(shape, laidOut.boxOf)).toEqual([]);
+	});
+});
+
+describe("the shape of a graph", () => {
+	it("gives a card a port on its left for each Ingredient's row and on its right for each Output's, a row apart", () => {
+		const shape = shapeFor(bundleOf(woodworking, finishedWoodenTools));
+		const pickaxeCard = shape.nodes.find(({ id }) => id === "process:0");
+
+		expect(pickaxeCard?.ports.map(({ side, y }) => `${side} ${y}`)).toEqual([
+			"in 56",
+			"in 80",
+			"out 56",
+		]);
 	});
 
-	it("lays out a connection that points back left, as a Loop has", async () => {
-		const { layout, at } = await layOut(loop);
+	it("leaves the layout as it was when only amounts change", () => {
+		const one = shapeFor(bundleOf(woodworking, finishedWoodenTools));
+		const more: FlowsheetSketch = {
+			...finishedWoodenTools,
+			targets: [target([pickaxe, 1], 5), target([sword, 1], 3)],
+		};
 
-		expect(misrouted(loop, layout, at)).toEqual([]);
-		expect(layout.nodes.size).toBe(loop.nodes.length);
-		expect(overlaps(loop, at)).toEqual([]);
-		expect(at("input dirt").x).toBeLessThan(at("grow log").x);
-		expect(at("target log").x).toBeGreaterThan(at("drop sapling").x);
+		expect(shapeFor(bundleOf(woodworking, more))).toEqual(one);
 	});
 });

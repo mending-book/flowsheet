@@ -1,5 +1,12 @@
-import type { ELK, ElkNode } from "elkjs/lib/elk-api";
-import type { GraphEdge, GraphNode } from "./graph";
+import type { ELK, ElkNode, ElkPort } from "elkjs/lib/elk-api";
+import type { Fraction } from "../fraction";
+import {
+	type Graph,
+	type GraphNode,
+	gatherPort,
+	type Port,
+	pillPorts,
+} from "./graph";
 
 export interface Size {
 	width: number;
@@ -12,51 +19,133 @@ export interface Point {
 	y: number;
 }
 
-/** Where the nodes and connections of a graph go. */
+/*
+ * The heights of the parts of the drawing, in pixels. The cards and pills are
+ * drawn to them, and the layout places their ports by them.
+ */
+
+/** The header of a Process card: its Machine and Runs. */
+export const cardHeaderHeight = 36;
+/** The space above a card's first row and below its last. */
+export const cardPadding = 8;
+/** One row of a card: an Ingredient, an Output, or one of each. */
+export const rowHeight = 24;
+/** A GATHER tag. */
+export const tagSize: Size = { width: 92, height: 22 };
+
+/** How far down a Process card the port of its row numbered `row`, from 0, is. */
+export function rowPortY(row: number): number {
+	return cardHeaderHeight + cardPadding + row * rowHeight + rowHeight / 2;
+}
+
+/** How tall a Stream's pill is: a Target's is taller. Its Leftover's tag hangs under it. */
+export function pillHeight({ wanted }: { wanted: Fraction | null }): number {
+	return wanted ? 32 : 28;
+}
+
+/**
+ * A port of a node, where lines attach: on its left edge for what goes in, on
+ * its right edge for what comes out, `y` pixels from its top.
+ */
+export interface ShapePort {
+	id: string;
+	side: "in" | "out";
+	y: number;
+}
+
+/** A node as the layout sees it: how big it is, and where its ports are. */
+export interface ShapeNode extends Size {
+	id: string;
+	ports: ShapePort[];
+	/** Where it goes among the nodes beside it. */
+	place: "last" | "beforeNext" | null;
+}
+
+/**
+ * What the layout depends on: the nodes, how big they are and where their
+ * ports are, and the lines between the ports. A change to amounts that leaves
+ * the sizes alone leaves it as it was.
+ */
+export interface GraphShape {
+	nodes: ShapeNode[];
+	edges: { id: string; from: Port; to: Port }[];
+}
+
+/** Where the nodes and lines of a graph go. */
 export interface Layout {
 	/** Each node's top left corner, by its ID. */
 	nodes: Map<string, Point>;
-	/**
-	 * Each connection's route, by its ID: from the edge of the node it leaves,
-	 * through each bend, to the edge of the node it enters.
-	 */
+	/** Each line's route, by its ID: from the port it leaves, through each bend, to the port it enters. */
 	edges: Map<string, Point[]>;
 }
 
 /**
- * What the layout depends on: which nodes there are, of which kind, and how
- * they connect. A change to amounts alone leaves it as it was.
+ * The shape of `graph`, each node of the size in `sizes`. A Target nothing
+ * draws from goes at the right, after everything else. A GATHER tag goes just
+ * before what it gathers into.
  */
-export interface GraphShape {
-	nodes: Pick<GraphNode, "id" | "kind">[];
-	edges: Pick<GraphEdge, "id" | "from" | "to">[];
+export function shapeOf(graph: Graph, sizes: Map<string, Size>): GraphShape {
+	const drawnFrom = new Set(graph.edges.map(({ from }) => from.node));
+	return {
+		nodes: graph.nodes.map((node) => {
+			const size = sizes.get(node.id);
+			if (!size) throw new Error(`No size for ${node.id}`);
+			const { width, height } = size;
+			return {
+				id: node.id,
+				width,
+				height,
+				ports: portsOf(node),
+				place:
+					node.kind === "gather"
+						? "beforeNext"
+						: node.kind === "stream" && node.wanted && !drawnFrom.has(node.id)
+							? "last"
+							: null,
+			};
+		}),
+		edges: graph.edges.map(({ id, from, to }) => ({ id, from, to })),
+	};
 }
 
-/** How big each kind of node is drawn. The layout leaves room for exactly this. */
-export const nodeSizes: Record<GraphNode["kind"], Size> = {
-	input: { width: 176, height: 52 },
-	stream: { width: 176, height: 52 },
-	process: { width: 240, height: 72 },
-	target: { width: 176, height: 52 },
-};
+/** The ports of `node`: a card's at each of its rows, a pill's and a tag's halfway down. */
+function portsOf(node: GraphNode): ShapePort[] {
+	switch (node.kind) {
+		case "process": {
+			return [
+				...node.ingredients.map(({ port }, row) => ({
+					id: port,
+					side: "in" as const,
+					y: rowPortY(row),
+				})),
+				...node.outputs.map(({ port }, row) => ({
+					id: port,
+					side: "out" as const,
+					y: rowPortY(row),
+				})),
+			];
+		}
+		case "stream": {
+			const y = pillHeight(node) / 2;
+			return [
+				{ id: pillPorts.in, side: "in", y },
+				{ id: pillPorts.out, side: "out", y },
+			];
+		}
+		case "gather":
+			return [{ id: gatherPort, side: "out", y: tagSize.height / 2 }];
+	}
+}
 
-/**
- * The layer each kind of node is kept in, with no other kind in it. Left
- * alone, ELK puts an Input or a Target next to the node it is connected to,
- * which can be in the middle; and where it turns a Loop's connection around,
- * a node in the Loop can share the first or last layer.
- */
-const layers: Partial<
-	Record<GraphNode["kind"], "FIRST_SEPARATE" | "LAST_SEPARATE">
-> = {
-	input: "FIRST_SEPARATE",
-	target: "LAST_SEPARATE",
-};
+/** The ID ELK knows the port `port` of a node by, unlike any other port's. */
+function elkPortId({ node, port }: Port): string {
+	return JSON.stringify([node, port]);
+}
 
 /**
  * Places the nodes of `graph` with ELK's layered layout, flowing from left to
- * right, with the Inputs at the left and the Targets at the right. `elk` runs
- * the layout, in a web worker in the app.
+ * right, and routes each line from port to port around the nodes in between.
+ * `elk` runs the layout, in a web worker in the app.
  */
 export async function layOutGraph(
 	graph: GraphShape,
@@ -67,25 +156,40 @@ export async function layOutGraph(
 		layoutOptions: {
 			"elk.algorithm": "layered",
 			"elk.direction": "RIGHT",
-			// Routes around the nodes in between, also for a connection that points back.
+			// Routes around the nodes in between, also for a line that points back.
 			"elk.edgeRouting": "ORTHOGONAL",
-			"elk.layered.spacing.nodeNodeBetweenLayers": "32",
+			"elk.layered.spacing.nodeNodeBetweenLayers": "40",
+			"elk.spacing.nodeNode": "28",
 			"elk.spacing.edgeNode": "16",
+			"elk.spacing.edgeEdge": "10",
 		},
-		children: graph.nodes.map((node) => {
-			const layer = layers[node.kind];
-			return {
-				id: node.id,
-				...nodeSizes[node.kind],
-				...(layer && {
-					layoutOptions: { "elk.layered.layering.layerConstraint": layer },
+		children: graph.nodes.map(({ id, width, height, ports, place }) => ({
+			id,
+			width,
+			height,
+			layoutOptions: {
+				"elk.portConstraints": "FIXED_POS",
+				...(place === "last" && {
+					"elk.layered.layering.layerConstraint": "LAST_SEPARATE",
 				}),
-			};
-		}),
+				// Against the right of its layer, so next to what it goes into.
+				...(place === "beforeNext" && { "elk.alignment": "RIGHT" }),
+			},
+			ports: ports.map(
+				({ id: port, side, y }): ElkPort => ({
+					id: elkPortId({ node: id, port }),
+					x: side === "in" ? 0 : width,
+					y,
+					width: 0,
+					height: 0,
+					layoutOptions: { "elk.port.side": side === "in" ? "WEST" : "EAST" },
+				}),
+			),
+		})),
 		edges: graph.edges.map(({ id, from, to }) => ({
 			id,
-			sources: [from],
-			targets: [to],
+			sources: [elkPortId(from)],
+			targets: [elkPortId(to)],
 		})),
 	};
 	const { children = [], edges = [] } = await elk.layout(root);

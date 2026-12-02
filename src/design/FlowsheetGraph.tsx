@@ -2,91 +2,54 @@ import "@xyflow/react/dist/style.css";
 import {
 	Background,
 	BackgroundVariant,
-	BaseEdge,
-	Controls,
 	type Edge,
 	type EdgeProps,
 	type FitViewOptions,
-	Handle,
-	MarkerType,
-	type Node,
-	type NodeProps,
-	NodeToolbar,
 	type OnNodesChange,
-	Position,
+	Panel,
 	ReactFlow,
 	ReactFlowProvider,
-	useInternalNode,
-	useNodeId,
 	useReactFlow,
-	useShallow,
-	useViewportStore,
 } from "@xyflow/react";
-import {
-	createContext,
-	type ReactNode,
-	useContext,
-	useEffect,
-	useState,
-} from "react";
+import { type ReactNode, useContext, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-	type Bundle,
-	changeConnections,
-	type Flowsheet,
-	fixedAmount,
-	type ItemId,
-	isAtIngredient,
-	recipesMaking,
-	replaceTarget,
-} from "../bundle";
+import type { Bundle, Flowsheet, ItemId } from "../bundle";
+import { FitGlyph, MinusGlyph, PlusGlyph } from "../glyphs";
 import { graphFrameClass } from "../styles";
 import { useItemText } from "../useItemText";
 import { elkInWorker } from "./elk";
+import {
+	type FlowNode,
+	type Hover,
+	HoverContext,
+	NodeBox,
+	nothingHovered,
+	shownFor,
+} from "./GraphNodes";
 import type { Graph, GraphNode } from "./graph";
 import {
 	type GraphShape,
 	type Layout,
 	layOutGraph,
-	nodeSizes,
 	type Point,
+	type Size,
+	shapeOf,
 } from "./layout";
-import {
-	MakeInput,
-	ProcessConnections,
-	ProcessFixField,
-	RemoveProcessButton,
-	type ResultActions,
-	StreamActions,
-	StreamFixField,
-	TargetStream,
-	useResultText,
-} from "./ResultControls";
-
-/** What a node's box is drawn from. */
-type Drawn = { bundle: Bundle; flowsheet: Flowsheet };
 
 /**
- * A node as React Flow draws it: the node of the graph, and what its box is
- * drawn from. After a change to the Flowsheet, React Flow can draw a node once
- * more with the data it had, such as a Process just removed, so a box takes
- * everything it shows from its own data.
+ * A line as React Flow draws it: along the route the layout gave it, in its
+ * Item's color. A GATHER tag's line is dashed amber, and an invalid one
+ * dashed red.
  */
-type FlowNode = Node<{ node: GraphNode } & Drawn, "box">;
-
-/**
- * A connection as React Flow draws it: along the route the layout gave it,
- * dashed and red when it is invalid.
- */
-type FlowEdge = Edge<{ route: Point[] }, "routed">;
-
-/** The colour of an invalid connection. */
-const invalidColor = "var(--color-danger-line)";
-
-/** The node of the graph of one kind. */
-type NodeOf<Kind extends GraphNode["kind"]> = Extract<
-	GraphNode,
-	{ kind: Kind }
+type FlowEdge = Edge<
+	{
+		route: Point[];
+		item: ItemId;
+		color: string;
+		gathers: boolean;
+		invalid: boolean;
+	},
+	"line"
 >;
 
 export interface GraphProps {
@@ -94,26 +57,23 @@ export interface GraphProps {
 	bundle: Bundle;
 	/** The Flowsheet the graph is of. */
 	flowsheet: Flowsheet;
-	actions: ResultActions;
 }
 
-/** What the player can do from a node's box. */
-const ActionsContext = createContext<ResultActions | null>(null);
-
 const nodeTypes = { box: NodeBox };
-const edgeTypes = { routed: RoutedEdge };
+const edgeTypes = { line: Line };
 
 /** Padding in pixels. Small graphs aren't blown up past their real size. */
 const fitViewOptions: FitViewOptions = { padding: 32, maxZoom: 1 };
 
-/** How round a connection's bends are, in pixels. */
-const bendRadius = 8;
+/** How round a line's bends are at most, in pixels. */
+const bendRadius = 14;
 
 /**
- * The Flowsheet drawn as a graph that flows from left to right. The layout is
- * automatic: nodes can't be dragged, but the player can zoom with the wheel
- * or a pinch, and pan by dragging. Selecting a node offers what the lists in
- * the left panel offer for it.
+ * The Flowsheet drawn as a graph that flows from left to right: Process
+ * cards, Stream pills in their Items' colors, green Targets, and GATHER tags.
+ * The layout is automatic. The player pans by dragging empty space and zooms
+ * with the wheel, a pinch, or the buttons in the corner; the graph opens
+ * showing all of it. Pointing at a Stream or a line highlights its Item.
  */
 export function FlowsheetGraph(props: GraphProps) {
 	return (
@@ -123,94 +83,60 @@ export function FlowsheetGraph(props: GraphProps) {
 	);
 }
 
-function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
+function GraphView({ graph, bundle, flowsheet }: GraphProps) {
 	const { t } = useTranslation();
-	const layout = useLayout(graph);
-	const [selected, setSelected] = useState<string | null>(null);
-	// A node a change took away is no longer selected, so a node that later
-	// takes its ID isn't either.
-	if (selected !== null && !graph.nodes.some(({ id }) => id === selected)) {
-		setSelected(null);
-	}
+	const { iconOf } = useItemText(bundle.items);
+	const { sizes, onNodesChange } = useMeasuredSizes();
+	const { layout, fits } = useLayout(graph, sizes);
+	const [hover, setHover] = useState<Hover>(nothingHovered);
 
-	// Laid out anew, the graph is shown whole again.
+	// Laid out anew with other nodes or lines, the graph is shown whole again.
 	const { fitView } = useReactFlow();
 	useEffect(() => {
-		if (layout) void fitView(fitViewOptions);
-	}, [layout, fitView]);
+		if (fits > 0) void fitView(fitViewOptions);
+	}, [fits, fitView]);
 
+	const tags = new Set(
+		graph.nodes.filter(({ kind }) => kind === "gather").map(({ id }) => id),
+	);
 	const nodes = graph.nodes.map((node): FlowNode => {
-		// A node the layout hasn't placed yet waits, hidden, for a moment.
+		// A node the layout hasn't placed yet is drawn hidden, so it can be
+		// measured for the layout.
 		const point = layout?.nodes.get(node.id);
+		const measured = sizes.get(node.id);
 		return {
 			id: node.id,
 			type: "box",
 			data: { node, bundle, flowsheet },
 			position: point ?? { x: 0, y: 0 },
-			hidden: !point,
-			...nodeSizes[node.kind],
-			selected: node.id === selected,
-			className: "group",
-			domAttributes: { "aria-roledescription": t(`graph.${node.kind}`) },
+			...(measured && { measured }),
+			...(!point && { style: { visibility: "hidden" } }),
+			domAttributes: { "aria-roledescription": t(roleOf(node)) },
 		};
 	});
-	const edges = graph.edges.map(({ id, from, to, invalid }): FlowEdge => {
+	const edges = graph.edges.map(({ id, from, to, item, invalid }): FlowEdge => {
 		const route = layout?.edges.get(id) ?? [];
 		return {
 			id,
-			type: "routed",
-			source: from,
-			target: to,
-			data: { route },
+			type: "line",
+			source: from.node,
+			sourceHandle: from.port,
+			target: to.node,
+			targetHandle: to.port,
+			data: {
+				route,
+				item,
+				color: iconOf(item).color,
+				gathers: tags.has(from.node),
+				invalid,
+			},
 			hidden: route.length < 2,
-			selectable: false,
-			focusable: false,
-			markerEnd: invalid
-				? { type: MarkerType.ArrowClosed, color: invalidColor }
-				: { type: MarkerType.ArrowClosed },
-			...(invalid && {
-				style: { stroke: invalidColor, strokeDasharray: "6 4" },
-			}),
 		};
 	});
 
-	const onNodesChange: OnNodesChange<FlowNode> = (changes) => {
-		const selections = changes.getByType("select");
-		if (selections.length === 0) return;
-		setSelected((current) =>
-			selections.reduce<string | null>(
-				(next, change) =>
-					change.selected ? change.id : change.id === next ? null : next,
-				current,
-			),
-		);
-	};
-
-	// A node expanded or removed gives way to others, which may take its ID.
-	const nodeActions: ResultActions = {
-		...actions,
-		expand: (stream, recipe, draws) => {
-			setSelected(null);
-			actions.expand(stream, recipe, draws);
-		},
-		reconnect: (change) => {
-			const { removed } = changeConnections(flowsheet, change);
-			const changed = actions.reconnect(change);
-			if (changed && removed.length > 0) setSelected(null);
-			return changed;
-		},
-		remove: (index) => {
-			const removed = actions.remove(index);
-			if (removed) setSelected(null);
-			return removed;
-		},
-	};
-
 	return (
-		<ActionsContext value={nodeActions}>
-			<div
-				className={`${graphFrameClass} [--xy-edge-stroke-width:1.5] [--xy-edge-stroke:var(--color-edge)]`}
-			>
+		<HoverContext value={hover}>
+			<div className={graphFrameClass}>
 				<ReactFlow
 					nodes={nodes}
 					edges={edges}
@@ -219,20 +145,23 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 					onNodesChange={onNodesChange}
 					nodesDraggable={false}
 					nodesConnectable={false}
+					nodesFocusable={false}
 					edgesFocusable={false}
+					elementsSelectable={false}
 					deleteKeyCode={null}
 					selectionKeyCode={null}
 					multiSelectionKeyCode={null}
 					minZoom={0.1}
-					defaultMarkerColor="var(--color-edge)"
-					ariaLabelConfig={{
-						"node.a11yDescription.default": t("graph.selectHelp"),
-						"node.a11yDescription.keyboardDisabled": t("graph.selectHelp"),
-						"controls.ariaLabel": t("graph.zoom"),
-						"controls.zoomIn.ariaLabel": t("graph.zoomIn"),
-						"controls.zoomOut.ariaLabel": t("graph.zoomOut"),
-						"controls.fitView.ariaLabel": t("graph.fitView"),
+					onNodeMouseEnter={(_, { data: { node } }) => {
+						if (node.kind === "stream") {
+							setHover({ item: node.item, pill: node.id });
+						}
 					}}
+					onNodeMouseLeave={() => setHover(nothingHovered)}
+					onEdgeMouseEnter={(_, { data }) => {
+						if (data) setHover({ item: data.item, pill: null });
+					}}
+					onEdgeMouseLeave={() => setHover(nothingHovered)}
 				>
 					{/* The same dots as `dot-grid` in index.css, where there is no graph yet. */}
 					<Background
@@ -241,35 +170,67 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 						size={1.5}
 						color="var(--color-dot)"
 					/>
-					<Controls showInteractive={false} fitViewOptions={fitViewOptions} />
+					<ZoomButtons />
 				</ReactFlow>
 			</div>
-		</ActionsContext>
+		</HoverContext>
 	);
 }
 
+/** What a node is called for a screen reader. */
+function roleOf(node: GraphNode) {
+	switch (node.kind) {
+		case "process":
+			return "graph.process";
+		case "stream":
+			return node.wanted ? "graph.target" : "graph.stream";
+		case "gather":
+			return "graph.input";
+	}
+}
+
 /**
- * Where the nodes of `graph` go, laid out off the main thread. Only the
- * graph's shape is laid out, so a change to amounts alone keeps the layout.
- * While a new shape is being laid out, this is still the last layout. A
- * layout that fails is thrown to the error boundary around the graph.
+ * Where the nodes of `graph` go, laid out off the main thread once each has
+ * its size in `sizes`, as measured once drawn. Only the graph's shape is laid
+ * out, so a change to amounts that leaves the sizes alone keeps the layout.
+ * While a new shape is being laid out, this is still the last layout. `fits`
+ * counts the layouts with other nodes or lines than the one before. A layout
+ * that fails is thrown to the error boundary around the graph.
  */
-function useLayout(graph: Graph): Layout | null {
-	const shape = JSON.stringify({
-		nodes: graph.nodes.map(({ id, kind }) => ({ id, kind })),
-		edges: graph.edges.map(({ id, from, to }) => ({ id, from, to })),
-	} satisfies GraphShape);
-	const [layout, setLayout] = useState<Layout | null>(null);
+function useLayout(
+	graph: Graph,
+	sizes: Map<string, Size>,
+): { layout: Layout | null; fits: number } {
+	const shape = graph.nodes.every(({ id }) => sizes.has(id))
+		? JSON.stringify(shapeOf(graph, sizes))
+		: null;
+	const [laidOut, setLaidOut] = useState<{
+		layout: Layout | null;
+		/** The IDs of the nodes and lines laid out. */
+		of: string;
+		fits: number;
+	}>({ layout: null, of: "", fits: 0 });
 
 	useEffect(() => {
+		if (!shape) return;
 		let current = true;
-		layOutGraph(JSON.parse(shape) as GraphShape, elkInWorker()).then(
-			(laidOut) => {
-				if (current) setLayout(laidOut);
+		const parsed = JSON.parse(shape) as GraphShape;
+		const of = JSON.stringify([
+			parsed.nodes.map(({ id }) => id),
+			parsed.edges.map(({ id }) => id),
+		]);
+		layOutGraph(parsed, elkInWorker()).then(
+			(layout) => {
+				if (!current) return;
+				setLaidOut((last) => ({
+					layout,
+					of,
+					fits: last.of === of ? last.fits : last.fits + 1,
+				}));
 			},
 			(error: unknown) => {
 				if (current) {
-					setLayout(() => {
+					setLaidOut(() => {
 						throw error;
 					});
 				}
@@ -280,21 +241,88 @@ function useLayout(graph: Graph): Layout | null {
 		};
 	}, [shape]);
 
-	return layout;
+	return { layout: laidOut.layout, fits: laidOut.fits };
 }
 
 /**
- * A connection, drawn along the route the layout gave it. ELK routes it
- * around the nodes in between, also when it points back left.
+ * How big each node is drawn, by ID, as React Flow measures it, rounded up
+ * to whole pixels. The nodes hand their sizes back to React Flow, which would
+ * otherwise forget them each time they change.
  */
-function RoutedEdge({ id, data, markerEnd, style }: EdgeProps<FlowEdge>) {
+function useMeasuredSizes() {
+	const [sizes, setSizes] = useState<Map<string, Size>>(() => new Map());
+	const onNodesChange: OnNodesChange<FlowNode> = (changes) => {
+		const measured = changes
+			.getByType("dimensions")
+			.flatMap(({ id, dimensions }) =>
+				dimensions?.width && dimensions.height
+					? [
+							[
+								id,
+								{
+									width: Math.ceil(dimensions.width),
+									height: Math.ceil(dimensions.height),
+								},
+							] as const,
+						]
+					: [],
+			);
+		if (measured.length === 0) return;
+		setSizes((last) => {
+			const changed = measured.filter(([id, { width, height }]) => {
+				const size = last.get(id);
+				return size?.width !== width || size.height !== height;
+			});
+			return changed.length > 0 ? new Map([...last, ...changed]) : last;
+		});
+	};
+	return { sizes, onNodesChange };
+}
+
+/**
+ * A line, drawn along the route the layout gave it, with its bends rounded.
+ * ELK routes it around the nodes in between, also when it points back left.
+ * While its Item is highlighted it is thicker; while another is, it fades.
+ * A wider, unseen stroke along it catches the pointer: React Flow turns
+ * pointer events off on lines that can't be selected.
+ */
+function Line({ data }: EdgeProps<FlowEdge>) {
+	const { item: hovered } = useContext(HoverContext);
+	if (!data) return null;
+	const { route, item, color, gathers, invalid } = data;
+	const on = hovered === item;
+	const look = gathers
+		? {
+				stroke: "var(--color-gather-line)",
+				strokeWidth: on ? 2.5 : 1.5,
+				strokeDasharray: "3 3",
+			}
+		: {
+				stroke: invalid ? "var(--color-danger-line)" : color,
+				strokeWidth: on ? 3.5 : 2,
+				...(invalid && { strokeDasharray: "6 4" }),
+			};
+	const path = routePath(route);
 	return (
-		<BaseEdge
-			id={id}
-			path={routePath(data?.route ?? [])}
-			{...(markerEnd && { markerEnd })}
-			{...(style && { style })}
-		/>
+		<>
+			<path
+				d={path}
+				fill="none"
+				strokeLinecap="round"
+				style={{
+					...look,
+					opacity: shownFor(hovered, item),
+					transition: "opacity 150ms, stroke-width 150ms",
+				}}
+			/>
+			<path
+				d={path}
+				fill="none"
+				stroke="transparent"
+				strokeWidth={16}
+				style={{ pointerEvents: "stroke" }}
+			/>
+		</>
 	);
 }
 
@@ -329,352 +357,35 @@ function routePath(route: Point[]): string {
 	return path;
 }
 
-/** What the box of a node of `Kind` is given. */
-type BoxProps<Kind extends GraphNode["kind"]> = {
-	node: NodeOf<Kind>;
-	selected: boolean;
-} & Drawn;
-
-/** A node of the graph: its box, and what selecting it offers above it. */
-function NodeBox({ data: { node, ...drawn }, selected }: NodeProps<FlowNode>) {
-	return (
-		<>
-			<Handle
-				type="target"
-				position={Position.Left}
-				isConnectable={false}
-				className="invisible"
-			/>
-			{(() => {
-				switch (node.kind) {
-					case "input":
-						return <InputBox node={node} selected={selected} {...drawn} />;
-					case "stream":
-						return <StreamBox node={node} selected={selected} {...drawn} />;
-					case "process":
-						return <ProcessBox node={node} selected={selected} {...drawn} />;
-					case "target":
-						return <TargetBox node={node} selected={selected} {...drawn} />;
-				}
-			})()}
-			<Handle
-				type="source"
-				position={Position.Right}
-				isConnectable={false}
-				className="invisible"
-			/>
-		</>
-	);
-}
-
-/** An Input, offering to make it with a Recipe, as the list of Inputs does. */
-function InputBox({ node, selected, bundle, flowsheet }: BoxProps<"input">) {
+/** +, −, and fit, stacked in the bottom-left corner. */
+function ZoomButtons() {
 	const { t } = useTranslation();
-	const actions = useActions();
-	return (
-		<>
-			<Frame
-				className="rounded-md border-2 border-dashed border-gather-line bg-gather-soft"
-				selected={selected}
-			>
-				<KindAndAmount node={node} bundle={bundle} flowsheet={flowsheet} />
-			</Frame>
-			<Offer selected={selected}>
-				{recipesMaking(bundle, node.item).length > 0 ? (
-					<MakeInput
-						bundle={bundle}
-						flowsheet={flowsheet}
-						input={node}
-						onExpand={actions.expand}
-					/>
-				) : (
-					<p>{t("graph.noRecipe")}</p>
-				)}
-			</Offer>
-		</>
+	const { zoomIn, zoomOut, fitView } = useReactFlow();
+	const button = (label: string, onClick: () => void, glyph: ReactNode) => (
+		<button
+			type="button"
+			aria-label={label}
+			title={label}
+			onClick={onClick}
+			className="flex size-8 items-center justify-center rounded-lg border border-line-strong bg-surface text-ink-soft shadow-card hover:bg-hover"
+		>
+			{glyph}
+		</button>
 	);
-}
-
-/**
- * A Stream: everything put into it, and how much of that is left over.
- * Selecting it offers what its row in the list of Streams does.
- */
-function StreamBox({ node, selected, bundle, flowsheet }: BoxProps<"stream">) {
-	const { t } = useTranslation();
-	const actions = useActions();
-	const { streamName } = useItemText(bundle.items);
-	const { perUnit, quantityText } = useResultText(bundle, flowsheet);
-	const name = streamName(node);
-	const putIn = perUnit(quantityText(node.item, node.putIn));
-	const carried = node.leftover.isZero()
-		? putIn
-		: t("graph.leftover", {
-				amount: putIn,
-				leftover: quantityText(node.item, node.leftover),
-			});
-	const amounts = fixedAmount(flowsheet, node)
-		? t("design.fixed", { amount: carried })
-		: carried;
 	return (
-		<>
-			<Frame
-				className="rounded-full border border-stream-line bg-stream-soft px-5"
-				selected={selected}
-			>
-				<span
-					className="truncate text-sm font-medium"
-					title={withId(name, node.item)}
-				>
-					{name}
-				</span>
-				<span className="truncate text-xs text-ink-soft" title={amounts}>
-					{amounts}
-				</span>
-			</Frame>
-			<Offer selected={selected}>
-				<div className="space-y-2">
-					<p className="font-medium">{name}</p>
-					<StreamFixField
-						bundle={bundle}
-						flowsheet={flowsheet}
-						balance={node}
-						onFix={actions.fixStream}
-					/>
-					<StreamActions
-						bundle={bundle}
-						flowsheet={flowsheet}
-						stream={node}
-						actions={actions}
-					/>
-				</div>
-			</Offer>
-		</>
-	);
-}
-
-/**
- * A Process, led by its Recipe's Machine, then the Streams its Outputs go
- * into and its Runs. Selecting it offers what its row in the list of
- * Processes does.
- */
-function ProcessBox({
-	node,
-	selected,
-	bundle,
-	flowsheet,
-}: BoxProps<"process">) {
-	const actions = useActions();
-	const { recipeText, streamName } = useItemText(bundle.items);
-	const { processName, runsText } = useResultText(bundle, flowsheet);
-	const { index, recipe, outputs, result } = node;
-	const process = flowsheet.processes[index];
-	if (!process) throw new Error(`No Process ${index}`);
-	const name = processName(index);
-	const into = outputs.map(streamName).join(" + ");
-	const amounts = runsText(index, result.runs);
-	return (
-		<>
-			<Frame
-				className="rounded-lg border border-line-strong bg-surface shadow-card"
-				selected={selected}
-			>
-				<span className="truncate font-semibold" title={recipe.machine}>
-					{recipe.machine}
-				</span>
-				<span className="truncate text-xs text-ink-soft" title={into}>
-					{into}
-				</span>
-				<span
-					className="truncate text-xs font-semibold text-ink"
-					title={amounts}
-				>
-					{amounts}
-				</span>
-			</Frame>
-			<Offer selected={selected}>
-				<div className="space-y-2">
-					<p>{recipeText(recipe)}</p>
-					<ProcessConnections
-						bundle={bundle}
-						flowsheet={flowsheet}
-						index={index}
-						onReconnect={actions.reconnect}
-					/>
-					<ProcessFixField
-						bundle={bundle}
-						flowsheet={flowsheet}
-						index={index}
-						result={result}
-						onFix={actions.fixProcess}
-					/>
-					<div className="flex justify-end">
-						<RemoveProcessButton
-							name={name}
-							onRemove={() => actions.remove(index)}
-						/>
-					</div>
-				</div>
-			</Offer>
-		</>
-	);
-}
-
-/**
- * A Target. Selecting it offers to change the Stream it takes from; its Item
- * and amount are changed above the graph.
- */
-function TargetBox({ node, selected, bundle, flowsheet }: BoxProps<"target">) {
-	const actions = useActions();
-	const target = flowsheet.targets[node.index];
-	return (
-		<>
-			<Frame
-				className="rounded-md border-2 border-target-line bg-target-soft"
-				selected={selected}
-			>
-				<KindAndAmount node={node} bundle={bundle} flowsheet={flowsheet} />
-			</Frame>
-			{target && (
-				<Offer selected={selected}>
-					<TargetStream
-						target={target}
-						number={node.index + 1}
-						items={bundle.items}
-						streams={flowsheet.streams}
-						onChoose={(stream) =>
-							actions.reconnect((flowsheet) =>
-								replaceTarget(flowsheet, node.index, { ...target, stream }),
-							)
-						}
-					/>
-				</Offer>
+		<Panel
+			position="bottom-left"
+			role="group"
+			aria-label={t("graph.zoom")}
+			className="flex flex-col gap-1"
+		>
+			{button(t("graph.zoomIn"), () => void zoomIn(), <PlusGlyph />)}
+			{button(t("graph.zoomOut"), () => void zoomOut(), <MinusGlyph />)}
+			{button(
+				t("graph.fitView"),
+				() => void fitView(fitViewOptions),
+				<FitGlyph />,
 			)}
-		</>
+		</Panel>
 	);
-}
-
-/** What an Input or a Target box says: which it is, and its amount of its Item. */
-function KindAndAmount({
-	node,
-	bundle,
-	flowsheet,
-}: { node: NodeOf<"input" | "target"> } & Drawn) {
-	const { t } = useTranslation();
-	const { gatheredText, resultText } = useResultText(bundle, flowsheet);
-	const text =
-		node.kind === "input" && isAtIngredient(node)
-			? gatheredText(node)
-			: resultText(node);
-	return (
-		<>
-			<span className="text-xs text-ink-soft">{t(`graph.${node.kind}`)}</span>
-			<span className="truncate font-medium" title={withId(text, node.item)}>
-				{text}
-			</span>
-		</>
-	);
-}
-
-/** The box itself, with a ring while it is selected or has the keyboard focus. */
-function Frame({
-	className,
-	selected,
-	children,
-}: {
-	className: string;
-	selected: boolean;
-	children: ReactNode;
-}) {
-	return (
-		<div
-			className={`flex h-full w-full flex-col justify-center px-3 ${className} ${
-				selected
-					? "ring-2 ring-accent ring-offset-2"
-					: "group-focus-visible:ring-2 group-focus-visible:ring-accent-line group-focus-visible:ring-offset-2"
-			}`}
-		>
-			{children}
-		</div>
-	);
-}
-
-/** The space between what selecting a node offers and the node, or the graph's edge, in pixels. */
-const offerGap = 8;
-
-/** The widest that what selecting a node offers gets, in pixels: Tailwind's max-w-sm. */
-const offerWidth = 384;
-
-/**
- * What selecting a node offers, shown next to the node while it is selected.
- * It goes above or below the node, and starts from its left or its right
- * edge, wherever the graph has more room, and it scrolls when it is taller
- * than that room. The graph clips anything outside it, so an offer that
- * stuck out would lose its buttons.
- */
-function Offer({
-	selected,
-	children,
-}: {
-	selected: boolean;
-	children: ReactNode;
-}) {
-	// Only a selected node follows the viewport, so panning redraws one box.
-	return selected ? <PlacedOffer>{children}</PlacedOffer> : null;
-}
-
-function PlacedOffer({ children }: { children: ReactNode }) {
-	const node = useInternalNode(useNodeId() ?? "");
-	const {
-		transform: [panX, panY, zoom],
-		width,
-		height,
-	} = useViewportStore(
-		useShallow(({ transform, width, height }) => ({
-			transform,
-			width,
-			height,
-		})),
-	);
-	if (!node) return null;
-	// Where the node is on screen, within the graph.
-	const left = panX + node.internals.positionAbsolute.x * zoom;
-	const top = panY + node.internals.positionAbsolute.y * zoom;
-	const right = left + (node.measured.width ?? 0) * zoom;
-	const bottom = top + (node.measured.height ?? 0) * zoom;
-	const above = top - 2 * offerGap;
-	const below = height - bottom - 2 * offerGap;
-	const onTop = above >= below;
-	const fromLeft = width - left >= right;
-
-	return (
-		<NodeToolbar
-			position={onTop ? Position.Top : Position.Bottom}
-			align={fromLeft ? "start" : "end"}
-			offset={offerGap}
-			style={{
-				maxHeight: Math.max(onTop ? above : below, 0),
-				maxWidth: Math.min(
-					offerWidth,
-					(fromLeft ? width - left : right) - offerGap,
-				),
-			}}
-			className="overflow-y-auto rounded-md border border-line bg-surface p-2 text-sm shadow-popup"
-		>
-			{children}
-		</NodeToolbar>
-	);
-}
-
-function useActions() {
-	const actions = useContext(ActionsContext);
-	if (!actions) throw new Error("A node is drawn outside FlowsheetGraph");
-	return actions;
-}
-
-/**
- * A box's text and its Item's ID, for the tooltip of text that may be cut
- * short. The lists show an Item's ID on hover too.
- */
-function withId(text: string, item: ItemId): string {
-	return `${text}\n${item}`;
 }

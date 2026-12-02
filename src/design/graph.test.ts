@@ -5,6 +5,7 @@ import {
 	bundleOf,
 	crafting,
 	fills,
+	finishedWoodenTools,
 	log,
 	makePickaxe,
 	makeSticks,
@@ -12,13 +13,12 @@ import {
 	pickaxeFlowsheet,
 	planks,
 	process,
-	separateSticks,
 	stick,
 	sword,
 	target,
 	woodworking,
 } from "../testing/woodworking";
-import { flowsheetGraph, type GraphNode } from "./graph";
+import { flowsheetGraph, type GraphNode, type Port } from "./graph";
 
 /** The graph of the Bundle's one Flowsheet. */
 function graphFor(bundle: Bundle) {
@@ -28,157 +28,154 @@ function graphFor(bundle: Bundle) {
 }
 
 /**
- * The graph of the Bundle's one Flowsheet, written out as the player reads it.
- * Each node is named by its kind and the Stream it is of, an Item and its
- * number; a Process by the Streams its Outputs go into; an Input gathered at
- * an Ingredient by its Item and its Process.
+ * The graph of the Bundle's one Flowsheet, written out as the player reads
+ * it. A Process card is named by the Items it makes, a Stream pill by its
+ * Item and number, and a GATHER tag by its Item. A line that ends at a row of
+ * a card names the row's Item in brackets.
  */
-function graphOf(bundle: Bundle) {
+function drawingOf(bundle: Bundle) {
 	const graph = graphFor(bundle);
-
-	const name = (node: GraphNode): string => {
-		if (node.kind === "process") {
-			return `process ${node.outputs.map(({ item, stream }) => `${item} ${stream}`).join(" + ")}`;
-		}
-		if ("process" in node) {
-			return `input ${node.item} at ${named(`process:${node.process}`)}`;
-		}
-		return `${node.kind} ${node.item} ${node.stream}`;
-	};
 	const byId = new Map(graph.nodes.map((node) => [node.id, node]));
-	const named = (id: string) => {
+	const nodeAt = (id: string) => {
 		const node = byId.get(id);
 		if (!node) throw new Error(`No node ${id}`);
-		return name(node);
+		return node;
 	};
-	const amounts = (node: GraphNode) => {
+
+	const name = (node: GraphNode): string => {
 		switch (node.kind) {
-			case "input":
-			case "target":
-				return `${node.amount}`;
-			case "stream":
-				return `${node.putIn} put in, ${node.leftover} left over`;
 			case "process":
-				return `Recipe ${bundle.recipes.indexOf(node.recipe)}, ${node.result.runs} Runs`;
+				return `card ${node.outputs
+					.filter(({ invalid }) => !invalid)
+					.map(({ item }) => item)
+					.join(" + ")}`;
+			case "stream":
+				return `${node.wanted ? "target" : "pill"} ${node.item} ${node.stream}`;
+			case "gather":
+				return `gather ${node.item}`;
+		}
+	};
+	const end = ({ node, port }: Port) => {
+		const at = nodeAt(node);
+		if (at.kind !== "process") return name(at);
+		const row = [...at.ingredients, ...at.outputs].find(
+			(row) => row.port === port,
+		);
+		if (!row) throw new Error(`No row for port ${port} of ${node}`);
+		return `${name(at)}[${row.item}]`;
+	};
+	const rows = (rows: { item: string; amount: unknown; invalid: boolean }[]) =>
+		rows
+			.map(
+				({ item, amount, invalid }) =>
+					`${amount} ${item}${invalid ? " (invalid)" : ""}`,
+			)
+			.join(" + ");
+	const shown = (node: GraphNode) => {
+		switch (node.kind) {
+			case "process":
+				return `${name(node)}: ×${node.runs}, ${rows(node.ingredients)} → ${rows(node.outputs)}`;
+			case "stream":
+				return `${name(node)}: ${node.wanted ? `${node.wanted} wanted, ` : ""}${node.putIn} put in, ${node.leftover} left over`;
+			case "gather":
+				return `${name(node)}: ${node.amount}`;
 		}
 	};
 	return {
-		nodes: graph.nodes.map((node) => `${name(node)}: ${amounts(node)}`).sort(),
-		connections: graph.edges
+		nodes: graph.nodes.map(shown).sort(),
+		lines: graph.edges
 			.map(
 				({ from, to, invalid }) =>
-					`${named(from)} → ${named(to)}${invalid ? " (invalid)" : ""}`,
+					`${end(from)} → ${end(to)}${invalid ? " (invalid)" : ""}`,
 			)
 			.sort(),
 	};
 }
 
 describe("the graph of a Flowsheet", () => {
-	it("draws every Process, Stream, Input, and Target, connected the way Items flow", () => {
-		const bundle = bundleOf(woodworking, pickaxeFlowsheet);
+	it("draws each Process as a card of what it draws and makes in all, each Stream as a pill, and each Target as a Stream the player wants", () => {
+		const bundle = bundleOf(woodworking, finishedWoodenTools);
 
-		const expected = {
+		expect(drawingOf(bundle)).toEqual({
 			nodes: [
-				`input ${log} 1: 2`,
-				`stream ${log} 1: 2 put in, 0 left over`,
-				`process ${planks} 1: Recipe 0, 2 Runs`,
-				`stream ${planks} 1: 8 put in, 3 left over`,
-				`process ${stick} 1: Recipe 1, 1 Runs`,
-				`stream ${stick} 1: 4 put in, 2 left over`,
-				`process ${pickaxe} 1: Recipe 2, 1 Runs`,
-				`stream ${pickaxe} 1: 1 put in, 0 left over`,
-				`target ${pickaxe} 1: 1`,
+				`card ${pickaxe}: ×1, 3 ${planks} + 2 ${stick} → 1 ${pickaxe}`,
+				`card ${sword}: ×1, 2 ${planks} + 1 ${stick} → 1 ${sword}`,
+				`card ${stick}: ×1, 2 ${planks} → 4 ${stick}`,
+				// 2 Runs, so 2 Oak Logs make 8 Planks.
+				`card ${planks}: ×2, 2 ${log} → 8 ${planks}`,
+				`gather ${log}: 2`,
+				`pill ${planks} 1: 8 put in, 1 left over`,
+				`pill ${stick} 1: 4 put in, 1 left over`,
+				`target ${pickaxe} 1: 1 wanted, 1 put in, 0 left over`,
+				`target ${sword} 1: 1 wanted, 1 put in, 0 left over`,
 			].sort(),
-			connections: [
-				`input ${log} 1 → stream ${log} 1`,
-				`stream ${log} 1 → process ${planks} 1`,
-				`process ${planks} 1 → stream ${planks} 1`,
-				`stream ${planks} 1 → process ${stick} 1`,
-				`stream ${planks} 1 → process ${pickaxe} 1`,
-				`process ${stick} 1 → stream ${stick} 1`,
-				`stream ${stick} 1 → process ${pickaxe} 1`,
-				`process ${pickaxe} 1 → stream ${pickaxe} 1`,
-				`stream ${pickaxe} 1 → target ${pickaxe} 1`,
+			lines: [
+				`gather ${log} → card ${planks}[${log}]`,
+				`card ${planks}[${planks}] → pill ${planks} 1`,
+				`pill ${planks} 1 → card ${stick}[${planks}]`,
+				`pill ${planks} 1 → card ${pickaxe}[${planks}]`,
+				`pill ${planks} 1 → card ${sword}[${planks}]`,
+				`card ${stick}[${stick}] → pill ${stick} 1`,
+				`pill ${stick} 1 → card ${pickaxe}[${stick}]`,
+				`pill ${stick} 1 → card ${sword}[${stick}]`,
+				`card ${pickaxe}[${pickaxe}] → target ${pickaxe} 1`,
+				`card ${sword}[${sword}] → target ${sword} 1`,
 			].sort(),
-		};
-		expect(graphOf(bundle)).toEqual(expected);
+		});
 	});
 
-	it("draws what an Ingredient that draws from no Stream gathers as an Input into its Process", () => {
+	it("draws a Flowsheet with only Targets as their pills, each gathering what it wants", () => {
 		const bundle = bundleOf(woodworking, {
-			targets: [target([pickaxe, 1], 1)],
-			processes: [fills(makePickaxe, [pickaxe, 1], [[planks, 1]])],
+			targets: [target([pickaxe, 1], 1), target([sword, 1], 1)],
 		});
 
-		expect(graphOf(bundle)).toEqual({
+		expect(drawingOf(bundle)).toEqual({
 			nodes: [
-				`input ${planks} 1: 3`,
-				`input ${stick} at process ${pickaxe} 1: 2`,
-				`stream ${planks} 1: 3 put in, 0 left over`,
-				`process ${pickaxe} 1: Recipe 2, 1 Runs`,
-				`stream ${pickaxe} 1: 1 put in, 0 left over`,
-				`target ${pickaxe} 1: 1`,
+				`gather ${pickaxe}: 1`,
+				`gather ${sword}: 1`,
+				`target ${pickaxe} 1: 1 wanted, 1 put in, 0 left over`,
+				`target ${sword} 1: 1 wanted, 1 put in, 0 left over`,
 			].sort(),
-			connections: [
-				`input ${planks} 1 → stream ${planks} 1`,
-				`input ${stick} at process ${pickaxe} 1 → process ${pickaxe} 1`,
-				`stream ${planks} 1 → process ${pickaxe} 1`,
-				`process ${pickaxe} 1 → stream ${pickaxe} 1`,
-				`stream ${pickaxe} 1 → target ${pickaxe} 1`,
+			lines: [
+				`gather ${pickaxe} → target ${pickaxe} 1`,
+				`gather ${sword} → target ${sword} 1`,
 			].sort(),
 		});
 	});
 
-	it("draws each Stream of an Item apart, connected to what puts into it and what draws from it", () => {
-		const bundle = bundleOf(woodworking, separateSticks);
-
-		const { nodes, connections } = graphOf(bundle);
-		expect(nodes).toEqual(
-			expect.arrayContaining([
-				`process ${stick} 1: Recipe 1, 1 Runs`,
-				`process ${stick} 2: Recipe 1, 1 Runs`,
-				// The pickaxe draws 2 Sticks, and the sword 1.
-				`stream ${stick} 1: 4 put in, 2 left over`,
-				`stream ${stick} 2: 4 put in, 3 left over`,
-			]),
-		);
-		expect(connections).toEqual(
-			expect.arrayContaining([
-				`process ${stick} 1 → stream ${stick} 1`,
-				`process ${stick} 2 → stream ${stick} 2`,
-				`stream ${stick} 1 → process ${pickaxe} 1`,
-				`stream ${stick} 2 → process ${sword} 1`,
-				// Both Stick Processes draw from the one Oak Planks Stream.
-				`stream ${planks} 1 → process ${stick} 1`,
-				`stream ${planks} 1 → process ${stick} 2`,
-			]),
-		);
-		expect(connections).not.toContain(`stream ${stick} 1 → process ${sword} 1`);
-	});
-
-	it("draws each Target, even two drawing from one Stream", () => {
+	it("draws a Stream that two Targets want as one pill, wanting both amounts", () => {
 		const bundle = bundleOf(woodworking, {
 			targets: [target([stick, 1], 4), target([stick, 1], 2)],
 		});
 
-		expect(graphOf(bundle)).toEqual({
-			nodes: [
-				`input ${stick} 1: 6`,
-				`stream ${stick} 1: 6 put in, 0 left over`,
-				`target ${stick} 1: 2`,
-				`target ${stick} 1: 4`,
-			],
-			connections: [
-				`input ${stick} 1 → stream ${stick} 1`,
-				`stream ${stick} 1 → target ${stick} 1`,
-				`stream ${stick} 1 → target ${stick} 1`,
-			],
-		});
-		const { nodes } = graphFor(bundle);
-		expect(new Set(nodes.map(({ id }) => id)).size).toBe(nodes.length);
+		expect(drawingOf(bundle).nodes).toEqual([
+			`gather ${stick}: 6`,
+			`target ${stick} 1: 6 wanted, 6 put in, 0 left over`,
+		]);
 	});
 
-	it("connects a Stream to a Process once, even when its Recipe lists that Ingredient twice", () => {
+	it("gathers into a Stream that nothing puts into, beside its pill", () => {
+		const bundle = bundleOf(woodworking, {
+			targets: [target([stick, 1], 4)],
+			processes: [fills(makeSticks, [stick, 1], [[planks, 1]])],
+		});
+
+		expect(drawingOf(bundle)).toEqual({
+			nodes: [
+				`card ${stick}: ×1, 2 ${planks} → 4 ${stick}`,
+				`gather ${planks}: 2`,
+				`pill ${planks} 1: 2 put in, 0 left over`,
+				`target ${stick} 1: 4 wanted, 4 put in, 0 left over`,
+			].sort(),
+			lines: [
+				`gather ${planks} → pill ${planks} 1`,
+				`pill ${planks} 1 → card ${stick}[${planks}]`,
+				`card ${stick}[${stick}] → target ${stick} 1`,
+			].sort(),
+		});
+	});
+
+	it("gives an Item a Recipe lists twice one row, with both amounts", () => {
 		const bundle = bundleOf(
 			[
 				crafting(
@@ -195,17 +192,18 @@ describe("the graph of a Flowsheet", () => {
 			},
 		);
 
-		expect(graphOf(bundle).connections).toEqual(
-			[
-				`input ${planks} 1 → stream ${planks} 1`,
-				`stream ${planks} 1 → process ${stick} 1`,
-				`process ${stick} 1 → stream ${stick} 1`,
-				`stream ${stick} 1 → target ${stick} 1`,
-			].sort(),
-		);
+		expect(drawingOf(bundle)).toMatchObject({
+			nodes: expect.arrayContaining([
+				`card ${stick}: ×1, 2 ${planks} → 4 ${stick}`,
+			]),
+			lines: expect.arrayContaining([
+				`pill ${planks} 1 → card ${stick}[${planks}]`,
+			]),
+		});
+		expect(drawingOf(bundle).lines).toHaveLength(3);
 	});
 
-	it("connects a Process to each Stream it puts an Output into, and draws each Stream several Processes put into once", () => {
+	it("joins each Output's row to the Stream it goes into, and keeps Streams of one Item apart", () => {
 		const sawdust = "mekanism:sawdust";
 		const bundle = bundleOf(
 			[
@@ -217,140 +215,98 @@ describe("the graph of a Flowsheet", () => {
 						{ item: sawdust, amount: 1 },
 					],
 				},
-				{
-					machine: "Crusher",
-					ingredients: [{ item: log, amount: 1 }],
-					outputs: [{ item: sawdust, amount: 4 }],
-				},
+				crafting([[planks, 2]], [[stick, 4]]),
 			],
 			{
-				targets: [target([planks, 1], 12), target([sawdust, 1], 6)],
+				targets: [target([planks, 1], 12), target([stick, 1], 4)],
 				processes: [
 					process(
 						0,
-						[[log, 1]],
+						[],
 						[
 							[planks, 1],
 							[sawdust, 1],
 						],
 					),
-					fills(1, [sawdust, 1], [[log, 1]]),
+					fills(1, [stick, 1], [[planks, 2]]),
 				],
 			},
 		);
 
-		expect(graphOf(bundle)).toEqual({
+		expect(drawingOf(bundle)).toEqual({
 			nodes: [
-				`input ${log} 1: 3`,
-				`stream ${log} 1: 3 put in, 0 left over`,
-				`process ${planks} 1 + ${sawdust} 1: Recipe 0, 2 Runs`,
-				`stream ${planks} 1: 12 put in, 0 left over`,
-				`process ${sawdust} 1: Recipe 1, 1 Runs`,
-				// 2 from sawing, and 4 from crushing.
-				`stream ${sawdust} 1: 6 put in, 0 left over`,
-				`target ${planks} 1: 12`,
-				`target ${sawdust} 1: 6`,
+				`card ${planks} + ${sawdust}: ×2, 2 ${log} → 12 ${planks} + 2 ${sawdust}`,
+				`card ${stick}: ×1, 2 ${planks} → 4 ${stick}`,
+				`gather ${log}: 2`,
+				`gather ${planks}: 2`,
+				`pill ${planks} 2: 2 put in, 0 left over`,
+				`pill ${sawdust} 1: 2 put in, 2 left over`,
+				`target ${planks} 1: 12 wanted, 12 put in, 0 left over`,
+				`target ${stick} 1: 4 wanted, 4 put in, 0 left over`,
 			].sort(),
-			connections: [
-				`input ${log} 1 → stream ${log} 1`,
-				`stream ${log} 1 → process ${planks} 1 + ${sawdust} 1`,
-				`stream ${log} 1 → process ${sawdust} 1`,
-				`process ${planks} 1 + ${sawdust} 1 → stream ${planks} 1`,
-				`process ${planks} 1 + ${sawdust} 1 → stream ${sawdust} 1`,
-				`process ${sawdust} 1 → stream ${sawdust} 1`,
-				`stream ${planks} 1 → target ${planks} 1`,
-				`stream ${sawdust} 1 → target ${sawdust} 1`,
-			].sort(),
-		});
-	});
-
-	it("draws a Loop, with the Input that its Stream farthest from the Target needs", () => {
-		const ingot = "minecraft:iron_ingot";
-		const block = "minecraft:iron_block";
-		const bundle = bundleOf(
-			[
-				crafting([[block, 1]], [[ingot, 9]]),
-				crafting([[ingot, 9]], [[block, 1]]),
-			],
-			{
-				targets: [target([ingot, 1], 63)],
-				processes: [
-					fills(0, [ingot, 1], [[block, 1]]),
-					fills(1, [block, 1], [[ingot, 1]]),
-				],
-			},
-		);
-
-		expect(graphOf(bundle)).toEqual({
-			nodes: [
-				`input ${block} 1: 7`,
-				`stream ${ingot} 1: 63 put in, 0 left over`,
-				`process ${ingot} 1: Recipe 0, 7 Runs`,
-				`process ${block} 1: Recipe 1, 0 Runs`,
-				`stream ${block} 1: 7 put in, 0 left over`,
-				`target ${ingot} 1: 63`,
-			].sort(),
-			connections: [
-				`input ${block} 1 → stream ${block} 1`,
-				`stream ${ingot} 1 → target ${ingot} 1`,
-				`stream ${ingot} 1 → process ${block} 1`,
-				`process ${block} 1 → stream ${block} 1`,
-				`stream ${block} 1 → process ${ingot} 1`,
-				`process ${ingot} 1 → stream ${ingot} 1`,
+			lines: [
+				`gather ${log} → card ${planks} + ${sawdust}[${log}]`,
+				`card ${planks} + ${sawdust}[${planks}] → target ${planks} 1`,
+				`card ${planks} + ${sawdust}[${sawdust}] → pill ${sawdust} 1`,
+				`gather ${planks} → pill ${planks} 2`,
+				`pill ${planks} 2 → card ${stick}[${planks}]`,
+				`card ${stick}[${stick}] → target ${stick} 1`,
 			].sort(),
 		});
 	});
 });
 
-describe("a connection the Recipe no longer has", () => {
-	/** The connections of the graph of the Bundle's one Flowsheet that are invalid. */
-	const invalidConnections = (bundle: Bundle) =>
-		graphOf(bundle).connections.filter((connection) =>
-			connection.endsWith(" (invalid)"),
+describe("what a Stream's pill breaks down", () => {
+	it("says how much each Process that draws from it takes, naming it by what it makes", () => {
+		const bundle = bundleOf(woodworking, finishedWoodenTools);
+		const oakPlanks = graphFor(bundle).nodes.find(
+			(node) => node.kind === "stream" && node.item === planks,
 		);
+		if (oakPlanks?.kind !== "stream") throw new Error("No Oak Planks pill");
 
-	it("shows as invalid while the Recipe lacks the Output, and as it was once the Recipe has it again", () => {
+		expect(
+			oakPlanks.draws.map(({ makes, amount }) => `${amount} to ${makes}`),
+		).toEqual([`3 to ${pickaxe}`, `2 to ${sword}`, `2 to ${stick}`]);
+		expect(`${oakPlanks.made} made, ${oakPlanks.leftover} left over`).toBe(
+			"8 made, 1 left over",
+		);
+	});
+});
+
+describe("a connection the Recipe no longer has", () => {
+	it("joins a row of its Item, which carries nothing, to the Stream the Process put it into", () => {
 		const ladder = "minecraft:ladder";
-		const sticksAndLadder = crafting(
-			[[planks, 2]],
-			[
-				[stick, 4],
-				[ladder, 1],
-			],
-		);
-		const withLadder = replaceRecipe(
+		const bundle = replaceRecipe(
 			bundleOf(woodworking, pickaxeFlowsheet),
-			makeSticks,
-			sticksAndLadder,
-		);
-		const withoutSticks = replaceRecipe(
-			withLadder,
 			makeSticks,
 			crafting([[planks, 2]], [[ladder, 1]]),
 		);
-		const sticksBack = replaceRecipe(
-			withoutSticks,
-			makeSticks,
-			sticksAndLadder,
-		);
 
-		expect(invalidConnections(withLadder)).toEqual([]);
-		expect(invalidConnections(withoutSticks)).toEqual([
-			`process ${stick} 1 + ${ladder} 1 → stream ${stick} 1 (invalid)`,
-		]);
-		expect(sticksBack).toEqual(withLadder);
-		expect(invalidConnections(sticksBack)).toEqual([]);
+		const drawing = drawingOf(bundle);
+		expect(drawing.nodes).toContain(
+			`card ${ladder}: ×0, 0 ${planks} → 0 ${ladder} + 0 ${stick} (invalid)`,
+		);
+		expect(drawing.lines).toContain(
+			`card ${ladder}[${stick}] → pill ${stick} 1 (invalid)`,
+		);
 	});
 
-	it("shows as invalid while the Recipe lacks the Ingredient", () => {
-		const withoutSticks = replaceRecipe(
+	it("joins the Stream it drew from to a row of its Item, which carries nothing", () => {
+		const bundle = replaceRecipe(
 			bundleOf(woodworking, pickaxeFlowsheet),
 			makePickaxe,
 			crafting([[planks, 3]], [[pickaxe, 1]]),
 		);
 
-		expect(invalidConnections(withoutSticks)).toEqual([
-			`stream ${stick} 1 → process ${pickaxe} 1 (invalid)`,
-		]);
+		const drawing = drawingOf(bundle);
+		expect(drawing.nodes).toContain(
+			`card ${pickaxe}: ×1, 3 ${planks} + 0 ${stick} (invalid) → 1 ${pickaxe}`,
+		);
+		expect(drawing.lines).toContain(
+			`pill ${stick} 1 → card ${pickaxe}[${stick}] (invalid)`,
+		);
+		expect(
+			drawing.lines.filter((line) => line.endsWith("(invalid)")),
+		).toHaveLength(1);
 	});
 });

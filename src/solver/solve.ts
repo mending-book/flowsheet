@@ -42,10 +42,21 @@ export interface Solution {
 	 * of the Processes, and of each one's Ingredients.
 	 */
 	gathered: IngredientAmount[];
+	/**
+	 * What each connection an Ingredient draws carries out of its Stream, in
+	 * the order of the Flowsheet's `draws`. A connection whose Item the
+	 * Recipe no longer has carries nothing and is left out.
+	 */
+	draws: DrawAmount[];
 	/** What the Flowsheet makes beyond what it uses, by Stream. */
 	leftovers: StreamAmount[];
 	/** Each of the Flowsheet's Streams, with what it carries. */
 	streams: StreamBalance[];
+}
+
+/** An amount of an Item that the Process at index `process` draws from a Stream. */
+export interface DrawAmount extends Connection {
+	amount: Fraction;
 }
 
 /**
@@ -391,6 +402,16 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 		leftovers: amountsOf(leftoverAt).filter(({ amount }) =>
 			amount.isPositive(),
 		),
+		draws: draws.map(({ process, item, stream }, index): DrawAmount => {
+			const share = shares.get(index);
+			const amount =
+				share === undefined
+					? solved(runsOf(process)).times(
+							perRunAt(process).ingredients.get(item) ?? Fraction.zero,
+						)
+					: solved(share);
+			return { process, item, stream, amount };
+		}),
 		streams: ordered.map((stream): StreamBalance => {
 			const key = streamKey(stream);
 			const made = puts
@@ -431,6 +452,16 @@ export function madePerRun(recipe: Recipe, item: ItemId): Fraction {
 	return recipe.outputs
 		.filter((output) => output.item === item)
 		.reduce((made, output) => made.plus(outputPerRun(output)), Fraction.zero);
+}
+
+/** How much of `item` a Run of `recipe` uses, adding up its Ingredients of the Item. */
+export function usedPerRun(recipe: Recipe, item: ItemId): Fraction {
+	return recipe.ingredients
+		.filter((ingredient) => ingredient.item === item)
+		.reduce(
+			(used, { amount }) => used.plus(Fraction.of(amount)),
+			Fraction.zero,
+		);
 }
 
 /** How much an Output makes per Run. A Chance Output counts at its expected amount. */
