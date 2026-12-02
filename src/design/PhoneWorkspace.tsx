@@ -4,12 +4,12 @@ import type { Bundle, Flowsheet } from "../bundle";
 import { CheckGlyph } from "../glyphs";
 import { IconTile } from "../IconTile";
 import type { Solution } from "../solver/solve";
-import { cardClass } from "../styles";
+import { cardClass, graphFrameClass } from "../styles";
 import { ItemAmountList } from "../summary/GatherAndLeftovers";
 import { isTargetMet, type Summary } from "../summary/summary";
 import { useItemText } from "../useItemText";
 import { flowsheetGraph } from "./graph";
-import { EmptyGraph, LazyFlowsheetGraph } from "./LazyFlowsheetGraph";
+import { LazyFlowsheetGraph } from "./LazyFlowsheetGraph";
 import { useResultText } from "./ResultControls";
 
 /** How tall the graph is drawn on a phone, in pixels. */
@@ -210,7 +210,8 @@ function PhoneGraph({
 						actions={null}
 					/>
 				) : (
-					<EmptyGraph />
+					// Nothing to draw yet: the guide's steps are for a computer.
+					<div className={`${graphFrameClass} dot-grid`} />
 				)}
 			</div>
 		</section>

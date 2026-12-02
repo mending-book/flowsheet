@@ -65,8 +65,3 @@ function GraphFailed({ readOnly }: { readOnly: boolean }) {
 		</div>
 	);
 }
-
-/** Where the graph goes while there is nothing to draw. */
-export function EmptyGraph() {
-	return <div className={`${graphFrameClass} dot-grid`} />;
-}

@@ -1,5 +1,6 @@
-// Small line drawings for buttons. They take the text's color and only
-// decorate: each button they sit in says what it does in words.
+// Small line drawings for buttons and marks. They take the text's color and
+// only decorate: each button they sit in says what it does in words, and a
+// mark that means something, such as a done step's check, is labelled.
 
 const line = {
 	fill: "none",
@@ -86,20 +87,20 @@ export function BullseyeGlyph() {
 	);
 }
 
+/** A check mark, for what is done: a step of the guide, or a Target the Flowsheet meets. */
+export function CheckGlyph() {
+	return (
+		<svg viewBox="0 0 16 16" aria-hidden="true" className="size-3.5">
+			<path d="M3 8.5l3.2 3L13 4.5" {...line} strokeWidth={2.2} />
+		</svg>
+	);
+}
+
 /** A small cross on a red dot, for removing what is selected in the graph. */
 export function RemoveGlyph() {
 	return (
 		<svg viewBox="0 0 12 12" aria-hidden="true" className="size-3">
 			<path d="M3 3l6 6M9 3l-6 6" {...line} strokeWidth={2} />
-		</svg>
-	);
-}
-
-/** A check mark, for what is as it should be, such as a Target that is met. */
-export function CheckGlyph() {
-	return (
-		<svg viewBox="0 0 16 16" aria-hidden="true" className="size-4 shrink-0">
-			<path d="M3 8.5l3.5 3.5L13 4.5" {...line} strokeWidth={2} />
 		</svg>
 	);
 }

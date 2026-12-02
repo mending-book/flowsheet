@@ -14,6 +14,7 @@ import {
 	removeTarget,
 	replaceTarget,
 } from "../bundle";
+import { CheckGlyph } from "../glyphs";
 import { ItemsGrid } from "../items/ItemsGrid";
 import { type Solution, solve } from "../solver/solve";
 import { GatherAndLeftovers } from "../summary/GatherAndLeftovers";
@@ -21,7 +22,8 @@ import { type Summary, summarize } from "../summary/summary";
 import { Targets } from "../summary/Targets";
 import type { Edit } from "../url/useBundleInUrl";
 import { flowsheetGraph } from "./graph";
-import { EmptyGraph, LazyFlowsheetGraph } from "./LazyFlowsheetGraph";
+import { guideSteps } from "./guide";
+import { LazyFlowsheetGraph } from "./LazyFlowsheetGraph";
 import { PhoneWorkspace } from "./PhoneWorkspace";
 import { useResultActions } from "./ResultControls";
 
@@ -110,6 +112,50 @@ function WorkspaceLayout({
 }
 
 /**
+ * Where the graph goes while it has nothing to draw: a card with the steps
+ * that start a Flowsheet, each checked once the player has done it.
+ */
+function Guide({
+	bundle,
+	flowsheet,
+}: {
+	bundle: Bundle;
+	flowsheet: Flowsheet;
+}) {
+	const { t } = useTranslation();
+
+	return (
+		// The card sits in the middle, and scrolls when the graph area is shorter.
+		<div className="dot-grid flex h-full w-full overflow-y-auto bg-canvas p-6">
+			<div className="m-auto w-full max-w-[420px] rounded-[10px] border border-line bg-surface p-6 shadow-card">
+				<h2 className="text-lg font-semibold">{t("guide.heading")}</h2>
+				<ol className="mt-4 space-y-3">
+					{guideSteps(bundle, flowsheet).map(({ step, done }, index) => (
+						<li key={step} className="flex gap-3">
+							{/* The list numbers the steps for screen readers; a done step's ✓ says "Done". */}
+							<span
+								{...(done
+									? { role: "img", "aria-label": t("guide.done") }
+									: { "aria-hidden": true })}
+								className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+									done ? "bg-ok text-on-accent" : "bg-line text-muted"
+								}`}
+							>
+								{done ? <CheckGlyph /> : index + 1}
+							</span>
+							<p className="pt-0.5 text-sm text-ink-soft">
+								{/* GATHER as the graph's tags write it. */}
+								{t(`guide.${step}`, { gather: t("graph.gather") })}
+							</p>
+						</li>
+					))}
+				</ol>
+			</div>
+		</div>
+	);
+}
+
+/**
  * One Flowsheet: its summary in the left panel, with its Targets and, per
  * Item, what to gather and what is left over, above the Bundle's Items; and
  * its graph beside them, where the player edits its Processes and Streams.
@@ -186,7 +232,7 @@ function FlowsheetDesign({
 						</p>
 					</>
 				) : (
-					<EmptyGraph />
+					<Guide bundle={bundle} flowsheet={flowsheet} />
 				)
 			}
 		/>

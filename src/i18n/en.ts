@@ -240,6 +240,15 @@ export const en = {
 		failed:
 			"The graph couldn't be drawn. Reload the page to try again; the lists in the left panel still show the results.",
 	},
+	guide: {
+		heading: "Plan what to make",
+		recipes:
+			"Add the Items and Recipes you use. Open an Item to add a Recipe that makes it.",
+		target: "Add a Target: what you want to make, and how much.",
+		gather:
+			"Click {{gather}} in the graph to make what you'd otherwise gather.",
+		done: "Done",
+	},
 	phone: {
 		targetsTotal: "Targets · Total",
 		targetsRate: "Targets · Rate / {{unit}}",
