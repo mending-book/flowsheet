@@ -14,6 +14,7 @@ import {
 	isAtIngredient,
 	type MakingPlace,
 	makeWithNewRecipe,
+	outputItems,
 	outputStreams,
 	type ProcessFix,
 	type ProcessIngredient,
@@ -120,15 +121,18 @@ export function useResultText(bundle: Bundle, flowsheet: Flowsheet) {
 	/**
 	 * The Process at `index`, named by its Recipe's Machine and the Streams
 	 * its Outputs go into, each shown by its Item's name as the graph shows
-	 * it: Crafting Table → Stick.
+	 * it: Crafting Table → Stick. When its Outputs go into no Stream, by its
+	 * Recipe's Outputs instead.
 	 */
 	const processName = (index: number) => {
 		const process = flowsheet.processes[index];
 		if (!process) throw new Error(`No Process ${index}`);
+		const recipe = recipeAt(bundle, process.recipe);
+		const streams = outputStreams(flowsheet, index).map(({ item }) => item);
 		return t("design.processName", {
-			machine: recipeAt(bundle, process.recipe).machine,
-			outputs: outputStreams(flowsheet, index)
-				.map(({ item }) => nameOf(item))
+			machine: recipe.machine,
+			outputs: (streams.length > 0 ? streams : outputItems(recipe))
+				.map(nameOf)
 				.join(" + "),
 		});
 	};

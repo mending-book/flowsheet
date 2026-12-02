@@ -86,9 +86,7 @@ describe("changing the open Flowsheet", () => {
 		const line = { process: 0, item: stick, stream: 1 };
 
 		const removed = afterActing(pickaxeOnly, (actions) =>
-			actions.reconnect((flowsheet) =>
-				disconnect(flowsheet, pickaxeOnly.recipes, "draws", line),
-			),
+			actions.reconnect((flowsheet) => disconnect(flowsheet, "draws", line)),
 		);
 
 		expect(recipesOf(removed)).toEqual([makePickaxe, makePlanks]);

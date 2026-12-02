@@ -4,6 +4,7 @@ import {
 	type Graph,
 	type GraphNode,
 	gatherPort,
+	leftoverPort,
 	type Port,
 	pillPorts,
 } from "./graph";
@@ -32,6 +33,8 @@ export const cardPadding = 8;
 export const rowHeight = 24;
 /** A GATHER tag. */
 export const tagSize: Size = { width: 92, height: 22 };
+/** A Leftover tag, beside an Output or under a Stream's pill. */
+export const leftoverTagSize: Size = { width: 76, height: 20 };
 
 /** How far down a Process card the port of its row numbered `row`, from 0, is. */
 export function rowPortY(row: number): number {
@@ -58,7 +61,7 @@ export interface ShapeNode extends Size {
 	id: string;
 	ports: ShapePort[];
 	/** Where it goes among the nodes beside it. */
-	place: "last" | "beforeNext" | null;
+	place: "last" | "beforeNext" | "afterPrevious" | null;
 }
 
 /**
@@ -82,10 +85,23 @@ export interface Layout {
 /**
  * The shape of `graph`, each node of the size in `sizes`. A Target nothing
  * draws from goes at the right, after everything else. A GATHER tag goes just
- * before what it gathers into.
+ * before what it gathers into, and a Leftover tag just after the Output it
+ * hangs from.
  */
 export function shapeOf(graph: Graph, sizes: Map<string, Size>): GraphShape {
 	const drawnFrom = new Set(graph.edges.map(({ from }) => from.node));
+	const placeOf = (node: GraphNode): ShapeNode["place"] => {
+		switch (node.kind) {
+			case "gather":
+				return "beforeNext";
+			case "leftover":
+				return "afterPrevious";
+			case "stream":
+				return node.wanted && !drawnFrom.has(node.id) ? "last" : null;
+			case "process":
+				return null;
+		}
+	};
 	return {
 		nodes: graph.nodes.map((node) => {
 			const size = sizes.get(node.id);
@@ -96,12 +112,7 @@ export function shapeOf(graph: Graph, sizes: Map<string, Size>): GraphShape {
 				width,
 				height,
 				ports: portsOf(node),
-				place:
-					node.kind === "gather"
-						? "beforeNext"
-						: node.kind === "stream" && node.wanted && !drawnFrom.has(node.id)
-							? "last"
-							: null,
+				place: placeOf(node),
 			};
 		}),
 		edges: graph.edges.map(({ id, from, to }) => ({ id, from, to })),
@@ -134,6 +145,8 @@ function portsOf(node: GraphNode): ShapePort[] {
 		}
 		case "gather":
 			return [{ id: gatherPort, side: "out", y: tagSize.height / 2 }];
+		case "leftover":
+			return [{ id: leftoverPort, side: "in", y: leftoverTagSize.height / 2 }];
 	}
 }
 
@@ -174,6 +187,8 @@ export async function layOutGraph(
 				}),
 				// Against the right of its layer, so next to what it goes into.
 				...(place === "beforeNext" && { "elk.alignment": "RIGHT" }),
+				// Against the left of its layer, so next to what it comes from.
+				...(place === "afterPrevious" && { "elk.alignment": "LEFT" }),
 			},
 			ports: ports.map(
 				({ id: port, side, y }): ElkPort => ({

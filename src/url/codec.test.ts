@@ -171,28 +171,22 @@ describe("URL fragment", () => {
 		const planned: Bundle = {
 			...brass,
 			flowsheets: [
-				flowsheetOf(
-					{
-						name: "황동 공장",
-						targets: [target([brassIngot, 1], 64), target([zinc, 1], 3)],
-						processes: [
-							fills(
-								0,
-								[brassIngot, 1],
-								[
-									[copper, 1],
-									[zinc, 1],
-								],
-							),
-						],
-					},
-					brass.recipes,
-				),
+				flowsheetOf({
+					name: "황동 공장",
+					targets: [target([brassIngot, 1], 64), target([zinc, 1], 3)],
+					processes: [
+						fills(
+							0,
+							[brassIngot, 1],
+							[
+								[copper, 1],
+								[zinc, 1],
+							],
+						),
+					],
+				}),
 				emptyFlowsheet,
-				flowsheetOf(
-					{ name: "Zinc stock", targets: [target([zinc, 1], 16)] },
-					brass.recipes,
-				),
+				flowsheetOf({ name: "Zinc stock", targets: [target([zinc, 1], 16)] }),
 			],
 		};
 		expect(await roundTrip(planned)).toEqual(planned);
@@ -200,10 +194,7 @@ describe("URL fragment", () => {
 
 	it("keeps a Flowsheet's mode, its rate unit, and the rates of its Targets", async () => {
 		const flowsheet = (mode: Mode, rateUnit: RateUnit, rate: Fraction) =>
-			flowsheetOf(
-				{ mode, rateUnit, targets: [target([brassIngot, 1], rate)] },
-				brass.recipes,
-			);
+			flowsheetOf({ mode, rateUnit, targets: [target([brassIngot, 1], rate)] });
 		const planned: Bundle = {
 			...brass,
 			flowsheets: [
@@ -217,23 +208,20 @@ describe("URL fragment", () => {
 
 	describe("fixed amounts", () => {
 		const brassLine = (mode: Mode) =>
-			flowsheetOf(
-				{
-					mode,
-					targets: [target([brassIngot, 1], 64)],
-					processes: [
-						fills(
-							0,
-							[brassIngot, 1],
-							[
-								[copper, 1],
-								[zinc, 1],
-							],
-						),
-					],
-				},
-				brass.recipes,
-			);
+			flowsheetOf({
+				mode,
+				targets: [target([brassIngot, 1], 64)],
+				processes: [
+					fills(
+						0,
+						[brassIngot, 1],
+						[
+							[copper, 1],
+							[zinc, 1],
+						],
+					),
+				],
+			});
 		const brass1 = { item: brassIngot, stream: 1 };
 		const fixed = (mode: Mode, stream: Fraction, fix: ProcessFix) =>
 			fixProcess(fixStream(brassLine(mode), brass1, stream), 0, fix, [mixing]);
@@ -283,30 +271,27 @@ describe("URL fragment", () => {
 		const separate: Bundle = {
 			...brass,
 			flowsheets: [
-				flowsheetOf(
-					{
-						targets: [target([brassIngot, 1], 64), target([brassIngot, 2], 32)],
-						processes: [
-							fills(
-								0,
-								[brassIngot, 1],
-								[
-									[copper, 1],
-									[zinc, 1],
-								],
-							),
-							fills(
-								0,
-								[brassIngot, 2],
-								[
-									[copper, 1],
-									[zinc, 2],
-								],
-							),
-						],
-					},
-					brass.recipes,
-				),
+				flowsheetOf({
+					targets: [target([brassIngot, 1], 64), target([brassIngot, 2], 32)],
+					processes: [
+						fills(
+							0,
+							[brassIngot, 1],
+							[
+								[copper, 1],
+								[zinc, 1],
+							],
+						),
+						fills(
+							0,
+							[brassIngot, 2],
+							[
+								[copper, 1],
+								[zinc, 2],
+							],
+						),
+					],
+				}),
 			],
 		};
 		expect(await roundTrip(separate)).toEqual(separate);
@@ -345,40 +330,37 @@ describe("URL fragment", () => {
 			})),
 			recipes,
 			flowsheets: [
-				flowsheetOf(
-					{
-						targets: [
-							target([oxygen, 1], 10),
-							target([hydrogen, 1], 10),
-							target([hydrogen, 2], 5),
-						],
-						processes: [
-							process(
-								1,
-								[[brine, 1]],
+				flowsheetOf({
+					targets: [
+						target([oxygen, 1], 10),
+						target([hydrogen, 1], 10),
+						target([hydrogen, 2], 5),
+					],
+					processes: [
+						process(
+							1,
+							[[brine, 1]],
+							[
+								[chlorine, 1],
+								[oxygen, 1],
+								[hydrogen, 2],
+							],
+						),
+						{
+							...process(
+								0,
 								[
-									[chlorine, 1],
+									[water, 1],
+									[water, 2],
+								],
+								[
+									[hydrogen, 1],
 									[oxygen, 1],
-									[hydrogen, 2],
 								],
 							),
-							{
-								...process(
-									0,
-									[
-										[water, 1],
-										[water, 2],
-									],
-									[
-										[hydrogen, 1],
-										[oxygen, 1],
-									],
-								),
-							},
-						],
-					},
-					recipes,
-				),
+						},
+					],
+				}),
 			],
 		};
 		expect(await roundTrip(graph)).toEqual(graph);
@@ -432,39 +414,33 @@ describe("URL fragment", () => {
 			})),
 			recipes,
 			flowsheets: [
-				flowsheetOf(
-					{
-						name: "Farms",
-						mode: "rate",
-						targets: [target([log, 1], 8)],
-						processes: [
-							process(
-								0,
-								[
-									[sapling, 1],
-									[boneMeal, 1],
-								],
-								[
-									[log, 1],
-									[sapling, 1],
-								],
-							),
-							fills(1, [boneMeal, 1], [[seeds, 1]]),
-							fills(2, [seeds, 1], [[boneMeal, 1]]),
-						],
-					},
-					recipes,
-				),
-				flowsheetOf(
-					{
-						targets: [target([ingot, 1], 1)],
-						processes: [
-							fills(3, [ingot, 1], [[block, 1]]),
-							fills(4, [block, 1], [[ingot, 1]]),
-						],
-					},
-					recipes,
-				),
+				flowsheetOf({
+					name: "Farms",
+					mode: "rate",
+					targets: [target([log, 1], 8)],
+					processes: [
+						process(
+							0,
+							[
+								[sapling, 1],
+								[boneMeal, 1],
+							],
+							[
+								[log, 1],
+								[sapling, 1],
+							],
+						),
+						fills(1, [boneMeal, 1], [[seeds, 1]]),
+						fills(2, [seeds, 1], [[boneMeal, 1]]),
+					],
+				}),
+				flowsheetOf({
+					targets: [target([ingot, 1], 1)],
+					processes: [
+						fills(3, [ingot, 1], [[block, 1]]),
+						fills(4, [block, 1], [[ingot, 1]]),
+					],
+				}),
 			],
 		};
 		expect(await roundTrip(looping)).toEqual(looping);
@@ -510,16 +486,13 @@ describe("URL fragment", () => {
 			},
 		);
 
-		it("keeps the connections to an Ingredient and an Output the Recipe no longer has", async () => {
+		it("keeps the connections to an Ingredient and an Output the Recipe no longer has, and the Output it gains in no Stream", async () => {
 			expect(planned.flowsheets[0]).toMatchObject({
 				draws: [
 					{ process: 0, item: andesite, stream: 1 },
 					{ process: 0, item: zinc, stream: 1 },
 				],
-				puts: [
-					{ process: 0, item: brassIngot, stream: 1 },
-					{ process: 0, item: copper, stream: 1 },
-				],
+				puts: [{ process: 0, item: brassIngot, stream: 1 }],
 			});
 			expect(await roundTrip(planned)).toEqual(planned);
 		});
@@ -530,10 +503,10 @@ describe("URL fragment", () => {
 				planned,
 			);
 
-			expect(deleted.flowsheets[0]?.streams).toEqual([
-				{ item: zinc, stream: 1 },
-				{ item: copper, stream: 1 },
-			]);
+			expect(deleted.flowsheets[0]).toMatchObject({
+				streams: [{ item: zinc, stream: 1 }],
+				puts: [],
+			});
 			expect(await roundTrip(deleted)).toEqual(deleted);
 		});
 	});
@@ -605,24 +578,50 @@ describe("URL fragment", () => {
 			flowsheets: [],
 		};
 		washing.flowsheets = [
-			flowsheetOf(
-				{
-					targets: [target(["minecraft:iron_nugget", 1], 9)],
-					processes: [
-						fills(
-							0,
-							["minecraft:iron_nugget", 1],
-							[
-								["minecraft:gravel", 1],
-								["minecraft:water", 1],
-							],
-						),
-					],
-				},
-				washing.recipes,
-			),
+			flowsheetOf({
+				targets: [target(["minecraft:iron_nugget", 1], 9)],
+				processes: [
+					fills(
+						0,
+						["minecraft:iron_nugget", 1],
+						[
+							["minecraft:gravel", 1],
+							["minecraft:water", 1],
+						],
+					),
+				],
+			}),
 		];
 		expect(await roundTrip(washing)).toEqual(washing);
+	});
+
+	it("keeps an Output that goes into no Stream (ADR-0012)", async () => {
+		const [wheat, flour, seeds] = [
+			"minecraft:wheat",
+			"create:wheat_flour",
+			"minecraft:wheat_seeds",
+		];
+		const milling = bundleOf(
+			[
+				{
+					machine: "Millstone",
+					ingredients: [{ item: wheat, amount: 1 }],
+					outputs: [
+						{ item: flour, amount: 1 },
+						{ item: seeds, amount: 1, chance: 25 },
+					],
+				},
+			],
+			{
+				targets: [target([flour, 1], 4)],
+				processes: [fills(0, [flour, 1], [])],
+			},
+		);
+
+		expect(milling.flowsheets[0]?.puts).toEqual([
+			{ process: 0, item: flour, stream: 1 },
+		]);
+		expect(await roundTrip(milling)).toEqual(milling);
 	});
 
 	it("starts with the format version, followed by URL-safe text", async () => {
@@ -1030,7 +1029,6 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		],
 		["a fixed amount of null", flowsheet({ processes: [[0, null]] })],
 		["a Process of a Recipe not listed", flowsheet({ processes: [[1]] })],
-		["an Output that goes into no Stream", flowsheet({ puts: [] })],
 		[
 			"a Stream that nothing connects to and no Target takes from",
 			flowsheet({
@@ -1199,4 +1197,36 @@ describe("a URL made before Ingredients could be gathered (ADR-0010)", () => {
 			expect(await solvedFrom(fragment)).toEqual({ ...shown, gathered: [] });
 		},
 	);
+});
+
+describe("a URL made before an Output could go into no Stream (ADR-0012)", () => {
+	const [log, planks, sawdust] = [
+		"minecraft:oak_log",
+		"minecraft:oak_planks",
+		"mekanism:sawdust",
+	];
+
+	// The app made this fragment before this change: it put the Sawdust a
+	// Precision Sawmill makes beside 6 Oak Planks into a Stream of its own.
+	const fragment =
+		"1.XY6xCsMwDER_pWjWkHTIkK8odBSmmFRpTWQ7RAoZQv-92KZLF6HT3RN3QjCOCiMRxJB42vxsY_bLQ_ILEMDhv7GKT4sWD9Mugl2N8OJT0DiqP567WkUdwsZTWLn9vxWhIafL3R8xiAASddg7h0Q9Dg7pWlThZsmHvpmtoVAT_S9RORigbWW2U6nSHoJl8wJYuu_G4NznCw";
+
+	it("opens with every Output in the Stream it went into, leaving over what that Stream left over", async () => {
+		const bundle = await decodeBundle(fragment);
+		const [flowsheet] = bundle.flowsheets;
+		if (!flowsheet) throw new Error("The Bundle has no Flowsheet");
+		const solution = solve(bundle, flowsheet);
+
+		expect(flowsheet.puts).toEqual([
+			{ process: 0, item: planks, stream: 1 },
+			{ process: 0, item: sawdust, stream: 1 },
+		]);
+		expect(solution.gathered).toEqual([
+			{ process: 0, item: log, amount: Fraction.of(1) },
+		]);
+		expect(solution.leftovers).toEqual([
+			{ item: sawdust, stream: 1, amount: Fraction.of(1) },
+		]);
+		expect(solution.outputLeftovers).toEqual([]);
+	});
 });

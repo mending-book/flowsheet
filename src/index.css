@@ -33,7 +33,7 @@
 	 */
 	--color-line: #e2e8f0;
 	--color-line-strong: #d1d5db;
-	/* What says even less: a Leftover's dashed border, and its line in a tooltip. */
+	/* What says even less: a Leftover's dashed border and the line to its tag, and its line in a tooltip. */
 	--color-faint: #94a3b8;
 
 	/*

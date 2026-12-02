@@ -6,6 +6,7 @@ import {
 	type ItemId,
 	type Output,
 	type ProcessIngredient,
+	type ProcessOutput,
 	type Recipe,
 	type Stream,
 	streamKey,
@@ -20,6 +21,11 @@ export interface StreamAmount extends Stream {
 
 /** An amount of an Item for the Ingredient of it of the Process at index `process`. */
 export interface IngredientAmount extends ProcessIngredient {
+	amount: Fraction;
+}
+
+/** An amount of an Item at the Output of it of the Process at index `process`. */
+export interface OutputAmount extends ProcessOutput {
 	amount: Fraction;
 }
 
@@ -50,6 +56,12 @@ export interface Solution {
 	draws: DrawAmount[];
 	/** What the Flowsheet makes beyond what it uses, by Stream. */
 	leftovers: StreamAmount[];
+	/**
+	 * What is left over at Outputs: all that each Output that goes into no
+	 * Stream makes, even when that is nothing. In the order of the Processes,
+	 * and of each one's Outputs.
+	 */
+	outputLeftovers: OutputAmount[];
 	/** Each of the Flowsheet's Streams, with what it carries. */
 	streams: StreamBalance[];
 }
@@ -82,8 +94,9 @@ export interface ProcessResult {
  * Inputs, and the Leftovers. Each Stream balances: what goes in equals what
  * is drawn out plus Leftover. An Ingredient that draws from no Stream is
  * gathered, all of it, as if from a Stream of its own that nothing puts into
- * (ADR-0010). A connection whose Item the Process's Recipe no longer has
- * carries nothing.
+ * (ADR-0010). An Output that goes into no Stream is left over, all of it, as
+ * if into a Stream of its own that nothing draws from (ADR-0012). A
+ * connection whose Item the Process's Recipe no longer has carries nothing.
  *
  * A fixed Process runs exactly as fixed: in rate mode, as often as makes its
  * fixed rate of its fixed Output. The Targets usually leave many ways to run
@@ -138,15 +151,17 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 	);
 	/** Each Ingredient that draws from no Stream, and how much a Run uses of it. */
 	const gatheredPerRun: IngredientAmount[] = [];
+	/** Each Output that goes into no Stream, and how much a Run makes of it. */
+	const leftOverPerRun: OutputAmount[] = [];
 	perRun.forEach(({ ingredients, outputs }, process) => {
 		for (const [item, amount] of ingredients) {
 			if (!connects(draws, process, item)) {
 				gatheredPerRun.push({ process, item, amount });
 			}
 		}
-		for (const item of outputs.keys()) {
+		for (const [item, amount] of outputs) {
 			if (!connects(puts, process, item)) {
-				throw new Error(`Process ${process} puts ${item} into no Stream`);
+				leftOverPerRun.push({ process, item, amount });
 			}
 		}
 	});
@@ -402,6 +417,11 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 		leftovers: amountsOf(leftoverAt).filter(({ amount }) =>
 			amount.isPositive(),
 		),
+		outputLeftovers: leftOverPerRun.map(({ process, item, amount }) => ({
+			process,
+			item,
+			amount: solved(runsOf(process)).times(amount),
+		})),
 		draws: draws.map(({ process, item, stream }, index): DrawAmount => {
 			const share = shares.get(index);
 			const amount =

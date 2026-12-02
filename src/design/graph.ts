@@ -10,6 +10,7 @@ import {
 	ingredientItems,
 	outputItems,
 	type ProcessIngredient,
+	type ProcessOutput,
 	type Stream,
 	setOutputStream,
 	streamKey,
@@ -100,6 +101,18 @@ export type GraphNode =
 			amount: Fraction;
 			/** Where the Input enters: into a Stream, or at an Ingredient. */
 			at: InputPlace;
+	  }
+	| {
+			/**
+			 * What an Output that goes into no Stream leaves over, all it makes,
+			 * drawn as a Leftover tag beside the Output (ADR-0012). Like a GATHER
+			 * tag, it is no node of the Flowsheet, but takes up room like one.
+			 */
+			kind: "leftover";
+			id: string;
+			item: ItemId;
+			amount: Fraction;
+			at: ProcessOutput;
 	  };
 
 /**
@@ -114,10 +127,9 @@ export interface GraphEdge {
 	item: ItemId;
 	invalid: boolean;
 	/**
-	 * The connection the line draws, when the player can remove it: one an
-	 * Ingredient draws from a Stream, or one that carries nothing. Null for the
-	 * others: an Output always goes into a Stream, and a GATHER tag's line is no
-	 * connection.
+	 * The connection the line draws between a card and a Stream, which the
+	 * player can remove. Null for the line of a GATHER or a Leftover tag, which
+	 * is no connection.
 	 */
 	connection: RemovableConnection | null;
 }
@@ -139,6 +151,9 @@ export const pillPorts = { in: "in", out: "out" } as const;
 /** The port of a GATHER tag. */
 export const gatherPort = "out";
 
+/** The port of a Leftover tag. */
+export const leftoverPort = "in";
+
 /** The ID of the port of the row of `item` on the side `way` of a Process card. */
 function rowPort(way: Way, item: ItemId): string {
 	return `${way === "draws" ? "in" : "out"}:${item}`;
@@ -146,11 +161,12 @@ function rowPort(way: Way, item: ItemId): string {
 
 /**
  * The graph of a solved Flowsheet: a card for each Process, with a row for
- * each Ingredient and Output; a pill for each Stream, green for a Target; and
- * a GATHER tag for each Input, beside the Ingredient or the Stream it goes
- * into. Lines join each Output's row to the Stream it goes into, and each
- * Stream to the rows of the Ingredients that draw from it. Amounts are the
- * Flowsheet's: totals, or rates in rate mode.
+ * each Ingredient and Output; a pill for each Stream, green for a Target; a
+ * GATHER tag for each Input, beside the Ingredient or the Stream it goes
+ * into; and a Leftover tag beside each Output that goes into no Stream. Lines
+ * join each Output's row to the Stream it goes into, or else to its Leftover
+ * tag, and each Stream to the rows of the Ingredients that draw from it.
+ * Amounts are the Flowsheet's: totals, or rates in rate mode.
  */
 export function flowsheetGraph(
 	bundle: Bundle,
@@ -259,13 +275,12 @@ export function flowsheetGraph(
 	const isInvalid = ({ process, item }: Connection, way: Way) =>
 		!carries(recipeOf(process), way, item);
 	for (const put of flowsheet.puts) {
-		const invalid = isInvalid(put, "puts");
 		connect(
 			card(put.process, "puts", put.item),
 			pill(put, pillPorts.in),
 			put.item,
-			invalid,
-			invalid ? { way: "puts", ...put } : null,
+			isInvalid(put, "puts"),
+			{ way: "puts", ...put },
 		);
 	}
 	for (const draw of flowsheet.draws) {
@@ -289,6 +304,12 @@ export function flowsheetGraph(
 	}
 	for (const { process, item, amount } of solution.gathered) {
 		gather({ process, item }, amount, card(process, "draws", item));
+	}
+	for (const { process, item, amount } of solution.outputLeftovers) {
+		const from = card(process, "puts", item);
+		const id = `leftover:${from.node}/${from.port}`;
+		tags.push({ kind: "leftover", id, item, amount, at: { process, item } });
+		connect(from, { node: id, port: leftoverPort }, item);
 	}
 
 	/** What the Targets want out of each Stream, by `streamKey`. */
