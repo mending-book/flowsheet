@@ -178,7 +178,6 @@ function FlowsheetDesign({
 	at: number;
 	edit: Edit;
 }) {
-	const { t } = useTranslation();
 	const change = (change: (flowsheet: Flowsheet) => Flowsheet) =>
 		edit((bundle) => changeFlowsheet(bundle, at, change));
 	const actions = useResultActions(bundle, flowsheet, at, edit);
@@ -218,22 +217,17 @@ function FlowsheetDesign({
 			}
 			graph={
 				solution ? (
-					<>
-						{/* The graph sits in a bordered box with round corners, 24 pixels in. */}
-						<div className="min-h-0 flex-1 p-6">
-							<div className="h-full overflow-hidden rounded-xl border border-line">
-								<LazyFlowsheetGraph
-									graph={flowsheetGraph(bundle, flowsheet, solution)}
-									bundle={bundle}
-									flowsheet={flowsheet}
-									actions={actions}
-								/>
-							</div>
+					// The graph sits in a bordered box with round corners, 24 pixels in.
+					<div className="min-h-0 flex-1 p-6">
+						<div className="h-full overflow-hidden rounded-xl border border-line">
+							<LazyFlowsheetGraph
+								graph={flowsheetGraph(bundle, flowsheet, solution)}
+								bundle={bundle}
+								flowsheet={flowsheet}
+								actions={actions}
+							/>
 						</div>
-						<p className="border-t border-line bg-surface px-4 py-2 text-xs text-muted">
-							{t("graph.hint")}
-						</p>
-					</>
+					</div>
 				) : (
 					<Guide bundle={bundle} flowsheet={flowsheet} />
 				)
