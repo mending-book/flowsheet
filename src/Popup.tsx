@@ -46,7 +46,8 @@ export function Popup({
 			onClick={(event) => {
 				if (event.target === event.currentTarget) onClose();
 			}}
-			className="m-auto max-h-[calc(100dvh-3rem)] w-xl max-w-[calc(100vw-2rem)] rounded-xl bg-surface p-0 text-base text-ink shadow-popup backdrop:bg-ink/40"
+			// 580 pixels wide, or narrower to fit the window.
+			className="m-auto max-h-[calc(100dvh-3rem)] w-[580px] max-w-[calc(100vw-2rem)] rounded-[10px] bg-surface p-0 text-base text-ink shadow-popup backdrop:bg-backdrop"
 		>
 			<div className="space-y-4 p-5">
 				<div className="flex items-center gap-3">

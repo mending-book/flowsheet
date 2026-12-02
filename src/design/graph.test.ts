@@ -657,7 +657,7 @@ describe("editing the wooden tools in the graph", () => {
 	/** `bundle` with the Input at the GATHER tag `at` made with the Recipe at `recipe`, as picking it from the tag's popover does. */
 	const make = (bundle: Bundle, at: InputPlace, recipe: number) =>
 		isAtIngredient(at)
-			? remakeIngredient(bundle, 0, at, recipe).bundle
+			? remakeIngredient(bundle, 0, at, recipe)
 			: expandItem(bundle, 0, at, recipe, {});
 	/** `bundle` after a line dragged from the port `from` is dropped on the node `to`. */
 	const drag = (

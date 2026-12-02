@@ -130,19 +130,22 @@ function MenuChoice({
 /**
  * A choice for each Recipe that makes `item`: its Machine's icon and name,
  * and in short what it uses and how much of the Item a Run makes, such as
- * "1 Oak Log → 4". The Default Recipe comes first, marked Default. Says so
- * when no Recipe makes the Item.
+ * "1 Oak Log → 4". The Default Recipe comes first, marked Default. When no
+ * Recipe makes the Item, the one choice is a new Recipe that makes it.
  */
 export function RecipeChoices({
 	bundle,
 	flowsheet,
 	item,
 	onPick,
+	onNew,
 }: {
 	bundle: Bundle;
 	flowsheet: Flowsheet;
 	item: ItemId;
 	onPick: (recipe: number) => void;
+	/** Starts a new Recipe that makes the Item. */
+	onNew: () => void;
 }) {
 	const { t } = useTranslation();
 	const { nameOf } = useItemText(bundle.items);
@@ -150,9 +153,10 @@ export function RecipeChoices({
 	const choices = recipeChoices(bundle, item);
 	if (choices.length === 0) {
 		return (
-			<p className="px-1.5 pb-1 text-[13px] text-muted">
-				{t("graph.noRecipe", { item: nameOf(item) })}
-			</p>
+			<PlusChoice
+				label={t("items.newRecipeMaking", { item: nameOf(item) })}
+				onPick={onNew}
+			/>
 		);
 	}
 
@@ -181,7 +185,7 @@ export function RecipeChoices({
 				<IconTile icon={machineIcon(recipe.machine)} size={20} />
 				<span className="shrink-0 font-medium">{recipe.machine}</span>
 				{order === 0 && (
-					<span className="shrink-0 rounded-md bg-ok-soft px-1.5 py-px text-[10.5px] font-semibold text-ok">
+					<span className="shrink-0 rounded-md bg-default-soft px-1.5 py-px text-[10.5px] font-semibold text-default-ink">
 						{t("graph.default")}
 					</span>
 				)}
@@ -211,14 +215,17 @@ export function GatherChoice({ onGather }: { onGather: () => void }) {
 /** The choice to put an Output into a new Stream. */
 export function NewStreamChoice({ onPick }: { onPick: () => void }) {
 	const { t } = useTranslation();
+	return <PlusChoice label={t("graph.newStream")} onPick={onPick} />;
+}
+
+/** A choice that starts something new, such as a Stream: a + and `label`, in the accent color. */
+function PlusChoice({ label, onPick }: { label: string; onPick: () => void }) {
 	return (
 		<MenuChoice onClick={onPick}>
 			<span className="text-accent-ink">
 				<PlusGlyph />
 			</span>
-			<span className="font-medium text-accent-ink">
-				{t("graph.newStream")}
-			</span>
+			<span className="font-medium text-accent-ink">{label}</span>
 		</MenuChoice>
 	);
 }

@@ -213,11 +213,10 @@ function ProcessCard({ node, bundle, flowsheet }: BoxProps<"process">) {
 					<span className="flex-1 truncate text-[13px] font-semibold">
 						{machine}
 					</span>
-					<span
-						className="rounded-full bg-runs-soft px-2 py-0.5 text-xs font-bold whitespace-nowrap text-runs"
-						title={runsText(index, runs)}
-					>
-						{runsShort}
+					<span className="rounded-full bg-runs-soft px-2 py-0.5 text-xs font-bold whitespace-nowrap text-runs">
+						<span aria-hidden="true">{runsShort}</span>
+						{/* In words, and whether they are fixed, for screen readers. */}
+						<span className="sr-only">{runsText(index, runs)}</span>
 					</span>
 				</div>
 				{/* Rows are all as tall, so each Ingredient sits level with an Output. */}
@@ -273,7 +272,7 @@ function RowText({
 	flowsheet,
 }: { row: Row; side: "in" | "out" } & Drawn) {
 	const { t } = useTranslation();
-	const { nameOf, nameAndIdOf, iconOf } = useItemText(bundle.items);
+	const { nameOf, iconOf } = useItemText(bundle.items);
 	const { quantityText } = useResultText(bundle, flowsheet);
 	const name = nameOf(row.item);
 	return (
@@ -282,11 +281,6 @@ function RowText({
 				side === "out" ? "flex-row-reverse" : ""
 			} ${row.invalid ? "text-danger" : "text-ink-soft"}`}
 			style={{ height: rowHeight }}
-			title={
-				row.invalid
-					? t("graph.noLongerInRecipe", { item: name })
-					: nameAndIdOf(row.item)
-			}
 		>
 			<IconTile icon={iconOf(row.item)} size={16} />
 			<span className="flex gap-1">
@@ -296,6 +290,12 @@ function RowText({
 					</span>
 				)}
 				<span>{name}</span>
+				{/* Why it is red, for screen readers. */}
+				{row.invalid && (
+					<span className="sr-only">
+						{t("graph.noLongerInRecipe", { item: name })}
+					</span>
+				)}
 			</span>
 		</div>
 	);
@@ -386,12 +386,11 @@ export function RemoveMark({
 		<button
 			type="button"
 			aria-label={label}
-			title={label}
 			onClick={(event) => {
 				event.stopPropagation();
 				onRemove();
 			}}
-			className="nodrag nopan absolute z-10 flex size-[22px] items-center justify-center rounded-full bg-danger-line text-on-accent shadow-card hover:bg-danger"
+			className="nodrag nopan absolute z-10 flex size-[22px] items-center justify-center rounded-full bg-danger-line text-on-accent shadow-card hover:bg-danger-hover"
 			style={style ?? { top: -2, right: -2, transform: "translate(50%, -50%)" }}
 		>
 			<RemoveGlyph />
@@ -449,7 +448,7 @@ function StreamPill({ node, bundle, flowsheet }: BoxProps<"stream">) {
 	const hover = useContext(HoverContext);
 	const { editable, selected, drag, removeSelected } =
 		useContext(EditingContext);
-	const { nameOf, nameAndIdOf, iconOf } = useItemText(bundle.items);
+	const { nameOf, iconOf } = useItemText(bundle.items);
 	const { quantityText } = useResultText(bundle, flowsheet);
 	const { id, item, wanted, putIn, leftover } = node;
 	const icon = iconOf(item);
@@ -460,11 +459,7 @@ function StreamPill({ node, bundle, flowsheet }: BoxProps<"stream">) {
 	const opacity = useShown(id, shownFor(hover.item, item));
 
 	return (
-		<div
-			className="group flex flex-col transition-opacity"
-			style={{ opacity }}
-			title={nameAndIdOf(item)}
-		>
+		<div className="group flex flex-col transition-opacity" style={{ opacity }}>
 			{wanted ? (
 				<div
 					className="flex items-center gap-1.5 rounded-full border-2 border-target-line bg-target-soft pr-2 pl-[5px] text-xs font-semibold whitespace-nowrap text-ink"
@@ -667,7 +662,6 @@ function GatherTag({ node, bundle, flowsheet }: BoxProps<"gather">) {
 					}}
 					disabled={!!drag}
 					aria-haspopup="dialog"
-					title={t("graph.makeWith", { item: name })}
 					className={`${look} hover:border-gather-line`}
 					style={size}
 				>

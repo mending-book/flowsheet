@@ -106,11 +106,9 @@ export function FlowsheetMenu({
 	};
 
 	const remove = () => {
-		if (window.confirm(t("flowsheets.confirmDelete", { name }))) {
-			edit((bundle) => deleteFlowsheet(bundle, current));
-			onOpen(Math.max(0, current - 1));
-			closeToButton();
-		}
+		edit((bundle) => deleteFlowsheet(bundle, current));
+		onOpen(Math.max(0, current - 1));
+		closeToButton();
 	};
 
 	return (

@@ -11,14 +11,16 @@ import {
 	log,
 	makePickaxe,
 	makePlanks,
+	makeSticks,
 	pickaxe,
 	planks,
 	process,
+	stick,
 	sword,
 	target,
 	woodworking,
 } from "../testing/woodworking";
-import { flowsheetGraph, type GraphNode } from "./graph";
+import { flowsheetGraph, type Graph, type GraphNode } from "./graph";
 import {
 	cardHeaderHeight,
 	cardPadding,
@@ -31,6 +33,7 @@ import {
 	type Size,
 	shapeOf,
 	tagSize,
+	targetsEndView,
 } from "./layout";
 
 /** How big each node is drawn: in the app, as measured once drawn. */
@@ -57,15 +60,21 @@ function sizeOf(node: GraphNode): Size {
 	}
 }
 
-/** The shape of the graph of the Bundle's one Flowsheet. */
-function shapeFor(bundle: Bundle): GraphShape {
+/** The graph of the Bundle's one Flowsheet, and how big each node of it is drawn. */
+function drawn(bundle: Bundle): { graph: Graph; sizes: Map<string, Size> } {
 	const [flowsheet] = bundle.flowsheets;
 	if (!flowsheet) throw new Error("The Bundle has no Flowsheet");
 	const graph = flowsheetGraph(bundle, flowsheet, solve(bundle, flowsheet));
-	return shapeOf(
+	return {
 		graph,
-		new Map(graph.nodes.map((node) => [node.id, sizeOf(node)])),
-	);
+		sizes: new Map(graph.nodes.map((node) => [node.id, sizeOf(node)])),
+	};
+}
+
+/** The shape of the graph of the Bundle's one Flowsheet. */
+function shapeFor(bundle: Bundle): GraphShape {
+	const { graph, sizes } = drawn(bundle);
+	return shapeOf(graph, sizes);
 }
 
 /** A tree farm that replants its own Saplings, the Dirt gathered into a Stream. */
@@ -353,5 +362,86 @@ describe("the shape of a graph", () => {
 		};
 
 		expect(shapeFor(bundleOf(woodworking, more))).toEqual(one);
+	});
+});
+
+describe("where a phone's graph opens", () => {
+	/** The graph's box on a phone 390 pixels wide: the page's 16-pixel margins and the card's border off its sides. */
+	const phoneBox: Size = { width: 356, height: 300 };
+
+	/** The graph of the Bundle's one Flowsheet laid out and opened in `box`, and where its nodes then are in the box. */
+	async function opened(bundle: Bundle, box: Size) {
+		const { graph, sizes } = drawn(bundle);
+		const { layout, boxOf } = await layOut(shapeOf(graph, sizes));
+		const view = targetsEndView(graph, layout, sizes, box);
+		const inBox = (id: string) => {
+			const { x, y, width, height } = boxOf(id);
+			if (!view) throw new Error("The graph opens fitted");
+			return {
+				left: x * view.zoom + view.x,
+				right: (x + width) * view.zoom + view.x,
+				top: y * view.zoom + view.y,
+				bottom: (y + height) * view.zoom + view.y,
+			};
+		};
+		return { graph, view, inBox };
+	}
+
+	it("opens the wooden tools at 100%, their right edge 16 pixels inside the box and their Targets halfway down it", async () => {
+		const { graph, view, inBox } = await opened(
+			bundleOf(woodworking, finishedWoodenTools),
+			phoneBox,
+		);
+
+		expect(view?.zoom).toBe(1);
+		const right = Math.max(...graph.nodes.map(({ id }) => inBox(id).right));
+		expect(right).toBeCloseTo(phoneBox.width - 16);
+		const targets = [`stream:${pickaxe}#1`, `stream:${sword}#1`].map(inBox);
+		for (const target of targets) {
+			expect(target.left).toBeGreaterThanOrEqual(0);
+			expect(target.right).toBeLessThanOrEqual(phoneBox.width);
+			expect(target.top).toBeGreaterThanOrEqual(0);
+			expect(target.bottom).toBeLessThanOrEqual(phoneBox.height);
+		}
+		const top = Math.min(...targets.map((target) => target.top));
+		const bottom = Math.max(...targets.map((target) => target.bottom));
+		expect((top + bottom) / 2).toBeCloseTo(phoneBox.height / 2);
+	});
+
+	it("centers on the Targets it shows, not on one further left out of view", async () => {
+		// The Oak Planks are a Target too, but the Sticks and the pickaxe are
+		// made from them, so they sit in the middle of the graph.
+		const { view, inBox } = await opened(
+			bundleOf(woodworking, {
+				targets: [target([planks, 1], 2), target([pickaxe, 1], 1)],
+				processes: [
+					fills(
+						makePickaxe,
+						[pickaxe, 1],
+						[
+							[planks, 1],
+							[stick, 1],
+						],
+					),
+					fills(makeSticks, [stick, 1], [[planks, 1]]),
+					fills(makePlanks, [planks, 1], [[log, 1]]),
+				],
+			}),
+			phoneBox,
+		);
+
+		expect(view?.zoom).toBe(1);
+		expect(inBox(`stream:${planks}#1`).right).toBeLessThan(0);
+		const end = inBox(`stream:${pickaxe}#1`);
+		expect((end.top + end.bottom) / 2).toBeCloseTo(phoneBox.height / 2);
+	});
+
+	it("opens a graph that fits at 100% fitted, as on a computer", async () => {
+		const { view } = await opened(
+			bundleOf(woodworking, { targets: [target([pickaxe, 1], 1)] }),
+			phoneBox,
+		);
+
+		expect(view).toBeNull();
 	});
 });

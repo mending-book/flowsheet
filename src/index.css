@@ -18,19 +18,21 @@
 	/* A button or row under the pointer, and the Total pill of a Flowsheet in total mode. */
 	--color-hover: #f1f5f9;
 	/* The dot grid behind the graph. */
-	--color-dot: #cbd5e1;
+	--color-dot: #e2e8f0;
+	/* What dims the page behind a popup. */
+	--color-backdrop: rgb(17 24 39 / 0.45);
 
 	/* Text, and text that says less. */
 	--color-ink: #0f172a;
 	--color-ink-soft: #334155;
-	--color-muted: #475569;
+	--color-muted: #64748b;
 
 	/*
 	 * The borders of cards, and of fields and buttons. `line` also fills the
 	 * gray marker of a guide step not done yet.
 	 */
 	--color-line: #e2e8f0;
-	--color-line-strong: #cbd5e1;
+	--color-line-strong: #d1d5db;
 	/* What says even less: a Leftover's dashed border and the line to its tag, and its line in a tooltip. */
 	--color-faint: #94a3b8;
 
@@ -47,14 +49,21 @@
 	/* Where a dragged Item can be dropped: the drop zone's dashed border. */
 	--color-drop-line: #3b82f6;
 
-	/* Problems, and what can't be undone. */
-	--color-danger: #b91c1c;
+	/*
+	 * Problems, and what can't be undone: `danger` for text, `danger-line` for
+	 * borders and fills, in one red. A filled button darkens to `danger-hover`.
+	 */
+	--color-danger: #dc2626;
 	--color-danger-line: #dc2626;
+	--color-danger-hover: #b91c1c;
 	--color-danger-soft: #fef2f2;
 
 	/* Something as it should be, such as the Bundle open now. */
 	--color-ok: #047857;
 	--color-ok-soft: #ecfdf5;
+	/* The badge of an Item's Default Recipe: its fill and text. */
+	--color-default-soft: #dcfce7;
+	--color-default-ink: #166534;
 
 	/*
 	 * What the player gathers: a GATHER tag's fill, border, and text, and its
@@ -97,7 +106,7 @@
 	--color-item-11: #4f46e5;
 	--color-item-12: #65a30d;
 
-	--shadow-card: 0 1px 3px rgb(15 23 42 / 0.08);
+	--shadow-card: 0 1.5px 5px rgb(15 23 42 / 0.08);
 	--shadow-popup: 0 12px 32px rgb(15 23 42 / 0.18);
 }
 
@@ -111,14 +120,17 @@ body {
 }
 
 /*
- * The dots behind the graph where there is no graph yet. The graph draws the
- * same dots itself (`Background` in FlowsheetGraph.tsx), so they move with it.
+ * The dots behind the graph where there is no graph yet: 1 pixel across, 20
+ * apart. The graph draws the same dots itself (`Background` in
+ * FlowsheetGraph.tsx), so they move with it. Each sits on a pixel's center,
+ * as the graph's do; centered on a pixel's corner, a dot this small fills no
+ * pixel and doesn't show.
  */
 @utility dot-grid {
 	background-image: radial-gradient(
-		circle,
-		var(--color-dot) 1.5px,
-		transparent 1.5px
+		circle at 0.5px 0.5px,
+		var(--color-dot) 0.5px,
+		transparent 0.5px
 	);
 	background-size: 20px 20px;
 }

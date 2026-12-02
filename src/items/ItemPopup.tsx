@@ -302,21 +302,17 @@ function RecipeTabs({
 		Tab,
 		{
 			recipes: number[];
-			/** What the tab says while it has no Recipe. */
-			none: string;
 			newRecipe: string;
 			starts: NewRecipeStart;
 		}
 	> = {
 		madeBy: {
 			recipes: recipesMaking(bundle, item.id),
-			none: t("items.noneMakes", { item: name }),
 			newRecipe: t("items.newRecipeMaking", { item: name }),
 			starts: { makes: item.id },
 		},
 		usedIn: {
 			recipes: recipesUsing(bundle, item.id),
-			none: t("items.noneUses", { item: name }),
 			newRecipe: t("items.newRecipeUsing", { item: name }),
 			starts: { uses: item.id },
 		},
@@ -373,9 +369,7 @@ function RecipeTabs({
 				aria-labelledby={`${id}-${tab}`}
 				className="space-y-2 pt-3"
 			>
-				{shown.recipes.length === 0 ? (
-					<p className="text-sm text-muted">{shown.none}</p>
-				) : (
+				{shown.recipes.length > 0 && (
 					<ul className="space-y-2">
 						{shown.recipes.map((index) => {
 							const recipe = bundle.recipes[index];
@@ -453,7 +447,7 @@ function RecipeCard({
 			<div className="flex flex-wrap items-center gap-2">
 				<h3 className="text-[13px] font-semibold">{recipe.machine}</h3>
 				{isDefault && (
-					<span className="rounded-full bg-ok-soft px-2 py-0.5 text-xs font-semibold text-ok">
+					<span className="rounded-full bg-default-soft px-2 py-0.5 text-xs font-semibold text-default-ink">
 						{t("recipes.default")}
 					</span>
 				)}

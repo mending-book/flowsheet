@@ -1,7 +1,7 @@
 import { type ReactNode, useId } from "react";
 import { problemClass } from "../styles";
 
-/** What ties a field to its label and to the line under it. */
+/** What ties a field to its label and to the problem under it. */
 export interface FieldProps {
 	id: string;
 	"aria-invalid": boolean;
@@ -10,24 +10,21 @@ export interface FieldProps {
 
 /**
  * A field of an Item's form, with its label above it and, under it, what is
- * wrong with it in red, or else its hint, if it has one.
+ * wrong with it in red, if anything.
  */
 export function Field({
 	label,
 	problem = null,
-	hint,
 	className = "",
 	children,
 }: {
 	label: string;
 	problem?: string | null;
-	hint?: string;
 	className?: string;
 	/** Draws the field, which spreads `props` on itself. */
 	children: (props: FieldProps) => ReactNode;
 }) {
 	const id = useId();
-	const under = problem ?? hint;
 
 	return (
 		<div className={className}>
@@ -37,14 +34,11 @@ export function Field({
 			{children({
 				id,
 				"aria-invalid": problem !== null,
-				"aria-describedby": under ? `${id}-under` : undefined,
+				"aria-describedby": problem ? `${id}-problem` : undefined,
 			})}
-			{under && (
-				<p
-					id={`${id}-under`}
-					className={problem ? problemClass : "mt-1 text-xs text-muted"}
-				>
-					{under}
+			{problem && (
+				<p id={`${id}-problem`} className={problemClass}>
+					{problem}
 				</p>
 			)}
 		</div>
