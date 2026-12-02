@@ -21,8 +21,6 @@ export const en = {
 		isOpen: "Open now",
 		remove: "Remove",
 		removeOf: "Remove '{{bundle}}' from the list",
-		confirmRemove:
-			"Remove '{{bundle}}' from the list? Unless you saved its link somewhere else, you can't open it again.",
 		undecodable: "This Bundle can't be opened",
 		edited: "Edited {{time}}",
 		details: "{{contents}} · {{edited}}",
@@ -117,7 +115,6 @@ export const en = {
 		add: "New Flowsheet",
 		name: "Name",
 		delete: "Delete this Flowsheet",
-		confirmDelete: "Delete {{name}}?",
 		chooseMode: "Which mode should the new Flowsheet use?",
 		cancel: "Cancel",
 	},
@@ -145,8 +142,6 @@ export const en = {
 		runsPer: "Runs: {{runs}} {{per}}",
 		amountPer: "{{amount}} {{per}}",
 		fixed: "{{amount}} · fixed",
-		confirmCutOff:
-			"These Processes no longer lead to any Target, so this change removes them: {{processes}}. Go ahead?",
 		leftovers: "Leftovers",
 	},
 	summary: {
@@ -163,9 +158,6 @@ export const en = {
 		removeProcessOf: "Remove {{process}}",
 		removeTargetOf: "Remove the {{item}} Target",
 		removeConnection: "Remove this connection",
-		confirmRemoveProcess:
-			"Remove this Process? Processes that then lead to no Target are removed too.",
-		processesGoing: "Removed: {{processes}}.",
 		makeWith: "Make {{item}} with…",
 		ingredientFor: "{{item}} for the {{process}}",
 		outputFrom: "{{item}} from the {{machine}}",

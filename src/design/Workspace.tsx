@@ -25,7 +25,7 @@ import { flowsheetGraph } from "./graph";
 import { guideSteps } from "./guide";
 import { LazyFlowsheetGraph } from "./LazyFlowsheetGraph";
 import { PhoneWorkspace } from "./PhoneWorkspace";
-import { useResultActions } from "./ResultControls";
+import { resultActions } from "./ResultControls";
 
 /**
  * The workspace under the header: the open Flowsheet's left panel, with its
@@ -180,7 +180,7 @@ function FlowsheetDesign({
 }) {
 	const change = (change: (flowsheet: Flowsheet) => Flowsheet) =>
 		edit((bundle) => changeFlowsheet(bundle, at, change));
-	const actions = useResultActions(bundle, flowsheet, at, edit);
+	const actions = resultActions(at, edit);
 	/** The Item whose tile the player is dragging out of the Items grid. */
 	const [dragged, setDragged] = useState<ItemId | null>(null);
 

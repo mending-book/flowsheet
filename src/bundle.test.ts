@@ -1005,14 +1005,8 @@ describe("making an Ingredient with a Recipe in place of its Streams", () => {
 		const tools = bundleOfTools(woodenTools);
 		const swordPlanks = { process: 1, item: planks };
 
-		const { bundle, removed } = remakeIngredient(
-			tools,
-			0,
-			swordPlanks,
-			makePlanks,
-		);
+		const bundle = remakeIngredient(tools, 0, swordPlanks, makePlanks);
 
-		expect(removed).toEqual([]);
 		expect(bundle.flowsheets[0]).toMatchObject({
 			processes: [
 				{ recipe: makePickaxe },
@@ -1047,14 +1041,13 @@ describe("making an Ingredient with a Recipe in place of its Streams", () => {
 			],
 		});
 
-		const { bundle, removed } = remakeIngredient(
+		const bundle = remakeIngredient(
 			fed,
 			0,
 			{ process: 1, item: planks },
 			makePlanks,
 		);
 
-		expect(removed).toEqual([0]);
 		expect(bundle.flowsheets[0]).toEqual({
 			...fed.flowsheets[0],
 			streams: [
@@ -1079,7 +1072,7 @@ describe("making an Ingredient with a Recipe in place of its Streams", () => {
 
 		expect(
 			remakeIngredient(tools, 0, { process: 1, item: planks }, makeSticks),
-		).toEqual({ bundle: tools, removed: [] });
+		).toBe(tools);
 	});
 });
 
@@ -1094,7 +1087,7 @@ describe("making an Item with a new Recipe the player writes for it", () => {
 	);
 
 	it("adds the Recipe and, for a Target, a Process of it that puts into the Target", () => {
-		const { bundle, removed } = makeWithNewRecipe(
+		const bundle = makeWithNewRecipe(
 			noPickaxeRecipe,
 			0,
 			{ item: pickaxe, stream: 1 },
@@ -1102,7 +1095,6 @@ describe("making an Item with a new Recipe the player writes for it", () => {
 			[],
 		);
 
-		expect(removed).toEqual([]);
 		expect(bundle.recipes).toEqual([
 			woodworking[makePlanks],
 			woodworking[makeSticks],
@@ -1127,7 +1119,7 @@ describe("making an Item with a new Recipe the player writes for it", () => {
 			},
 		);
 
-		const { bundle, removed } = makeWithNewRecipe(
+		const bundle = makeWithNewRecipe(
 			gatheringSticks,
 			0,
 			{ process: 0, item: stick },
@@ -1135,7 +1127,6 @@ describe("making an Item with a new Recipe the player writes for it", () => {
 			[],
 		);
 
-		expect(removed).toEqual([]);
 		expect(bundle.recipes[2]).toEqual(sticksRecipe);
 		expect(bundle.flowsheets[0]).toMatchObject({
 			streams: [
@@ -1168,7 +1159,7 @@ describe("making an Item with a new Recipe the player writes for it", () => {
 			},
 		);
 
-		const { bundle, removed } = makeWithNewRecipe(
+		const bundle = makeWithNewRecipe(
 			sharingSticks,
 			0,
 			{ process: 0, item: stick },
@@ -1176,7 +1167,6 @@ describe("making an Item with a new Recipe the player writes for it", () => {
 			[],
 		);
 
-		expect(removed).toEqual([]);
 		expect(bundle.flowsheets[0]).toMatchObject({
 			streams: [
 				{ item: pickaxe, stream: 1 },
@@ -1224,18 +1214,16 @@ describe("making an Item with a new Recipe the player writes for it", () => {
 			[],
 		);
 
-		expect(atTarget.bundle.recipes[2]).toEqual(woodworking[makeSword]);
-		expect(atTarget.bundle.flowsheets).toEqual(drawingSticks.flowsheets);
-		expect(atTarget.removed).toEqual([]);
-		expect(atIngredient.bundle.recipes[2]).toEqual(planksAgain);
-		expect(atIngredient.bundle.flowsheets).toEqual(drawingSticks.flowsheets);
-		expect(atIngredient.removed).toEqual([]);
+		expect(atTarget.recipes[2]).toEqual(woodworking[makeSword]);
+		expect(atTarget.flowsheets).toEqual(drawingSticks.flowsheets);
+		expect(atIngredient.recipes[2]).toEqual(planksAgain);
+		expect(atIngredient.flowsheets).toEqual(drawingSticks.flowsheets);
 	});
 
 	it("adds the new Items the Recipe names with it", () => {
 		const glue = { id: "glue", name: "Glue", unit: "pieces" } as const;
 
-		const { bundle } = makeWithNewRecipe(
+		const bundle = makeWithNewRecipe(
 			noPickaxeRecipe,
 			0,
 			{ item: pickaxe, stream: 1 },
