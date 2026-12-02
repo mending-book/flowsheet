@@ -12,6 +12,8 @@ import {
 	type InputPlace,
 	type ItemId,
 	isAtIngredient,
+	type MakingPlace,
+	makeWithNewRecipe,
 	outputStreams,
 	type ProcessFix,
 	type ProcessIngredient,
@@ -22,6 +24,7 @@ import {
 } from "../bundle";
 import { formatAmount } from "../format";
 import type { Fraction } from "../fraction";
+import type { SavedDraft } from "../recipes/recipeDraft";
 import type { Edit } from "../url/useBundleInUrl";
 import { useItemText } from "../useItemText";
 
@@ -47,6 +50,13 @@ export interface ResultActions {
 	 * that then no longer leads to a Target.
 	 */
 	remake: (ingredient: ProcessIngredient, recipe: number) => void;
+	/**
+	 * Adds `saved`, a new Recipe the player wrote to make the Item at `place`,
+	 * with the new Items it names, and makes the Item with it there
+	 * (`makeWithNewRecipe`), removing every Process that then no longer leads
+	 * to a Target.
+	 */
+	makeWithNewRecipe: (place: MakingPlace, saved: SavedDraft) => void;
 	/**
 	 * Changes the Flowsheet's connections or Targets by `change`, which keeps
 	 * its Processes in their places, and removes every Process that then no
@@ -81,6 +91,8 @@ export function resultActions(at: number, edit: Edit): ResultActions {
 			),
 		remake: (ingredient, recipe) =>
 			edit((bundle) => remakeIngredient(bundle, at, ingredient, recipe)),
+		makeWithNewRecipe: (place, { recipe, newItems }) =>
+			edit((bundle) => makeWithNewRecipe(bundle, at, place, recipe, newItems)),
 		reconnect: (reconnection) =>
 			change(
 				(flowsheet) => changeConnections(flowsheet, reconnection).flowsheet,

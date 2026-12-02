@@ -9,11 +9,13 @@ import {
 } from "../bundle";
 import {
 	bundleOf,
+	crafting,
 	finishedWoodenTools,
 	makePickaxe,
 	makePlanks,
 	makeSticks,
 	pickaxeFlowsheet,
+	planks,
 	stick,
 	sword,
 	woodworking,
@@ -121,5 +123,19 @@ describe("changing the open Flowsheet", () => {
 		);
 
 		expect(recipesOf(remade)).toEqual([makePickaxe, makePlanks, makeSticks]);
+	});
+
+	it("makes an Ingredient with a new Recipe at once, removing the Process that fed only it", () => {
+		const sticksAgain = crafting([[planks, 2]], [[stick, 4]]);
+
+		const made = afterActing(pickaxeOnly, (actions) =>
+			actions.makeWithNewRecipe(
+				{ process: 0, item: stick },
+				{ recipe: sticksAgain, newItems: [] },
+			),
+		);
+
+		// The new Recipe comes after the four woodworking ones.
+		expect(recipesOf(made)).toEqual([makePickaxe, makePlanks, 4]);
 	});
 });

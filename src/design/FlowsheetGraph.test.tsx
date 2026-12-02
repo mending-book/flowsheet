@@ -16,6 +16,7 @@ import type { ResultActions } from "./ResultControls";
 const noActions: ResultActions = {
 	expand: () => {},
 	remake: () => false,
+	makeWithNewRecipe: () => {},
 	reconnect: () => false,
 	remove: () => false,
 	fixProcess: () => {},
