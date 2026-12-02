@@ -3,6 +3,7 @@ import {
 	type Bundle,
 	type Connection,
 	carries,
+	connectThroughStream,
 	type Flowsheet,
 	type FlowsheetChange,
 	type InputPlace,
@@ -410,28 +411,104 @@ export interface Drop {
  *   Item, or from an Ingredient onto the pill: the Ingredient draws from the
  *   Stream too.
  *
+ * A line also joins an Output straight to an Ingredient of its Item, from
+ * either onto a card with the other, the same card too, which makes a Loop:
+ * they connect through the Stream the Output goes into, or a new one when it
+ * goes into none (`connectThroughStream`). The card doesn't take the line
+ * when the Ingredient draws from the Output's Stream already.
+ *
  * Nothing else takes a line, such as a pill from a pill. Changing connections
  * can leave Processes leading to no Target, which `changeConnections` removes.
  */
 export function dropOn(graph: Graph, from: Port, to: string): Drop | null {
 	const place = placeOf(graph, from);
 	const node = graph.nodes.find(({ id }) => id === to);
-	const line = place && node ? lineOnto(place, node) : null;
-	if (!line) return null;
+	if (!place || !node) return null;
+	if (place.kind !== "stream" && node.kind === "process") {
+		return rowOntoCard(graph, place, node);
+	}
+	const line = lineOnto(place, node);
+	if (!line || hasLine(graph, line.connection)) return null;
 	const { way, process, ...stream } = line.connection;
-	const connected = graph.edges.some(
-		({ connection }) =>
-			connection?.way === way &&
-			connection.process === process &&
-			streamKey(connection) === streamKey(stream),
-	);
-	if (connected) return null;
 	return {
 		port: line.port,
 		change:
 			way === "draws"
 				? (flowsheet) => addDraw(flowsheet, { process, ...stream })
 				: (flowsheet) => setOutputStream(flowsheet, process, stream),
+	};
+}
+
+/**
+ * Where a dragged line is let go: on the node `node`, at its port `port` when
+ * the line snapped to one, or else anywhere on it.
+ */
+export interface LetGo {
+	node: string;
+	port: string | null;
+}
+
+/**
+ * What a line dragged from the port `from` of `graph` does when let go at
+ * `at`, as `dropOn` tells it, or null when nothing. Anywhere on a node that
+ * takes the line connects, except on the node the line starts from: there
+ * only the port the line would join connects, so letting go anywhere else on
+ * it does nothing.
+ */
+export function dropAt(graph: Graph, from: Port, at: LetGo): Drop | null {
+	const drop = dropOn(graph, from, at.node);
+	if (!drop) return null;
+	if (at.port !== null) return at.port === drop.port ? drop : null;
+	return at.node === from.node ? null : drop;
+}
+
+/** Whether `graph` draws a line for `connection`. */
+function hasLine(
+	graph: Graph,
+	{ way, process, ...stream }: RemovableConnection,
+): boolean {
+	return graph.edges.some(
+		({ connection }) =>
+			connection?.way === way &&
+			connection.process === process &&
+			streamKey(connection) === streamKey(stream),
+	);
+}
+
+/**
+ * What a line from the row of an Ingredient or an Output does when dropped on
+ * `card`, as `dropOn` tells it: it joins the card's row of the other side and
+ * the same Item, connecting the Output to the Ingredient through a Stream.
+ */
+function rowOntoCard(
+	graph: Graph,
+	place: Exclude<PortPlace, { kind: "stream" }>,
+	card: Extract<GraphNode, { kind: "process" }>,
+): Drop | null {
+	const { item } = place;
+	/** The card's side the line joins. */
+	const way: Way = place.kind === "output" ? "draws" : "puts";
+	const row = cardRow(card, way, item);
+	if (!row) return null;
+	const [output, ingredient] =
+		way === "draws" ? [place.process, card.index] : [card.index, place.process];
+	const into = graph.edges.find(
+		({ connection }) =>
+			connection?.way === "puts" &&
+			connection.process === output &&
+			connection.item === item,
+	)?.connection;
+	if (into && hasLine(graph, { ...into, way: "draws", process: ingredient })) {
+		return null;
+	}
+	return {
+		port: row.port,
+		change: (flowsheet) =>
+			connectThroughStream(
+				flowsheet,
+				{ process: output, item },
+				{ process: ingredient, item },
+			),
 	};
 }
 
@@ -447,9 +524,7 @@ function lineOnto(
 	if (place.kind === "stream") {
 		if (node.kind !== "process") return null;
 		const way: Way = place.side === "out" ? "draws" : "puts";
-		const row = (way === "draws" ? node.ingredients : node.outputs).find(
-			({ item, invalid }) => item === place.item && !invalid,
-		);
+		const row = cardRow(node, way, place.item);
 		if (!row) return null;
 		const { item, stream } = place;
 		return {
@@ -464,6 +539,20 @@ function lineOnto(
 		connection: { way, process: place.process, item, stream },
 		port: way === "draws" ? pillPorts.out : pillPorts.in,
 	};
+}
+
+/**
+ * The row of `item` on `card`'s side `way`, its Ingredients' or its Outputs',
+ * unless the Recipe no longer has it.
+ */
+function cardRow(
+	card: Extract<GraphNode, { kind: "process" }>,
+	way: Way,
+	item: ItemId,
+): Row | undefined {
+	return (way === "draws" ? card.ingredients : card.outputs).find(
+		(row) => row.item === item && !row.invalid,
+	);
 }
 
 /** What lights up in a graph: the IDs of its nodes and of its lines. */
