@@ -1,4 +1,4 @@
-import type { Item, ItemId } from "../bundle";
+import { type Item, type ItemId, type Stream, streamKey } from "../bundle";
 import { Fraction } from "../fraction";
 import type { Solution } from "../solver/solve";
 
@@ -51,4 +51,17 @@ function sumPerItem(amounts: ItemAmount[]): ItemAmount[] {
 	return [...sums]
 		.filter(([, amount]) => !amount.isZero())
 		.map(([item, amount]) => ({ item, amount }));
+}
+
+/**
+ * Whether the Flowsheet `solution` is of makes all of the Target `target`:
+ * its Stream gathers nothing. A Target nothing makes yet gathers all of it,
+ * and one its Processes make only part of, such as when the player fixed them
+ * at fewer Runs, gathers the rest.
+ */
+export function isTargetMet(solution: Solution, target: Stream): boolean {
+	const key = streamKey(target);
+	return !solution.inputs.some(
+		(input) => streamKey(input) === key && input.amount.isPositive(),
+	);
 }

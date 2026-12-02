@@ -42,28 +42,44 @@ export function GatherAndLeftovers({
 	);
 }
 
-/**
- * A column of amounts, a row per Item: its icon, its name, and the amount in
- * bold, in rate mode per the rate unit, such as "2 / min".
- */
+/** A column of amounts under its heading. */
 function ItemAmounts({
 	heading,
-	empty,
-	amounts,
-	bundle,
-	flowsheet,
-}: {
-	heading: string;
-	/** What the column says when it has no amounts. */
+	...list
+}: { heading: string } & ItemAmountListProps) {
+	const headingId = useId();
+	return (
+		<section aria-labelledby={headingId} className="min-w-0 space-y-2">
+			<h2 id={headingId} className="text-base font-semibold">
+				{heading}
+			</h2>
+			<ItemAmountList {...list} />
+		</section>
+	);
+}
+
+interface ItemAmountListProps {
+	/** What the list says when it has no amounts. */
 	empty: string;
 	amounts: ItemAmount[];
 	bundle: Bundle;
 	flowsheet: Flowsheet;
-}) {
+}
+
+/**
+ * Amounts, a row per Item: its icon, its name, and the amount in bold, in
+ * rate mode per the rate unit, such as "2 / min". A long name wraps, and the
+ * amount moves under it when both don't fit.
+ */
+export function ItemAmountList({
+	empty,
+	amounts,
+	bundle,
+	flowsheet,
+}: ItemAmountListProps) {
 	const { iconOf, nameOf, nameAndIdOf } = useItemText(bundle.items);
 	const { quantityText } = useResultText(bundle, flowsheet);
 	const { per } = useShortRate(flowsheet.rateUnit);
-	const headingId = useId();
 
 	/** `amount` of the Item `item`, in its unit, and in rate mode per the rate unit. */
 	const amountText = ({ item, amount }: ItemAmount) => {
@@ -71,32 +87,24 @@ function ItemAmounts({
 		return flowsheet.mode === "rate" ? per(quantity) : quantity;
 	};
 
+	if (amounts.length === 0) return <p className="text-muted">{empty}</p>;
 	return (
-		<section aria-labelledby={headingId} className="min-w-0 space-y-2">
-			<h2 id={headingId} className="text-base font-semibold">
-				{heading}
-			</h2>
-			{amounts.length === 0 ? (
-				<p className="text-muted">{empty}</p>
-			) : (
-				<ul className="space-y-1.5">
-					{amounts.map((amount) => (
-						<li
-							key={amount.item}
-							title={nameAndIdOf(amount.item)}
-							className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5"
-						>
-							<IconTile icon={iconOf(amount.item)} size={20} />
-							<span className="min-w-18 flex-1 leading-tight [overflow-wrap:anywhere]">
-								{nameOf(amount.item)}
-							</span>
-							<span className="ml-auto font-bold whitespace-nowrap">
-								{amountText(amount)}
-							</span>
-						</li>
-					))}
-				</ul>
-			)}
-		</section>
+		<ul className="space-y-1.5">
+			{amounts.map((amount) => (
+				<li
+					key={amount.item}
+					title={nameAndIdOf(amount.item)}
+					className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5"
+				>
+					<IconTile icon={iconOf(amount.item)} size={20} />
+					<span className="min-w-18 flex-1 leading-tight [overflow-wrap:anywhere]">
+						{nameOf(amount.item)}
+					</span>
+					<span className="ml-auto font-bold whitespace-nowrap">
+						{amountText(amount)}
+					</span>
+				</li>
+			))}
+		</ul>
 	);
 }

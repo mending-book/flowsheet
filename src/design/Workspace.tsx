@@ -15,26 +15,27 @@ import {
 	replaceTarget,
 } from "../bundle";
 import { ItemsGrid } from "../items/ItemsGrid";
-import { solve } from "../solver/solve";
-import { graphFrameClass } from "../styles";
+import { type Solution, solve } from "../solver/solve";
 import { GatherAndLeftovers } from "../summary/GatherAndLeftovers";
 import { summarize } from "../summary/summary";
 import { Targets } from "../summary/Targets";
 import type { Edit } from "../url/useBundleInUrl";
 import { flowsheetGraph } from "./graph";
-import { LazyFlowsheetGraph } from "./LazyFlowsheetGraph";
+import { EmptyGraph, LazyFlowsheetGraph } from "./LazyFlowsheetGraph";
+import { PhoneWorkspace } from "./PhoneWorkspace";
 import { useResultActions } from "./ResultControls";
 
 /**
  * The workspace under the header: the open Flowsheet's left panel, with its
  * Targets and results and the Bundle's Items, beside its graph, which fills
- * the rest of the window.
+ * the rest of the window. On a phone, the open Flowsheet only to read.
  */
 export function Workspace({
 	bundle,
 	edit,
 	at,
 	timesOpened,
+	phone,
 }: {
 	bundle: Bundle;
 	edit: Edit;
@@ -45,14 +46,24 @@ export function Workspace({
 	 * Flowsheet starts with fresh forms.
 	 */
 	timesOpened: number;
+	/** Whether the window is as narrow as a phone's. */
+	phone: boolean;
 }) {
 	const flowsheet = flowsheetsOf(bundle)[at] ?? emptyFlowsheet;
+	// A Flowsheet with no Target and no Process has nothing to solve.
+	const solution =
+		flowsheet.targets.length > 0 || flowsheet.processes.length > 0
+			? solve(bundle, flowsheet)
+			: null;
 
-	return (
+	return phone ? (
+		<PhoneWorkspace bundle={bundle} flowsheet={flowsheet} solution={solution} />
+	) : (
 		<FlowsheetDesign
 			key={timesOpened}
 			bundle={bundle}
 			flowsheet={flowsheet}
+			solution={solution}
 			at={at}
 			edit={edit}
 		/>
@@ -60,9 +71,8 @@ export function Workspace({
 }
 
 /**
- * The left panel, about 300 pixels wide, beside the graph. Each scrolls or
- * pans inside, so the page itself doesn't. On a narrow screen the panel sits
- * above the graph.
+ * The left panel, 300 pixels wide, beside the graph. Each scrolls or pans
+ * inside, so the page itself doesn't.
  */
 function WorkspaceLayout({
 	panel,
@@ -73,10 +83,10 @@ function WorkspaceLayout({
 }) {
 	const { t } = useTranslation();
 	return (
-		<div className="flex min-h-0 flex-1 flex-col md:flex-row">
+		<div className="flex min-h-0 flex-1">
 			<aside
 				aria-label={t("app.panel")}
-				className="max-h-[45%] shrink-0 divide-y divide-line overflow-y-auto border-b border-line bg-canvas text-sm md:max-h-none md:w-[300px] md:border-r md:border-b-0"
+				className="w-[300px] shrink-0 divide-y divide-line overflow-y-auto border-r border-line bg-canvas text-sm"
 			>
 				{panel}
 			</aside>
@@ -90,11 +100,6 @@ function WorkspaceLayout({
 	);
 }
 
-/** Where the graph goes while there is nothing to draw. */
-function EmptyGraph() {
-	return <div className={`${graphFrameClass} dot-grid`} />;
-}
-
 /**
  * One Flowsheet: its summary in the left panel, with its Targets and, per
  * Item, what to gather and what is left over, above the Bundle's Items; and
@@ -103,11 +108,14 @@ function EmptyGraph() {
 function FlowsheetDesign({
 	bundle,
 	flowsheet,
+	solution,
 	at,
 	edit,
 }: {
 	bundle: Bundle;
 	flowsheet: Flowsheet;
+	/** What `flowsheet` comes to, or null while it has nothing to solve. */
+	solution: Solution | null;
 	/** The index of `flowsheet` among the Flowsheets the player designs. */
 	at: number;
 	edit: Edit;
@@ -118,10 +126,6 @@ function FlowsheetDesign({
 	const actions = useResultActions(bundle, flowsheet, at, edit);
 	/** The Item whose tile the player is dragging out of the Items grid. */
 	const [dragged, setDragged] = useState<ItemId | null>(null);
-	const solution =
-		flowsheet.targets.length > 0 || flowsheet.processes.length > 0
-			? solve(bundle, flowsheet)
-			: null;
 
 	return (
 		<WorkspaceLayout

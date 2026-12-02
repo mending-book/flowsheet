@@ -94,3 +94,12 @@ export function RemoveGlyph() {
 		</svg>
 	);
 }
+
+/** A check mark, for what is as it should be, such as a Target that is met. */
+export function CheckGlyph() {
+	return (
+		<svg viewBox="0 0 16 16" aria-hidden="true" className="size-4 shrink-0">
+			<path d="M3 8.5l3.5 3.5L13 4.5" {...line} strokeWidth={2} />
+		</svg>
+	);
+}
