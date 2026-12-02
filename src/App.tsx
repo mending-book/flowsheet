@@ -44,8 +44,11 @@ export function App({
 	 */
 	const [opened, setOpened] = useState({ index: 0, times: 0 });
 	/** Whether the New Flowsheet popup is open. */
-	const [settingUp, setSettingUp] = useState(false);
-	/** Whether the New Bundle popup is open, in place of Recent Bundles. */
+	const [settingUpFlowsheet, setSettingUpFlowsheet] = useState(false);
+	/**
+	 * Whether the New Bundle popup is open: in place of Recent Bundles, or over
+	 * a link that can't be opened.
+	 */
 	const [settingUpBundle, setSettingUpBundle] = useState(false);
 	/** The graph area, where Copy link says it copied; null on a phone, which has none. */
 	const [graphArea, setGraphArea] = useState<HTMLElement | null>(null);
@@ -60,7 +63,7 @@ export function App({
 	// up. Only a Bundle just opened is unedited.
 	useEffect(() => {
 		if (state.status === "open" && !state.edited)
-			setSettingUp(state.bundle.flowsheets.length === 0);
+			setSettingUpFlowsheet(state.bundle.flowsheets.length === 0);
 	}, [state]);
 
 	/**
@@ -86,14 +89,14 @@ export function App({
 		setOpened((opened) => ({ index, times: opened.times + 1 }));
 
 	/**
-	 * Opens the Bundle in `fragment`, or the bare address for "", in a new
-	 * browser history entry. Back returns to the Bundle before, and to the
-	 * Recent Bundles popup when it was opened from there.
+	 * Opens the Bundle in `fragment` in a new browser history entry. Back
+	 * returns to the page before, and to the Recent Bundles popup when it was
+	 * opened from there.
 	 */
 	const openBundle = (fragment: string) => {
 		history.replaceState({ ...history.state, recent: recentOpen }, "");
 		location.hash = fragment;
-		showRecentBundles(fragment === "");
+		showRecentBundles(false);
 	};
 
 	/** Opens a new Bundle that holds the Flowsheet set up in the New Bundle popup. */
@@ -129,7 +132,7 @@ export function App({
 						edit={edit}
 						current={flowsheetIndex}
 						onOpen={openFlowsheet}
-						onNew={() => setSettingUp(true)}
+						onNew={() => setSettingUpFlowsheet(true)}
 						switchOnly={phone}
 					/>
 				)}
@@ -155,14 +158,16 @@ export function App({
 							className={`${columnClass} space-y-2 rounded-xl border border-danger-line bg-danger-soft p-4`}
 						>
 							<p>{t("url.undecodable")}</p>
-							<button
-								type="button"
-								// Opens the bare address in a new history entry, so Back returns to the link.
-								onClick={() => openBundle("")}
-								className="text-accent-ink underline"
-							>
-								{t("url.startNew")}
-							</button>
+							{/* A phone only reads, so it starts no Bundle. */}
+							{!phone && (
+								<button
+									type="button"
+									onClick={() => setSettingUpBundle(true)}
+									className="text-accent-ink underline"
+								>
+									{t("url.startNew")}
+								</button>
+							)}
 						</div>
 					</div>
 				)}
@@ -185,7 +190,7 @@ export function App({
 					onClose={() => showRecentBundles(false)}
 				/>
 			)}
-			{/* Over the page Recent Bundles were open on; Cancel returns to them. */}
+			{/* Cancel returns to where it was opened: Recent Bundles, or the link. */}
 			{settingUpBundle && !phone && (
 				<NewFlowsheetPopup
 					title={t("recent.newBundle")}
@@ -196,19 +201,22 @@ export function App({
 				/>
 			)}
 			{/* Under Recent Bundles, it shows once they close. */}
-			{state.status === "open" && settingUp && !recentOpen && !phone && (
-				<NewFlowsheetPopup
-					title={t("flowsheets.add")}
-					items={state.bundle.items}
-					numberedName={numberedName(state.bundle.flowsheets.length)}
-					onCreate={({ setup, newItems }) => {
-						edit((bundle) => addFlowsheet(bundle, setup, newItems));
-						openFlowsheet(state.bundle.flowsheets.length);
-						setSettingUp(false);
-					}}
-					onClose={() => setSettingUp(false)}
-				/>
-			)}
+			{state.status === "open" &&
+				settingUpFlowsheet &&
+				!recentOpen &&
+				!phone && (
+					<NewFlowsheetPopup
+						title={t("flowsheets.add")}
+						items={state.bundle.items}
+						numberedName={numberedName(state.bundle.flowsheets.length)}
+						onCreate={({ setup, newItems }) => {
+							edit((bundle) => addFlowsheet(bundle, setup, newItems));
+							openFlowsheet(state.bundle.flowsheets.length);
+							setSettingUpFlowsheet(false);
+						}}
+						onClose={() => setSettingUpFlowsheet(false)}
+					/>
+				)}
 		</div>
 	);
 }

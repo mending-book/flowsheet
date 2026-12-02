@@ -31,8 +31,7 @@ const rewriteInterval = 400;
 
 /**
  * What the URL fragment `fragment` (without the `#`) opens as: no Bundle at
- * the bare address, else the Bundle it holds, or none when it can't be
- * decoded.
+ * the bare address, else the Bundle it holds, or that it can't be decoded.
  */
 export async function openFragment(fragment: string): Promise<BundleInUrl> {
 	if (fragment === "") return { status: "none" };
