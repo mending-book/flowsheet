@@ -192,30 +192,27 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	const select = (id: string | null) =>
 		setSelection(id === null ? null : { id, of: flowsheet });
 
-	/** Removes what is selected: a Process once the player confirms, a Target or a line, asking first when Processes would go with it. */
+	/** Removes what is selected, a Process, a Target, or a line, at once, with every Process that then leads to no Target. */
 	const removeSelected = () => {
 		if (selected === null || !actions) return;
 		const node = nodeById.get(selected);
 		const connection = edgeById.get(selected)?.connection;
-		let removed = false;
 		if (node?.kind === "process") {
-			removed = actions.remove(node.index);
+			actions.remove(node.index);
 		} else if (node?.kind === "stream") {
 			const stream = { item: node.item, stream: node.stream };
-			removed = actions.reconnect((flowsheet) =>
-				removeTargetsOf(flowsheet, stream),
-			);
+			actions.reconnect((flowsheet) => removeTargetsOf(flowsheet, stream));
 		} else if (connection) {
 			const { way, ...line } = connection;
-			removed = actions.reconnect((flowsheet) =>
+			actions.reconnect((flowsheet) =>
 				disconnect(flowsheet, bundle.recipes, way, line),
 			);
+		} else {
+			return;
 		}
-		if (removed) {
-			select(null);
-			// What the pointer was on may be gone, and wouldn't say it left.
-			setHover(nothingHovered);
-		}
+		select(null);
+		// What the pointer was on may be gone, and wouldn't say it left.
+		setHover(nothingHovered);
 	};
 
 	// Delete or Backspace removes what is selected, and Escape lets it go,

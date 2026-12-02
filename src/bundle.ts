@@ -867,21 +867,18 @@ export function expandIngredient(
  * (`gatherIngredient`), which removes every Process that then leads to no
  * Target, as `changeConnections` does, and is then made as `expandIngredient`
  * makes a gathered Ingredient, its new Process's own Ingredients drawing from
- * their Items' first Streams. `removed` lists the indexes the Processes that
- * go had, so the player can confirm them first. Nothing changes when the
- * Recipe doesn't make the Item.
+ * their Items' first Streams. Nothing changes when the Recipe doesn't make the
+ * Item.
  */
 export function remakeIngredient(
 	bundle: Bundle,
 	index: number,
 	ingredient: ProcessIngredient,
 	recipe: number,
-): { bundle: Bundle; removed: number[] } {
+): Bundle {
 	const used = bundle.recipes[recipe];
 	const flowsheet = flowsheetsOf(bundle)[index];
-	if (!used || !makes(used, ingredient.item) || !flowsheet) {
-		return { bundle, removed: [] };
-	}
+	if (!used || !makes(used, ingredient.item) || !flowsheet) return bundle;
 	const { flowsheet: gathered, removed } = changeConnections(
 		flowsheet,
 		(flowsheet) => gatherIngredient(flowsheet, ingredient),
@@ -890,16 +887,13 @@ export function remakeIngredient(
 	// leads where it led.
 	const process =
 		ingredient.process - removed.filter((i) => i < ingredient.process).length;
-	return {
-		bundle: expandIngredient(
-			changeFlowsheet(bundle, index, () => gathered),
-			index,
-			{ process, item: ingredient.item },
-			recipe,
-			{},
-		),
-		removed,
-	};
+	return expandIngredient(
+		changeFlowsheet(bundle, index, () => gathered),
+		index,
+		{ process, item: ingredient.item },
+		recipe,
+		{},
+	);
 }
 
 /**
@@ -1162,7 +1156,7 @@ export type FlowsheetChange = (flowsheet: Flowsheet) => Flowsheet;
  * and then removes every Process that led to a Target before the change and
  * no longer does. A Stream that a remaining Process still puts into stays,
  * and what nothing draws from it is a Leftover. `removed` lists the indexes of
- * the Processes that go, in order, so the player can confirm them first.
+ * the Processes that go, in order.
  */
 export function changeConnections(
 	flowsheet: Flowsheet,
@@ -1300,20 +1294,11 @@ export function newStream(streams: Stream[], item: ItemId): number {
  * nothing connects to any more that isn't a Target's, which goes.
  */
 export function removeProcess(flowsheet: Flowsheet, index: number): Flowsheet {
-	return withoutProcesses(flowsheet, processesRemovedWith(flowsheet, index));
-}
-
-/**
- * The indexes of the Processes that removing the Process at `index` removes,
- * in the Flowsheet's order: it, and every Process that then no longer leads to
- * any Target.
- */
-export function processesRemovedWith(
-	flowsheet: Flowsheet,
-	index: number,
-): number[] {
 	const leading = processesLeadingToTargets(flowsheet, [index]);
-	return [...flowsheet.processes.keys()].filter((i) => !leading.has(i));
+	return withoutProcesses(
+		flowsheet,
+		[...flowsheet.processes.keys()].filter((i) => !leading.has(i)),
+	);
 }
 
 /**

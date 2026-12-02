@@ -1004,14 +1004,8 @@ describe("making an Ingredient with a Recipe in place of its Streams", () => {
 		const tools = bundleOfTools(woodenTools);
 		const swordPlanks = { process: 1, item: planks };
 
-		const { bundle, removed } = remakeIngredient(
-			tools,
-			0,
-			swordPlanks,
-			makePlanks,
-		);
+		const bundle = remakeIngredient(tools, 0, swordPlanks, makePlanks);
 
-		expect(removed).toEqual([]);
 		expect(bundle.flowsheets[0]).toMatchObject({
 			processes: [
 				{ recipe: makePickaxe },
@@ -1046,14 +1040,13 @@ describe("making an Ingredient with a Recipe in place of its Streams", () => {
 			],
 		});
 
-		const { bundle, removed } = remakeIngredient(
+		const bundle = remakeIngredient(
 			fed,
 			0,
 			{ process: 1, item: planks },
 			makePlanks,
 		);
 
-		expect(removed).toEqual([0]);
 		expect(bundle.flowsheets[0]).toEqual({
 			...fed.flowsheets[0],
 			streams: [
@@ -1078,7 +1071,7 @@ describe("making an Ingredient with a Recipe in place of its Streams", () => {
 
 		expect(
 			remakeIngredient(tools, 0, { process: 1, item: planks }, makeSticks),
-		).toEqual({ bundle: tools, removed: [] });
+		).toBe(tools);
 	});
 });
 

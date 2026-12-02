@@ -113,12 +113,6 @@ function RecentRow({
 		}
 	};
 
-	const remove = () => {
-		if (window.confirm(t("recent.confirmRemove", { bundle: title }))) {
-			onRemove();
-		}
-	};
-
 	return (
 		<div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 px-4 py-3">
 			<div className="min-w-0">
@@ -144,8 +138,8 @@ function RecentRow({
 			) : (
 				<button
 					type="button"
-					onClick={remove}
-					// Until it is decoded, the Bundle has no name to confirm with.
+					onClick={onRemove}
+					// Until it is decoded, the Bundle has no name for the button's label.
 					disabled={bundle === undefined}
 					aria-label={t("recent.removeOf", { bundle: title })}
 					className={buttonClass}

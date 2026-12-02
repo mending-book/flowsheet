@@ -15,7 +15,6 @@ import {
 	outputStreams,
 	type ProcessFix,
 	type ProcessIngredient,
-	processesRemovedWith,
 	type Recipe,
 	remakeIngredient,
 	removeProcess,
@@ -44,49 +43,34 @@ export interface ResultActions {
 	) => void;
 	/**
 	 * Makes `ingredient` with the Recipe at index `recipe` in place of the
-	 * Streams it draws from (`remakeIngredient`). When that leaves Processes
-	 * leading to no Target, asks the player first, naming them. Says whether
-	 * the player went ahead.
+	 * Streams it draws from (`remakeIngredient`), and removes every Process
+	 * that then no longer leads to a Target.
 	 */
-	remake: (ingredient: ProcessIngredient, recipe: number) => boolean;
+	remake: (ingredient: ProcessIngredient, recipe: number) => void;
 	/**
 	 * Changes the Flowsheet's connections or Targets by `change`, which keeps
-	 * its Processes in their places. When that leaves Processes leading to no
-	 * Target, asks the player first, naming them, and removes them too. Says
-	 * whether the player went ahead.
+	 * its Processes in their places, and removes every Process that then no
+	 * longer leads to a Target.
 	 */
-	reconnect: (change: FlowsheetChange) => boolean;
+	reconnect: (change: FlowsheetChange) => void;
 	/**
-	 * Asks the player once, naming the Processes that go, then removes the
-	 * Process at `index` and every Process that then no longer leads to a
-	 * Target. Says whether the player went ahead.
+	 * Removes the Process at `index` and every Process that then no longer
+	 * leads to a Target.
 	 */
-	remove: (index: number) => boolean;
+	remove: (index: number) => void;
 	/** Fixes the Process at `index` at its Runs, or in rate mode at the rate of one of its Outputs; null unfixes it. */
 	fixProcess: (index: number, fix: ProcessFix | null) => void;
 	/** Fixes how much `stream` gets from its Processes at `amount`; null unfixes it. */
 	fixStream: (stream: Stream, amount: Fraction | null) => void;
 }
 
-/** What the player can do with the results of `flowsheet`, at index `at` among the Bundle's Flowsheets. */
-export function useResultActions(
-	bundle: Bundle,
-	flowsheet: Flowsheet,
-	at: number,
-	edit: Edit,
-): ResultActions {
-	const { t } = useTranslation();
-	const { processName } = useResultText(bundle, flowsheet);
+/**
+ * What the player can do with the results of the Flowsheet at index `at`
+ * among the Bundle's Flowsheets. Each happens at once, without asking.
+ */
+export function resultActions(at: number, edit: Edit): ResultActions {
 	const change = (change: FlowsheetChange) =>
 		edit((bundle) => changeFlowsheet(bundle, at, change));
-	/** Whether the player goes ahead with a change that removes the Processes at `removed`, asking only when some go. */
-	const goesAhead = (removed: number[]) =>
-		removed.length === 0 ||
-		window.confirm(
-			t("design.confirmCutOff", {
-				processes: removed.map(processName).join(", "),
-			}),
-		);
 
 	return {
 		expand: (input, recipe, draws) =>
@@ -95,34 +79,13 @@ export function useResultActions(
 					? expandIngredient(bundle, at, input, recipe, draws)
 					: expandItem(bundle, at, input, recipe, draws),
 			),
-		remake: (ingredient, recipe) => {
-			const { removed } = remakeIngredient(bundle, at, ingredient, recipe);
-			if (!goesAhead(removed)) return false;
-			edit((bundle) => remakeIngredient(bundle, at, ingredient, recipe).bundle);
-			return true;
-		},
-		reconnect: (reconnection) => {
-			const { removed } = changeConnections(flowsheet, reconnection);
-			if (!goesAhead(removed)) return false;
+		remake: (ingredient, recipe) =>
+			edit((bundle) => remakeIngredient(bundle, at, ingredient, recipe)),
+		reconnect: (reconnection) =>
 			change(
 				(flowsheet) => changeConnections(flowsheet, reconnection).flowsheet,
-			);
-			return true;
-		},
-		remove: (index) => {
-			const going = processesRemovedWith(flowsheet, index).map(processName);
-			const question = [
-				t("graph.confirmRemoveProcess"),
-				t("graph.processesGoing", { processes: going.join(", ") }),
-			].join("\n\n");
-			if (!window.confirm(question)) return false;
-			edit((bundle) =>
-				changeFlowsheet(bundle, at, (flowsheet) =>
-					removeProcess(flowsheet, index),
-				),
-			);
-			return true;
-		},
+			),
+		remove: (index) => change((flowsheet) => removeProcess(flowsheet, index)),
 		fixProcess: (index, fix) =>
 			edit((bundle) =>
 				changeFlowsheet(bundle, at, (flowsheet) =>
