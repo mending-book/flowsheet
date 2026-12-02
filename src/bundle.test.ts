@@ -1083,10 +1083,22 @@ describe("making an Ingredient with a Recipe in place of its Streams", () => {
 });
 
 describe("a Flowsheet's Streams", () => {
-	it("gain the Stream a new Target takes from", () => {
-		const added = addTarget(emptyFlowsheet, target([stick, 2], 4));
+	it("gain a new Stream for a new Target", () => {
+		const added = addTarget(emptyFlowsheet, stick, Fraction.of(4));
 
-		expect(added.streams).toEqual([{ item: stick, stream: 2 }]);
+		expect(added.targets).toEqual([target([stick, 1], 4)]);
+		expect(added.streams).toEqual([{ item: stick, stream: 1 }]);
+	});
+
+	it("gain a new Stream for a new Target even when its Item has Streams already, and leave those as they are", () => {
+		const flowsheet =
+			bundleOfTools(woodenTools).flowsheets[0] ?? emptyFlowsheet;
+
+		expect(addTarget(flowsheet, stick, Fraction.of(4))).toEqual({
+			...flowsheet,
+			targets: [...flowsheet.targets, target([stick, 2], 4)],
+			streams: [...flowsheet.streams, { item: stick, stream: 2 }],
+		});
 	});
 
 	it("keep a Stream whose Targets the player removes while something connects to it, and lose it once nothing does", () => {
@@ -1130,7 +1142,7 @@ describe("a Flowsheet's Streams", () => {
 			flowsheet.streams,
 		);
 		expect(
-			removeTarget(addTarget(flowsheet, target([log, 1], 1)), 2).streams,
+			removeTarget(addTarget(flowsheet, log, Fraction.of(1)), 2).streams,
 		).toEqual(flowsheet.streams);
 		expect(
 			replaceTarget(flowsheet, 0, target([pickaxe, 1], 1)).streams,

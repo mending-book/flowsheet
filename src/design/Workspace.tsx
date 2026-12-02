@@ -198,8 +198,8 @@ function FlowsheetDesign({
 						onRateUnit={(unit) =>
 							change((flowsheet) => changeRateUnit(flowsheet, unit))
 						}
-						onAdd={(target) =>
-							change((flowsheet) => addTarget(flowsheet, target))
+						onAdd={(item, amount) =>
+							change((flowsheet) => addTarget(flowsheet, item, amount))
 						}
 						onChange={(index, target) =>
 							change((flowsheet) => replaceTarget(flowsheet, index, target))

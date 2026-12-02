@@ -8,7 +8,6 @@ import {
 	nameAndId,
 	type Output,
 	type Recipe,
-	type Stream,
 	type Unit,
 } from "./bundle";
 import { formatAmount } from "./format";
@@ -46,10 +45,6 @@ export function itemText(items: Item[], t: TFunction) {
 	/** An amount of an Item, in its unit, such as `3 × Stick` or `250 mB × Milk`. */
 	const amountText = (amount: number | Fraction, id: ItemId) =>
 		amountNamed(amount, id, nameOf(id));
-
-	/** A Stream, named by its Item and its number: Iron Ingot 2. */
-	const streamName = ({ item, stream }: Stream) =>
-		t("design.streamName", { item: nameOf(item), number: stream });
 
 	/** An amount of the Item `id`, in its unit, with `name` for what it is in. */
 	function amountNamed(amount: number | Fraction, id: ItemId, name: string) {
@@ -93,6 +88,5 @@ export function itemText(items: Item[], t: TFunction) {
 		amountText,
 		outputText,
 		recipeText,
-		streamName,
 	};
 }
