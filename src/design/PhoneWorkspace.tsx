@@ -201,7 +201,7 @@ function PhoneGraph({
 						actions={null}
 					/>
 				) : (
-					// Nothing to draw yet: the guide's steps are for a computer.
+					// Nothing to draw yet: only the dots.
 					<div className={`${graphFrameClass} dot-grid`} />
 				)}
 			</div>

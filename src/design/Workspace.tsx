@@ -12,16 +12,15 @@ import {
 	replaceTarget,
 } from "../bundle";
 import { FlowsheetTitle } from "../flowsheets/FlowsheetTitle";
-import { CheckGlyph } from "../glyphs";
 import { ItemsGrid } from "../items/ItemsGrid";
 import { type Solution, solve } from "../solver/solve";
+import { graphFrameClass } from "../styles";
 import { GatherAndLeftovers } from "../summary/GatherAndLeftovers";
 import { type Summary, summarize } from "../summary/summary";
 import { Targets } from "../summary/Targets";
 import type { Edit } from "../url/useBundleInUrl";
 import { useFlowsheetNames } from "../useFlowsheetNames";
 import { flowsheetGraph } from "./graph";
-import { guideSteps } from "./guide";
 import { LazyFlowsheetGraph } from "./LazyFlowsheetGraph";
 import { PhoneWorkspace } from "./PhoneWorkspace";
 import { resultActions } from "./ResultControls";
@@ -29,9 +28,9 @@ import { resultActions } from "./ResultControls";
 /**
  * The workspace under the header: the open Flowsheet's left panel, with its
  * Targets and results and the Bundle's Items, beside its graph, which fills
- * the rest of the window. On a phone, the open Flowsheet only to read. Until
- * the Bundle has a Flowsheet, the left panel holds only its Items, and the
- * graph's place is empty; a phone shows nothing.
+ * the rest of the window, empty while the Flowsheet is. On a phone, the open
+ * Flowsheet only to read. Until the Bundle has a Flowsheet, the left panel
+ * holds only its Items, and the graph's place is empty; a phone shows nothing.
  */
 export function Workspace({
 	bundle,
@@ -139,50 +138,6 @@ function WorkspaceLayout({
 }
 
 /**
- * Where the graph goes while it has nothing to draw: a card with the steps
- * that start a Flowsheet, each checked once the player has done it.
- */
-function Guide({
-	bundle,
-	flowsheet,
-}: {
-	bundle: Bundle;
-	flowsheet: Flowsheet;
-}) {
-	const { t } = useTranslation();
-
-	return (
-		// The card sits in the middle, and scrolls when the graph area is shorter.
-		<div className="dot-grid flex h-full w-full overflow-y-auto bg-canvas p-6">
-			<div className="m-auto w-full max-w-[420px] rounded-[10px] border border-line bg-surface p-6 shadow-card">
-				<h2 className="text-lg font-semibold">{t("guide.heading")}</h2>
-				<ol className="mt-4 space-y-3">
-					{guideSteps(bundle, flowsheet).map(({ step, done }, index) => (
-						<li key={step} className="flex gap-3">
-							{/* The list numbers the steps for screen readers; a done step's ✓ says "Done". */}
-							<span
-								{...(done
-									? { role: "img", "aria-label": t("guide.done") }
-									: { "aria-hidden": true })}
-								className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-									done ? "bg-ok text-on-accent" : "bg-line text-muted"
-								}`}
-							>
-								{done ? <CheckGlyph /> : index + 1}
-							</span>
-							<p className="pt-0.5 text-sm text-ink-soft">
-								{/* GATHER as the graph's tags write it. */}
-								{t(`guide.${step}`, { gather: t("graph.gather") })}
-							</p>
-						</li>
-					))}
-				</ol>
-			</div>
-		</div>
-	);
-}
-
-/**
  * One Flowsheet: its summary in the left panel, with its name and mode, its
  * Targets, and, per Item, what to gather and what is left over, above the
  * Bundle's Items; and its graph beside them, where the player edits its
@@ -253,21 +208,22 @@ function FlowsheetDesign({
 				</>
 			}
 			graph={
-				solution ? (
-					// The graph sits in a bordered box with round corners, 24 pixels in.
-					<div className="min-h-0 flex-1 p-6">
-						<div className="h-full overflow-hidden rounded-xl border border-line">
+				// The graph sits in a bordered box with round corners, 24 pixels in.
+				// Until it has something to draw, the box shows only its dots.
+				<div className="min-h-0 flex-1 p-6">
+					<div className="h-full overflow-hidden rounded-xl border border-line">
+						{solution ? (
 							<LazyFlowsheetGraph
 								graph={flowsheetGraph(bundle, flowsheet, solution)}
 								bundle={bundle}
 								flowsheet={flowsheet}
 								actions={actions}
 							/>
-						</div>
+						) : (
+							<div className={`${graphFrameClass} dot-grid`} />
+						)}
 					</div>
-				) : (
-					<Guide bundle={bundle} flowsheet={flowsheet} />
-				)
+				</div>
 			}
 		/>
 	);

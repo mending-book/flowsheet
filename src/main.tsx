@@ -13,9 +13,9 @@ document.title = i18n.t("app.title");
 
 // Reading `localStorage` throws where the browser blocks storage for the page.
 const recent = createRecentStore(() => localStorage, Date.now);
-// A player who comes back to the app's address, with no Bundle in the URL,
-// starts on the Bundles they worked on before.
-const showRecent = location.hash === "" && recent.snapshot().list.length > 0;
+// The bare address, with no Bundle in the URL, starts on the Recent Bundles,
+// listed or not, and their + New Bundle.
+const showRecent = location.hash === "";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html has no #root element");

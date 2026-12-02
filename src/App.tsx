@@ -1,30 +1,33 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { addFlowsheet, deleteFlowsheet } from "./bundle";
+import { addFlowsheet, deleteFlowsheet, emptyBundle } from "./bundle";
 import { Workspace } from "./design/Workspace";
+import type { CreatedFlowsheet } from "./flowsheets/flowsheetDraft";
 import { NewFlowsheetPopup } from "./flowsheets/NewFlowsheetPopup";
 import { CopyLink } from "./header/CopyLink";
 import { FlowsheetMenu } from "./header/FlowsheetMenu";
 import { RecentBundles } from "./recent/RecentBundles";
 import type { RecentStore } from "./recent/recentBundles";
 import { columnClass, headerButtonClass } from "./styles";
+import { encodeBundle } from "./url/codec";
 import { useBundleInUrl } from "./url/useBundleInUrl";
 import { useFlowsheetNames } from "./useFlowsheetNames";
 import { usePhone } from "./usePhone";
 
 /**
  * The app: a header across the top, and the workspace in the rest of the
- * window. The page itself doesn't scroll; the parts inside it do. On a phone
- * the app is for reading the open Flowsheet: the header only switches
- * Flowsheets and copies the link, and Recent Bundles and the New Flowsheet
- * popup don't show.
+ * window. The bare address, with no Bundle in the URL, shows only the header,
+ * under the Recent Bundles popup. The page itself doesn't scroll; the parts
+ * inside it do. On a phone the app is for reading the open Flowsheet: the
+ * header only switches Flowsheets and copies the link, and Recent Bundles and
+ * the New Flowsheet and New Bundle popups don't show.
  */
 export function App({
 	recent,
 	showRecent = false,
 }: {
 	recent: RecentStore;
-	/** Whether the app opens with the Recent Bundles popup open. */
+	/** Whether the app opens with the Recent Bundles popup open, as it does at the bare address. */
 	showRecent?: boolean;
 }) {
 	const { t } = useTranslation();
@@ -41,7 +44,12 @@ export function App({
 	 */
 	const [opened, setOpened] = useState({ index: 0, times: 0 });
 	/** Whether the New Flowsheet popup is open. */
-	const [settingUp, setSettingUp] = useState(false);
+	const [settingUpFlowsheet, setSettingUpFlowsheet] = useState(false);
+	/**
+	 * Whether the New Bundle popup is open: in place of Recent Bundles, or over
+	 * a link that can't be opened.
+	 */
+	const [settingUpBundle, setSettingUpBundle] = useState(false);
 	/** The graph area, where Copy link says it copied; null on a phone, which has none. */
 	const [graphArea, setGraphArea] = useState<HTMLElement | null>(null);
 
@@ -55,7 +63,7 @@ export function App({
 	// up. Only a Bundle just opened is unedited.
 	useEffect(() => {
 		if (state.status === "open" && !state.edited)
-			setSettingUp(state.bundle.flowsheets.length === 0);
+			setSettingUpFlowsheet(state.bundle.flowsheets.length === 0);
 	}, [state]);
 
 	/**
@@ -68,8 +76,10 @@ export function App({
 	};
 
 	useEffect(() => {
+		// The bare address opens with Recent Bundles, unless the player closed them there.
 		const restore = () => {
-			setRecentOpen(history.state?.recent === true);
+			setRecentOpen(history.state?.recent ?? location.hash === "");
+			setSettingUpBundle(false);
 		};
 		window.addEventListener("popstate", restore);
 		return () => window.removeEventListener("popstate", restore);
@@ -79,15 +89,26 @@ export function App({
 		setOpened((opened) => ({ index, times: opened.times + 1 }));
 
 	/**
-	 * Opens the Bundle in `fragment`, or an empty Bundle for "", in a new
-	 * browser history entry. Back returns to the Bundle before, and to the
-	 * Recent Bundles popup when it was opened from there.
+	 * Opens the Bundle in `fragment` in a new browser history entry. Back
+	 * returns to the page before, and to the Recent Bundles popup when it was
+	 * opened from there.
 	 */
 	const openBundle = (fragment: string) => {
 		history.replaceState({ ...history.state, recent: recentOpen }, "");
 		location.hash = fragment;
-		setRecentOpen(false);
-		history.replaceState({ ...history.state, recent: false }, "");
+		showRecentBundles(false);
+	};
+
+	/** Opens a new Bundle that holds the Flowsheet set up in the New Bundle popup. */
+	const createBundle = async ({ setup, newItems }: CreatedFlowsheet) => {
+		try {
+			openBundle(
+				await encodeBundle(addFlowsheet(emptyBundle, setup, newItems)),
+			);
+			setSettingUpBundle(false);
+		} catch (error) {
+			console.error(error);
+		}
 	};
 
 	const flowsheetIndex =
@@ -123,7 +144,7 @@ export function App({
 						current={flowsheetIndex}
 						onOpen={openFlowsheet}
 						onDelete={deleteFlowsheetAt}
-						onNew={() => setSettingUp(true)}
+						onNew={() => setSettingUpFlowsheet(true)}
 						switchOnly={phone}
 					/>
 				)}
@@ -149,14 +170,16 @@ export function App({
 							className={`${columnClass} space-y-2 rounded-xl border border-danger-line bg-danger-soft p-4`}
 						>
 							<p>{t("url.undecodable")}</p>
-							<button
-								type="button"
-								// Opens an empty Bundle in a new history entry, so Back returns to the link.
-								onClick={() => openBundle("")}
-								className="text-accent-ink underline"
-							>
-								{t("url.startNew")}
-							</button>
+							{/* A phone only reads, so it starts no Bundle. */}
+							{!phone && (
+								<button
+									type="button"
+									onClick={() => setSettingUpBundle(true)}
+									className="text-accent-ink underline"
+								>
+									{t("url.startNew")}
+								</button>
+							)}
 						</div>
 					</div>
 				)}
@@ -171,26 +194,41 @@ export function App({
 					/>
 				)}
 			</main>
-			{recentOpen && !phone && (
+			{recentOpen && !settingUpBundle && !phone && (
 				<RecentBundles
 					recent={recent}
 					onOpen={openBundle}
+					onNew={() => setSettingUpBundle(true)}
 					onClose={() => showRecentBundles(false)}
 				/>
 			)}
-			{/* Under Recent Bundles, it shows once they close. */}
-			{state.status === "open" && settingUp && !recentOpen && !phone && (
+			{/* Cancel returns to where it was opened: Recent Bundles, or the link. */}
+			{settingUpBundle && !phone && (
 				<NewFlowsheetPopup
-					items={state.bundle.items}
-					numberedName={numberedName(state.bundle.flowsheets.length)}
-					onCreate={({ setup, newItems }) => {
-						edit((bundle) => addFlowsheet(bundle, setup, newItems));
-						openFlowsheet(state.bundle.flowsheets.length);
-						setSettingUp(false);
-					}}
-					onClose={() => setSettingUp(false)}
+					title={t("recent.newBundle")}
+					items={emptyBundle.items}
+					numberedName={numberedName(0)}
+					onCreate={createBundle}
+					onClose={() => setSettingUpBundle(false)}
 				/>
 			)}
+			{/* Under Recent Bundles, it shows once they close. */}
+			{state.status === "open" &&
+				settingUpFlowsheet &&
+				!recentOpen &&
+				!phone && (
+					<NewFlowsheetPopup
+						title={t("flowsheets.add")}
+						items={state.bundle.items}
+						numberedName={numberedName(state.bundle.flowsheets.length)}
+						onCreate={({ setup, newItems }) => {
+							edit((bundle) => addFlowsheet(bundle, setup, newItems));
+							openFlowsheet(state.bundle.flowsheets.length);
+							setSettingUpFlowsheet(false);
+						}}
+						onClose={() => setSettingUpFlowsheet(false)}
+					/>
+				)}
 		</div>
 	);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Bundle, emptyBundle } from "../bundle";
+import { type Bundle, emptyBundle, emptyFlowsheet } from "../bundle";
 import { createRecentStore } from "./recentBundles";
 
 const brass: Bundle = {
@@ -126,6 +126,18 @@ describe("Recent Bundles", () => {
 		]);
 	});
 
+	it("marks no Bundle open once the tab's URL holds none", () => {
+		const store = createRecentStore(
+			() => memoryStorage(),
+			() => 1000,
+		);
+		store.opened("1.brass", brass);
+
+		store.closed();
+
+		expect(store.snapshot().current).toBeNull();
+	});
+
 	it("leaves out a Bundle with nothing in it", () => {
 		const storage = memoryStorage();
 		const store = createRecentStore(
@@ -136,6 +148,20 @@ describe("Recent Bundles", () => {
 		store.opened("", emptyBundle);
 
 		expect(store.snapshot().list).toEqual([]);
+	});
+
+	it("lists a Bundle that holds only a Flowsheet", () => {
+		const storage = memoryStorage();
+		const store = createRecentStore(
+			() => storage,
+			() => 1000,
+		);
+
+		store.opened("1.tools", { ...emptyBundle, flowsheets: [emptyFlowsheet] });
+
+		expect(store.snapshot().list).toEqual([
+			{ fragment: "1.tools", edited: 1000 },
+		]);
 	});
 
 	it("drops a Bundle's entry when its edits leave nothing in it", () => {
