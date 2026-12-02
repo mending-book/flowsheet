@@ -903,6 +903,30 @@ export function remakeIngredient(
 }
 
 /**
+ * Adds `recipe`, which the player wrote to make the Item at `at` in the
+ * Flowsheet at `index`, as the Bundle's last Recipe, with the Items new to
+ * the Bundle that it names (`newItems`), and makes the Item with it there, as
+ * when the player picks a Recipe that makes it: into the Stream `at`
+ * (`expandItem`), or at the Ingredient `at` in place of the Streams it draws
+ * from, if any (`remakeIngredient`). When `recipe` doesn't make the Item, it
+ * is only added. `removed` lists the indexes the Processes that go had, so
+ * the player can confirm them first.
+ */
+export function makeWithNewRecipe(
+	bundle: Bundle,
+	index: number,
+	at: Stream | ProcessIngredient,
+	recipe: Recipe,
+	newItems: NewItem[],
+): { bundle: Bundle; removed: number[] } {
+	const added = addRecipe(newItems.reduce(addItem, bundle), recipe);
+	const made = added.recipes.length - 1;
+	return isAtIngredient(at)
+		? remakeIngredient(added, index, at, made)
+		: { bundle: expandItem(added, index, at, made, {}), removed: [] };
+}
+
+/**
  * Connects each Output of each Process that no connection carries yet into a
  * new Stream of its Item, as when the Process was added: what a Process does
  * when its Recipe gains an Output. An Ingredient that draws from no Stream is

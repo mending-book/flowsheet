@@ -1,5 +1,7 @@
 import { useTranslation } from "react-i18next";
 import {
+	addItem,
+	addRecipe,
 	type Bundle,
 	changeConnections,
 	changeFlowsheet,
@@ -12,6 +14,7 @@ import {
 	type InputPlace,
 	type ItemId,
 	isAtIngredient,
+	makeWithNewRecipe,
 	outputStreams,
 	type ProcessFix,
 	type ProcessIngredient,
@@ -23,6 +26,7 @@ import {
 } from "../bundle";
 import { formatAmount } from "../format";
 import type { Fraction } from "../fraction";
+import type { SavedDraft } from "../recipes/recipeDraft";
 import type { Edit } from "../url/useBundleInUrl";
 import { useItemText } from "../useItemText";
 
@@ -49,6 +53,17 @@ export interface ResultActions {
 	 * the player went ahead.
 	 */
 	remake: (ingredient: ProcessIngredient, recipe: number) => boolean;
+	/**
+	 * Adds `saved`, a new Recipe the player wrote to make the Item at `place`,
+	 * with the new Items it names, and makes the Item with it there
+	 * (`makeWithNewRecipe`). When that leaves Processes leading to no Target,
+	 * asks the player first, naming them; if the player doesn't go ahead, only
+	 * the Recipe is added.
+	 */
+	makeWithNewRecipe: (
+		place: Stream | ProcessIngredient,
+		saved: SavedDraft,
+	) => void;
 	/**
 	 * Changes the Flowsheet's connections or Targets by `change`, which keeps
 	 * its Processes in their places. When that leaves Processes leading to no
@@ -100,6 +115,21 @@ export function useResultActions(
 			if (!goesAhead(removed)) return false;
 			edit((bundle) => remakeIngredient(bundle, at, ingredient, recipe).bundle);
 			return true;
+		},
+		makeWithNewRecipe: (place, { recipe, newItems }) => {
+			const { removed } = makeWithNewRecipe(
+				bundle,
+				at,
+				place,
+				recipe,
+				newItems,
+			);
+			const making = goesAhead(removed);
+			edit((bundle) =>
+				making
+					? makeWithNewRecipe(bundle, at, place, recipe, newItems).bundle
+					: addRecipe(newItems.reduce(addItem, bundle), recipe),
+			);
 		},
 		reconnect: (reconnection) => {
 			const { removed } = changeConnections(flowsheet, reconnection);
