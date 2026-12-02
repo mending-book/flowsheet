@@ -35,6 +35,7 @@ export function StreamSelect({
 	streams,
 	value,
 	onChange,
+	streamLabel,
 	className,
 }: {
 	id: string;
@@ -44,10 +45,13 @@ export function StreamSelect({
 	streams: Stream[];
 	value: StreamChoice;
 	onChange: (choice: StreamChoice) => void;
+	/** How each Stream reads: by default its Item's name and its number, Stick 2. */
+	streamLabel?: (stream: Stream) => string;
 	className: string;
 }) {
 	const { t } = useTranslation();
 	const { streamName } = useItemText(items);
+	const nameStream = streamLabel ?? streamName;
 
 	return (
 		<select
@@ -61,7 +65,7 @@ export function StreamSelect({
 		>
 			{streamsOfItem(streams, item).map((stream) => (
 				<option key={stream.stream} value={stream.stream}>
-					{streamName(stream)}
+					{nameStream(stream)}
 				</option>
 			))}
 			<option value="new">{t("design.newStream")}</option>

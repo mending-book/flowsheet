@@ -36,16 +36,13 @@ import {
 	setOutputStream,
 	streamKey,
 	streamsOfItem,
-	type Target,
 	type Way,
 } from "../bundle";
 import { approximately, fieldAmount, formatAmount } from "../format";
 import type { Fraction } from "../fraction";
 import {
-	type IngredientAmount,
 	madePerRun,
 	type ProcessResult,
-	type StreamAmount,
 	type StreamBalance,
 } from "../solver/solve";
 import {
@@ -162,8 +159,7 @@ export function useResultActions(
 /** Writes the results of `flowsheet` as the player reads them. */
 export function useResultText(bundle: Bundle, flowsheet: Flowsheet) {
 	const { t } = useTranslation();
-	const { amountText, nameOf, streamName, streamAmountText, unitOf } =
-		useItemText(bundle.items);
+	const { nameOf, streamName, unitOf } = useItemText(bundle.items);
 	/** In rate mode the rate unit, such as "per minute"; null in total mode. */
 	const per =
 		flowsheet.mode === "rate" ? t(`design.per.${flowsheet.rateUnit}`) : null;
@@ -185,21 +181,6 @@ export function useResultText(bundle: Bundle, flowsheet: Flowsheet) {
 	/** `amount`, such as `3 × Stick 1`: in rate mode, per the rate unit. */
 	const perUnit = (amount: string) =>
 		per ? t("design.amountPer", { amount, per }) : amount;
-
-	/** An amount the Flowsheet uses or makes, in its Stream: in rate mode, per the rate unit. */
-	const resultText = (amount: StreamAmount) =>
-		perUnit(streamAmountText(amount));
-
-	/**
-	 * An amount gathered at an Ingredient that draws from no Stream, such as
-	 * `2 × Stick for Crafting Table → Wooden Pickaxe 1`: in rate mode, per the
-	 * rate unit.
-	 */
-	const gatheredText = ({ process, item, amount }: IngredientAmount) =>
-		t("design.gatheredFor", {
-			amount: perUnit(amountText(amount, item)),
-			process: processName(process),
-		});
 
 	/** An Input, such as `Stick 1` or `Stick for Crafting Table → Wooden Pickaxe 1`. */
 	const inputName = (input: InputPlace) =>
@@ -233,8 +214,6 @@ export function useResultText(bundle: Bundle, flowsheet: Flowsheet) {
 		per,
 		perUnit,
 		processName,
-		resultText,
-		gatheredText,
 		inputName,
 		quantityText,
 		runsText,
@@ -434,18 +413,21 @@ function MakeWith({
  * the Streams each Ingredient draws from, which can be several, and the
  * Stream each Output goes into, each another Stream of its Item or a new
  * one. A connection to an Item the Recipe no longer has shows as invalid,
- * and the player can remove it.
+ * and the player can remove it. An Ingredient that is gathered can be made
+ * with a Recipe instead.
  */
 export function ProcessConnections({
 	bundle,
 	flowsheet,
 	index,
 	onReconnect,
+	onExpand,
 }: {
 	bundle: Bundle;
 	flowsheet: Flowsheet;
 	index: number;
 	onReconnect: ResultActions["reconnect"];
+	onExpand: ResultActions["expand"];
 }) {
 	const process = flowsheet.processes[index];
 	if (!process) throw new Error(`No Process ${index}`);
@@ -467,12 +449,13 @@ export function ProcessConnections({
 			{itemsOf(recipe.ingredients).map((item) => (
 				<IngredientStreams
 					key={item}
+					bundle={bundle}
+					flowsheet={flowsheet}
 					process={index}
 					item={item}
 					draws={own(flowsheet.draws).filter((draw) => draw.item === item)}
-					items={items}
-					streams={streams}
 					onReconnect={onReconnect}
+					onExpand={onExpand}
 					onRemove={(draw) =>
 						onReconnect((flowsheet) =>
 							disconnect(flowsheet, recipes, "draws", draw),
@@ -517,29 +500,33 @@ export function ProcessConnections({
 /**
  * The Streams one Ingredient of the Process at `process` draws from: each can
  * be changed to another Stream of its Item or a new one, and removed. One that
- * draws from no Stream is gathered (ADR-0010). The Ingredient can draw from
- * one more.
+ * draws from no Stream is gathered (ADR-0010), and can be made with a Recipe
+ * instead. The Ingredient can draw from one more.
  */
 function IngredientStreams({
+	bundle,
+	flowsheet,
 	process,
 	item,
 	draws,
-	items,
-	streams,
 	onReconnect,
+	onExpand,
 	onRemove,
 }: {
+	bundle: Bundle;
+	flowsheet: Flowsheet;
 	process: number;
 	/** The Ingredient's Item. */
 	item: ItemId;
 	/** Each Stream it draws from, in the order it was connected. */
 	draws: Connection[];
-	items: Bundle["items"];
-	streams: Stream[];
 	onReconnect: ResultActions["reconnect"];
+	onExpand: ResultActions["expand"];
 	onRemove: (draw: Connection) => void;
 }) {
 	const { t } = useTranslation();
+	const { items } = bundle;
+	const { streams } = flowsheet;
 	const { nameOf, streamName } = useItemText(items);
 	const id = useId();
 	const name = nameOf(item);
@@ -618,6 +605,15 @@ function IngredientStreams({
 				))}
 				<option value="new">{t("design.newStream")}</option>
 			</select>
+			{gathered && (
+				<MakeInput
+					bundle={bundle}
+					flowsheet={flowsheet}
+					input={{ process, item }}
+					onExpand={onExpand}
+					className="basis-full"
+				/>
+			)}
 		</div>
 	);
 }
@@ -759,46 +755,6 @@ export function StreamActions({
 				onExpand={actions.expand}
 			/>
 		</div>
-	);
-}
-
-/**
- * The Stream a Target takes from, which the player can change to another
- * Stream of its Item or a new one.
- */
-export function TargetStream({
-	target,
-	number,
-	items,
-	streams,
-	onChoose,
-}: {
-	target: Target;
-	/** The Target's place among the Flowsheet's Targets, from 1. */
-	number: number;
-	items: Bundle["items"];
-	streams: Stream[];
-	onChoose: (stream: number) => void;
-}) {
-	const { t } = useTranslation();
-	const id = useId();
-
-	return (
-		<span className="flex items-center gap-1 text-sm">
-			<span aria-hidden="true">{t("design.drawsFrom")}</span>
-			<StreamSelect
-				id={id}
-				label={t("design.streamOf", { number })}
-				item={target.item}
-				items={items}
-				streams={streams}
-				value={target.stream}
-				onChange={(choice) =>
-					onChoose(chosenStream(choice, streams, target.item))
-				}
-				className={`${fieldClass()} max-w-full`}
-			/>
-		</span>
 	);
 }
 

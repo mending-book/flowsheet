@@ -15,7 +15,7 @@
 	--color-surface: #ffffff;
 	/* Behind the cards: the left panel and the graph. */
 	--color-canvas: #f8fafc;
-	/* A button or row under the pointer. */
+	/* A button or row under the pointer, and the Total pill of a Flowsheet in total mode. */
 	--color-hover: #f1f5f9;
 	/* The dot grid behind the graph. */
 	--color-dot: #cbd5e1;
@@ -41,6 +41,8 @@
 	--color-accent-soft: #eff6ff;
 	--color-accent-line: #93c5fd;
 	--color-on-accent: #ffffff;
+	/* Where a dragged Item can be dropped: the drop zone's dashed border. */
+	--color-drop-line: #3b82f6;
 
 	/* Problems, and what can't be undone. */
 	--color-danger: #b91c1c;
@@ -62,7 +64,7 @@
 	--color-target-line: #10b981;
 	--color-target-soft: #ecfdf5;
 
-	/* A Process's Runs badge. */
+	/* Indigo: a Process's Runs badge, and the Rate pill of a Flowsheet in rate mode. */
 	--color-runs: #4338ca;
 	--color-runs-soft: #eef2ff;
 

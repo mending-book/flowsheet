@@ -80,8 +80,6 @@ export const ko: PartialMessages = {
 	design: {
 		recipe: "{{machine}}: {{ingredients}} → {{outputs}}",
 		targets: "목표",
-		targetsHint: "이 설계로 만들 것과 총 수량입니다.",
-		targetsRateHint: "이 설계로 만들 것과 {{per}} 수량입니다.",
 		mode: "방식",
 		total: "총량",
 		rate: "속도",
@@ -94,21 +92,17 @@ export const ko: PartialMessages = {
 			hour: "시간당",
 		},
 		needsRate: "0보다 큰 수를 입력하세요.",
-		noTargets: "아직 목표가 없습니다. 만들 아이템과 수량을 추가하세요.",
-		item: "아이템",
-		chooseItem: "아이템 선택",
+		noTargets: "아직 목표가 없습니다.",
 		needsItem: "아이템을 고르세요.",
 		amount: "수량",
 		addTarget: "목표 추가",
 		remove: "빼기",
 		removeTargetOf: "{{item}} 목표 빼기",
-		itemOf: "목표 {{number}}의 아이템",
-		amountOf: "목표 {{number}}의 수량",
 		// The Korean word for Stream isn't chosen yet, so the text added with
 		// separate Streams shows in English, the buttons of its forms and the
 		// choice of the Stream each Output goes into included. So does the text
 		// that changes connections: the Streams list, Draw from, the Streams an
-		// Ingredient draws from or a Target takes from, and invalid connections.
+		// Ingredient draws from, and invalid connections.
 		processes: "공정",
 		noProcesses:
 			"아직 공정이 없습니다. 투입을 레시피로 만들면 공정이 생깁니다.",
@@ -133,9 +127,6 @@ export const ko: PartialMessages = {
 		made: "만드는 양: {{amount}}",
 		confirmCutOff:
 			"더 이상 목표로 이어지지 않는 공정이 있어, 이 변경으로 함께 빠집니다: {{processes}}. 계속할까요?",
-		inputs: "투입",
-		inputsHint:
-			"직접 모아야 하는 것입니다. 레시피로 만들면 더 이상 모으지 않아도 됩니다.",
 		make: "레시피로 만들기",
 		makeOf: "{{item}}: 레시피로 만들기",
 		makeWithDefault: "기본 레시피로 만들기",

@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	addTarget,
@@ -9,43 +9,26 @@ import {
 	changeRateUnit,
 	emptyFlowsheet,
 	type Flowsheet,
-	firstStream,
 	flowsheetsOf,
-	type Item,
+	type ItemId,
 	isPutInto,
-	type Mode,
-	modes,
-	nameAndId,
-	parseTargetAmount,
-	type RateUnit,
-	rateUnits,
 	removeTarget,
 	replaceTarget,
-	type Stream,
 	streamKey,
-	streamsOfItem,
-	type Target,
 } from "../bundle";
-import { approximately, fieldAmount } from "../format";
 import { IconTile } from "../IconTile";
 import { machineIcon } from "../icon";
 import { ItemsGrid } from "../items/ItemsGrid";
 import { type Solution, solve } from "../solver/solve";
-import {
-	buttonClass,
-	cardClass,
-	fieldClass,
-	graphFrameClass,
-	primaryButtonClass,
-	problemClass,
-} from "../styles";
-import { UnitSuffix } from "../UnitSuffix";
+import { cardClass, graphFrameClass } from "../styles";
+import { GatherAndLeftovers } from "../summary/GatherAndLeftovers";
+import { summarize } from "../summary/summary";
+import { Targets } from "../summary/Targets";
 import type { Edit } from "../url/useBundleInUrl";
 import { useItemText } from "../useItemText";
 import { flowsheetGraph } from "./graph";
 import { LazyFlowsheetGraph } from "./LazyFlowsheetGraph";
 import {
-	MakeInput,
 	ProcessConnections,
 	ProcessFixField,
 	RemoveProcessButton,
@@ -53,11 +36,9 @@ import {
 	recipeAt,
 	StreamActions,
 	StreamFixField,
-	TargetStream,
 	useResultActions,
 	useResultText,
 } from "./ResultControls";
-import { chosenStream, type StreamChoice, StreamSelect } from "./StreamSelect";
 
 /**
  * The workspace under the header: the open Flowsheet's left panel, with its
@@ -130,10 +111,11 @@ function EmptyGraph() {
 }
 
 /**
- * One Flowsheet: its Targets and results in the left panel, as lists of
- * Inputs, Leftovers, Processes, and Streams, and its graph beside them. The
- * player expands an Input into a Process by picking a Recipe that makes it,
- * and removes a Process to fold its branch back up.
+ * One Flowsheet: its summary in the left panel, with its Targets and, per
+ * Item, what to gather and what is left over; then the Bundle's Items, and
+ * lists of its Processes and Streams; and its graph beside them. The player
+ * expands an Input into a Process by picking a Recipe that makes it, and
+ * removes a Process to fold its branch back up.
  */
 function FlowsheetDesign({
 	bundle,
@@ -148,10 +130,11 @@ function FlowsheetDesign({
 	edit: Edit;
 }) {
 	const { t } = useTranslation();
-	const { streams } = flowsheet;
 	const change = (change: (flowsheet: Flowsheet) => Flowsheet) =>
 		edit((bundle) => changeFlowsheet(bundle, at, change));
 	const actions = useResultActions(bundle, flowsheet, at, edit);
+	/** The Item whose tile the player is dragging out of the Items grid. */
+	const [dragged, setDragged] = useState<ItemId | null>(null);
 	const solution =
 		flowsheet.targets.length > 0 || flowsheet.processes.length > 0
 			? solve(bundle, flowsheet)
@@ -164,8 +147,8 @@ function FlowsheetDesign({
 					<Targets
 						flowsheet={flowsheet}
 						items={bundle.items}
-						streams={streams}
 						modeCanChange={canChangeMode(bundle, at)}
+						dragged={dragged}
 						onMode={(mode) => edit((bundle) => changeMode(bundle, at, mode))}
 						onRateUnit={(unit) =>
 							change((flowsheet) => changeRateUnit(flowsheet, unit))
@@ -174,23 +157,22 @@ function FlowsheetDesign({
 							change((flowsheet) => addTarget(flowsheet, target))
 						}
 						onChange={(index, target) =>
-							actions.reconnect((flowsheet) =>
-								replaceTarget(flowsheet, index, target),
-							)
+							change((flowsheet) => replaceTarget(flowsheet, index, target))
 						}
 						onRemove={(index) =>
 							actions.reconnect((flowsheet) => removeTarget(flowsheet, index))
 						}
 					/>
-					{solution && (
-						<Results
-							bundle={bundle}
-							flowsheet={flowsheet}
-							solution={solution}
-							actions={actions}
-						/>
-					)}
-					<ItemsGrid bundle={bundle} edit={edit} />
+					<GatherAndLeftovers
+						summary={
+							solution
+								? summarize(solution, bundle.items)
+								: { inputs: [], leftovers: [] }
+						}
+						bundle={bundle}
+						flowsheet={flowsheet}
+					/>
+					<ItemsGrid bundle={bundle} edit={edit} onDragItem={setDragged} />
 					{solution && (
 						<ProcessesAndStreams
 							bundle={bundle}
@@ -220,512 +202,6 @@ function FlowsheetDesign({
 				)
 			}
 		/>
-	);
-}
-
-function Targets({
-	flowsheet: { mode, rateUnit, targets },
-	items,
-	streams,
-	modeCanChange,
-	onMode,
-	onRateUnit,
-	onAdd,
-	onChange,
-	onRemove,
-}: {
-	flowsheet: Flowsheet;
-	items: Item[];
-	streams: Stream[];
-	/** Whether the Flowsheet can still change its mode (ADR-0007). */
-	modeCanChange: boolean;
-	onMode: (mode: Mode) => void;
-	onRateUnit: (unit: RateUnit) => void;
-	onAdd: (target: Target) => void;
-	onChange: (index: number, target: Target) => void;
-	onRemove: (index: number) => void;
-}) {
-	const { t } = useTranslation();
-	const { nameOf } = useItemText(items);
-	const per = t(`design.per.${rateUnit}`);
-
-	const hint =
-		targets.length === 0
-			? t("design.noTargets")
-			: mode === "rate"
-				? t("design.targetsRateHint", { per })
-				: t("design.targetsHint");
-
-	return (
-		<section aria-labelledby="targets-heading" className={panelSectionClass}>
-			<h2 id="targets-heading" className={panelHeadingClass}>
-				{t("design.targets")}
-			</h2>
-			<ModePicker
-				mode={mode}
-				rateUnit={rateUnit}
-				canChange={modeCanChange}
-				onMode={onMode}
-				onRateUnit={onRateUnit}
-			/>
-			<p className="text-sm text-muted">{hint}</p>
-			{targets.length > 0 && (
-				<ul className="space-y-2">
-					{targets.map((target, index) => (
-						// Targets have no ID. A row keeps only a half-typed amount, and only
-						// while its field has focus, so a shifted index loses nothing.
-						// biome-ignore lint/suspicious/noArrayIndexKey: see above
-						<li key={index}>
-							<TargetRow
-								number={index + 1}
-								target={target}
-								mode={mode}
-								per={per}
-								items={items}
-								streams={streams}
-								onChange={(target) => onChange(index, target)}
-								onRemove={() => onRemove(index)}
-								removeLabel={t("design.removeTargetOf", {
-									item: nameOf(target.item),
-								})}
-							/>
-						</li>
-					))}
-				</ul>
-			)}
-			<NewTarget
-				items={items}
-				streams={streams}
-				mode={mode}
-				per={per}
-				onAdd={onAdd}
-			/>
-		</section>
-	);
-}
-
-/**
- * Total mode or rate mode, which the player picks only while the Flowsheet
- * can still change its mode, and in rate mode the rate unit.
- */
-function ModePicker({
-	mode,
-	rateUnit,
-	canChange,
-	onMode,
-	onRateUnit,
-}: {
-	mode: Mode;
-	rateUnit: RateUnit;
-	canChange: boolean;
-	onMode: (mode: Mode) => void;
-	onRateUnit: (unit: RateUnit) => void;
-}) {
-	const { t } = useTranslation();
-	const id = useId();
-
-	return (
-		<div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-			{canChange ? (
-				<fieldset className="flex flex-wrap items-center gap-x-3">
-					{/* Floated, so the legend sits in line with the choices. */}
-					<legend className="float-left text-sm font-medium">
-						{t("design.mode")}
-					</legend>
-					{modes.map((option) => (
-						<label key={option} className="flex items-center gap-1">
-							<input
-								type="radio"
-								name={`${id}-mode`}
-								checked={mode === option}
-								onChange={() => onMode(option)}
-							/>
-							{t(`design.${option}`)}
-						</label>
-					))}
-				</fieldset>
-			) : (
-				<p className="text-sm">
-					<span className="font-medium">{t("design.mode")}</span>{" "}
-					{t(`design.${mode}`)}{" "}
-					<span className="text-muted">{t("design.modeKept")}</span>
-				</p>
-			)}
-			{mode === "rate" && (
-				<div className="flex items-center gap-2">
-					<label htmlFor={`${id}-unit`} className="text-sm font-medium">
-						{t("design.rateUnit")}
-					</label>
-					<select
-						id={`${id}-unit`}
-						value={rateUnit}
-						onChange={(event) => {
-							const unit = rateUnits.find((u) => u === event.target.value);
-							if (unit) onRateUnit(unit);
-						}}
-						className={fieldClass()}
-					>
-						{rateUnits.map((unit) => (
-							<option key={unit} value={unit}>
-								{t(`design.per.${unit}`)}
-							</option>
-						))}
-					</select>
-				</div>
-			)}
-		</div>
-	);
-}
-
-/** The Bundle's Items to pick from, with an empty first choice when `placeholder` is given. */
-function ItemOptions({
-	items,
-	placeholder,
-}: {
-	items: Item[];
-	placeholder?: string;
-}) {
-	return (
-		<>
-			{placeholder !== undefined && (
-				<option value="" disabled>
-					{placeholder}
-				</option>
-			)}
-			{items.map((item) => (
-				<option key={item.id} value={item.id}>
-					{nameAndId(item)}
-				</option>
-			))}
-		</>
-	);
-}
-
-/** What the player has to fix in a Target amount in `mode`. */
-function useAmountProblem(mode: Mode): string {
-	const { t } = useTranslation();
-	return mode === "total" ? t("recipe.needsAmount") : t("design.needsRate");
-}
-
-/** The attributes of a Target amount field in `mode`. */
-function amountFieldProps(mode: Mode) {
-	return mode === "total"
-		? ({ min: 1, step: 1, inputMode: "numeric" } as const)
-		: ({ min: 0, step: "any", inputMode: "decimal" } as const);
-}
-
-/**
- * A Target the player can change. A change applies as soon as it is valid; an
- * amount that isn't is shown with its problem until the field loses focus, and
- * then goes back to the Target's amount. A rate that no decimal can write, such
- * as 1/60 per second after a change of rate unit, shows rounded, marked with ≈.
- * A Target changed to another Item draws from that Item's first Stream. When
- * its Item has several Streams, the row names the one it draws from.
- */
-function TargetRow({
-	number,
-	target,
-	mode,
-	per,
-	items,
-	streams,
-	onChange,
-	onRemove,
-	removeLabel,
-}: {
-	number: number;
-	target: Target;
-	mode: Mode;
-	/** The rate unit, such as "per minute". */
-	per: string;
-	items: Item[];
-	streams: Stream[];
-	onChange: (target: Target) => void;
-	onRemove: () => void;
-	removeLabel: string;
-}) {
-	const { t } = useTranslation();
-	const { unitOf } = useItemText(items);
-	const id = useId();
-	const [typed, setTyped] = useState<string | null>(null);
-	const problem = typed !== null && !parseTargetAmount(typed, mode);
-	const problemText = useAmountProblem(mode);
-	const fieldValue = fieldAmount(target.amount);
-
-	return (
-		<div>
-			<div className="flex flex-wrap items-center gap-2">
-				<select
-					value={target.item}
-					onChange={({ target: { value: item } }) =>
-						onChange({ ...target, item, stream: firstStream(streams, item) })
-					}
-					aria-label={t("design.itemOf", { number })}
-					className={`${fieldClass()} w-full`}
-				>
-					<ItemOptions items={items} />
-				</select>
-				<span className="flex items-center gap-1">
-					{/* Kept in place while hidden, so the fields of all rows line up. */}
-					{mode === "rate" && (
-						<span
-							className={
-								typed === null && fieldValue.approximate ? "" : "invisible"
-							}
-						>
-							{approximately}
-						</span>
-					)}
-					<input
-						type="number"
-						{...amountFieldProps(mode)}
-						value={typed ?? fieldValue.text}
-						onChange={(event) => {
-							setTyped(event.target.value);
-							const amount = parseTargetAmount(event.target.value, mode);
-							if (amount) onChange({ ...target, amount });
-						}}
-						onBlur={() => setTyped(null)}
-						aria-label={t("design.amountOf", { number })}
-						aria-invalid={problem}
-						aria-describedby={problem ? `${id}-problem` : undefined}
-						className={`${fieldClass(problem)} w-24`}
-					/>
-					<UnitSuffix unit={unitOf(target.item)} />
-				</span>
-				{mode === "rate" && <span className="text-sm">{per}</span>}
-				<TargetStream
-					target={target}
-					number={number}
-					items={items}
-					streams={streams}
-					onChoose={(stream) => onChange({ ...target, stream })}
-				/>
-				<button
-					type="button"
-					onClick={onRemove}
-					aria-label={removeLabel}
-					className={buttonClass}
-				>
-					{t("design.remove")}
-				</button>
-			</div>
-			{problem && (
-				<p id={`${id}-problem`} className={problemClass}>
-					{problemText}
-				</p>
-			)}
-		</div>
-	);
-}
-
-/**
- * A form that adds a Target. When its Item already has a Stream, the Target
- * draws from that Stream, or from another the player picks, which can be a new
- * one.
- */
-function NewTarget({
-	items,
-	streams,
-	mode,
-	per,
-	onAdd,
-}: {
-	items: Item[];
-	streams: Stream[];
-	mode: Mode;
-	/** The rate unit, such as "per minute". */
-	per: string;
-	onAdd: (target: Target) => void;
-}) {
-	const { t } = useTranslation();
-	const id = useId();
-	const { unitOf } = useItemText(items);
-	const [item, setItem] = useState("");
-	const [amount, setAmount] = useState("1");
-	/** The Stream the player picked, or null for the Item's first Stream. */
-	const [stream, setStream] = useState<StreamChoice | null>(null);
-	const [showProblems, setShowProblems] = useState(false);
-	const problemText = useAmountProblem(mode);
-
-	const itemProblem = showProblems && item === "";
-	const amountProblem = showProblems && !parseTargetAmount(amount, mode);
-	const hasStream = streamsOfItem(streams, item).length > 0;
-	const choice = stream ?? firstStream(streams, item);
-
-	const submit = (event: FormEvent) => {
-		event.preventDefault();
-		const parsed = parseTargetAmount(amount, mode);
-		if (item === "" || !parsed) {
-			setShowProblems(true);
-			return;
-		}
-		onAdd({
-			item,
-			amount: parsed,
-			stream: chosenStream(choice, streams, item),
-		});
-		setItem("");
-		setAmount("1");
-		setStream(null);
-		setShowProblems(false);
-	};
-
-	return (
-		<form onSubmit={submit} noValidate>
-			<div className="flex flex-wrap items-end gap-2">
-				<div className="w-full">
-					<label htmlFor={`${id}-item`} className="block text-sm font-medium">
-						{t("design.item")}
-					</label>
-					<select
-						id={`${id}-item`}
-						value={item}
-						onChange={(event) => {
-							setItem(event.target.value);
-							setStream(null);
-						}}
-						aria-invalid={itemProblem}
-						className={`${fieldClass(itemProblem)} mt-1 w-full`}
-					>
-						<ItemOptions items={items} placeholder={t("design.chooseItem")} />
-					</select>
-				</div>
-				<div>
-					<label htmlFor={`${id}-amount`} className="block text-sm font-medium">
-						{t("design.amount")}
-					</label>
-					<div className="mt-1 flex items-center gap-2">
-						<input
-							id={`${id}-amount`}
-							type="number"
-							{...amountFieldProps(mode)}
-							value={amount}
-							onChange={(event) => setAmount(event.target.value)}
-							aria-invalid={amountProblem}
-							className={`${fieldClass(amountProblem)} w-24`}
-						/>
-						<UnitSuffix unit={unitOf(item)} />
-						{mode === "rate" && <span className="text-sm">{per}</span>}
-					</div>
-				</div>
-				{hasStream && (
-					<div>
-						<label
-							htmlFor={`${id}-stream`}
-							className="block text-sm font-medium"
-						>
-							{t("design.stream")}
-						</label>
-						<StreamSelect
-							id={`${id}-stream`}
-							item={item}
-							items={items}
-							streams={streams}
-							value={choice}
-							onChange={setStream}
-							className={`${fieldClass()} mt-1 w-48`}
-						/>
-					</div>
-				)}
-				<button type="submit" className={primaryButtonClass}>
-					{t("design.addTarget")}
-				</button>
-			</div>
-			{itemProblem && <p className={problemClass}>{t("design.needsItem")}</p>}
-			{amountProblem && <p className={problemClass}>{problemText}</p>}
-		</form>
-	);
-}
-
-/**
- * The solved Flowsheet's summary in the left panel: the Inputs, each with a
- * way to make it, and the Leftovers.
- */
-function Results({
-	bundle,
-	flowsheet,
-	solution,
-	actions,
-}: {
-	bundle: Bundle;
-	flowsheet: Flowsheet;
-	solution: Solution;
-	actions: ResultActions;
-}) {
-	const { t } = useTranslation();
-	const { iconOf } = useItemText(bundle.items);
-	const { resultText, gatheredText } = useResultText(bundle, flowsheet);
-
-	return (
-		<>
-			<section aria-labelledby="inputs-heading" className={panelSectionClass}>
-				<h2 id="inputs-heading" className={panelHeadingClass}>
-					{t("design.inputs")}
-				</h2>
-				<p className="text-sm text-muted">{t("design.inputsHint")}</p>
-				<ul className="space-y-3">
-					{solution.inputs.map((input) => (
-						<li key={streamKey(input)} className="space-y-1">
-							<p title={input.item} className="flex items-center gap-2">
-								<IconTile icon={iconOf(input.item)} />
-								{resultText(input)}
-							</p>
-							<MakeInput
-								bundle={bundle}
-								flowsheet={flowsheet}
-								input={input}
-								onExpand={actions.expand}
-								className="ml-8"
-							/>
-						</li>
-					))}
-					{solution.gathered.map((gathered) => (
-						<li
-							key={`${gathered.process} ${gathered.item}`}
-							className="space-y-1"
-						>
-							<p title={gathered.item} className="flex items-center gap-2">
-								<IconTile icon={iconOf(gathered.item)} />
-								{gatheredText(gathered)}
-							</p>
-							<MakeInput
-								bundle={bundle}
-								flowsheet={flowsheet}
-								input={gathered}
-								onExpand={actions.expand}
-								className="ml-8"
-							/>
-						</li>
-					))}
-				</ul>
-			</section>
-
-			<section
-				aria-labelledby="leftovers-heading"
-				className={panelSectionClass}
-			>
-				<h2 id="leftovers-heading" className={panelHeadingClass}>
-					{t("design.leftovers")}
-				</h2>
-				{solution.leftovers.length === 0 ? (
-					<p className="text-sm text-muted">{t("design.noLeftovers")}</p>
-				) : (
-					<ul className="space-y-2">
-						{solution.leftovers.map((leftover) => (
-							<li
-								key={streamKey(leftover)}
-								title={leftover.item}
-								className="flex items-center gap-2"
-							>
-								<IconTile icon={iconOf(leftover.item)} />
-								{resultText(leftover)}
-							</li>
-						))}
-					</ul>
-				)}
-			</section>
-		</>
 	);
 }
 
@@ -787,6 +263,7 @@ function ProcessesAndStreams({
 										flowsheet={flowsheet}
 										index={index}
 										onReconnect={actions.reconnect}
+										onExpand={actions.expand}
 									/>
 									<div className="flex flex-wrap items-center justify-between gap-2">
 										<span className="font-semibold">

@@ -15,14 +15,25 @@ import { itemIcon } from "../icon";
 import { fieldClass } from "../styles";
 import type { Edit } from "../url/useBundleInUrl";
 import { ItemPopup } from "./ItemPopup";
+import { startItemDrag } from "./itemDrag";
 import { NewItemPopup } from "./NewItemPopup";
 
 /**
  * The Items grid in the left panel: a search box, + to add an Item, and a tile
  * per Item, which opens the Item's popup with the Recipes that make it and use
- * it. The search matches an Item's name or ID, ignoring case.
+ * it. The search matches an Item's name or ID, ignoring case. A tile can be
+ * dragged onto the Targets to add one.
  */
-export function ItemsGrid({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
+export function ItemsGrid({
+	bundle,
+	edit,
+	onDragItem,
+}: {
+	bundle: Bundle;
+	edit: Edit;
+	/** Says which Item's tile the player starts dragging, and null when they let go. */
+	onDragItem: (item: ItemId | null) => void;
+}) {
 	const { t } = useTranslation();
 	const [search, setSearch] = useState("");
 	const [addingItem, setAddingItem] = useState(false);
@@ -72,13 +83,22 @@ export function ItemsGrid({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 							<button
 								type="button"
 								onClick={() => setShown({ id: item.id })}
+								draggable
+								onDragStart={(event) => {
+									startItemDrag(event, item.id);
+									onDragItem(item.id);
+								}}
+								onDragEnd={() => onDragItem(null)}
 								title={nameAndId(item)}
 								aria-label={nameAndId(item)}
-								className="flex aspect-square w-full flex-col items-center justify-center gap-1 overflow-hidden rounded-md border border-line bg-surface p-1 hover:bg-hover"
+								className="block aspect-square w-full overflow-hidden rounded-md border border-line bg-surface hover:bg-hover"
 							>
-								<IconTile icon={itemIcon(item)} size={32} />
-								<span className="line-clamp-2 text-center text-[11px] leading-tight [overflow-wrap:anywhere]">
-									{displayName(item)}
+								{/* Fills the tile: Firefox starts dragging a button only from its content. */}
+								<span className="flex size-full flex-col items-center justify-center gap-1 p-1">
+									<IconTile icon={itemIcon(item)} size={32} />
+									<span className="line-clamp-2 text-center text-[11px] leading-tight [overflow-wrap:anywhere]">
+										{displayName(item)}
+									</span>
 								</span>
 							</button>
 						</li>

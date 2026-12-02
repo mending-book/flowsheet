@@ -1,0 +1,110 @@
+import { describe, expect, it } from "vitest";
+import type { Bundle, Recipe } from "../bundle";
+import type { Fraction } from "../fraction";
+import { solve } from "../solver/solve";
+import {
+	bundleOf,
+	crafting,
+	type FlowsheetSketch,
+	fills,
+	finishedWoodenTools,
+	log,
+	makePickaxe,
+	makeSticks,
+	pickaxe,
+	planks,
+	stick,
+	target,
+	woodworking,
+} from "../testing/woodworking";
+import { summarize } from "./summary";
+
+/** The summary of the Flowsheet `sketch` describes, made with `recipes`, with each amount written out. */
+function summaryOf(sketch: FlowsheetSketch, recipes: Recipe[] = woodworking) {
+	return summaryOfBundle(bundleOf(recipes, sketch));
+}
+
+/** The summary of the first Flowsheet of `bundle`, with each amount written out. */
+function summaryOfBundle(bundle: Bundle) {
+	const [flowsheet] = bundle.flowsheets;
+	if (!flowsheet) throw new Error("No Flowsheet");
+	const { inputs, leftovers } = summarize(
+		solve(bundle, flowsheet),
+		bundle.items,
+	);
+	const written = (amounts: { item: string; amount: Fraction }[]) =>
+		amounts.map(({ item, amount }) => [item, amount.toString()]);
+	return { inputs: written(inputs), leftovers: written(leftovers) };
+}
+
+describe("summarize", () => {
+	it("lists the finished wooden tools' Oak Logs to gather and their Leftovers", () => {
+		expect(summaryOf(finishedWoodenTools)).toEqual({
+			inputs: [[log, "2"]],
+			leftovers: [
+				[planks, "1"],
+				[stick, "1"],
+			],
+		});
+	});
+
+	/**
+	 * Two Targets of 3 Sticks, each made into its own Stream by a Run that
+	 * makes 4, so each Stream has 1 left over. The first draws its Oak Planks
+	 * from a Stream nothing puts into; the second gathers them at its Ingredient.
+	 */
+	const twoStick: FlowsheetSketch = {
+		targets: [target([stick, 1], 3), target([stick, 2], 3)],
+		processes: [
+			fills(makeSticks, [stick, 1], [[planks, 1]]),
+			fills(makeSticks, [stick, 2], []),
+		],
+	};
+
+	it("sums the Leftovers of two Streams of an Item", () => {
+		expect(summaryOf(twoStick).leftovers).toEqual([[stick, "2"]]);
+	});
+
+	it("sums what is gathered into Streams and at Ingredients", () => {
+		expect(summaryOf(twoStick).inputs).toEqual([[planks, "4"]]);
+	});
+
+	it("leaves out an Item there is nothing of", () => {
+		// A second way to make the Wooden Pickaxe, which needs more Input, so its
+		// Process runs 0 times and gathers 0 Oak Logs.
+		const fromLogs = woodworking.length;
+		const recipes = [...woodworking, crafting([[log, 9]], [[pickaxe, 1]])];
+		const sketch: FlowsheetSketch = {
+			targets: [target([pickaxe, 1], 1)],
+			processes: [
+				fills(makePickaxe, [pickaxe, 1], []),
+				fills(fromLogs, [pickaxe, 1], []),
+			],
+		};
+
+		expect(summaryOf(sketch, recipes).inputs).toEqual([
+			[planks, "3"],
+			[stick, "2"],
+		]);
+	});
+
+	it("lists the Items in the Bundle's order", () => {
+		// A Target of a Chest, an Item listed after the others. The Chest is
+		// gathered into its Stream, which comes before the Ingredient the Oak Logs
+		// are gathered at.
+		const chest = "minecraft:chest";
+		const bundle = bundleOf(woodworking, {
+			...finishedWoodenTools,
+			targets: [...(finishedWoodenTools.targets ?? []), target([chest, 1], 1)],
+		});
+		const withChest: Bundle = {
+			...bundle,
+			items: [...bundle.items, { id: chest, name: "Chest", unit: "pieces" }],
+		};
+
+		expect(summaryOfBundle(withChest).inputs).toEqual([
+			[log, "2"],
+			[chest, "1"],
+		]);
+	});
+});

@@ -51,14 +51,6 @@ export function itemText(items: Item[], t: TFunction) {
 	const streamName = ({ item, stream }: Stream) =>
 		t("design.streamName", { item: nameOf(item), number: stream });
 
-	/** An amount in a Stream, such as `3 × Stick 2`. */
-	const streamAmountText = ({
-		item,
-		stream,
-		amount,
-	}: Stream & { amount: Fraction }) =>
-		amountNamed(amount, item, streamName({ item, stream }));
-
 	/** An amount of the Item `id`, in its unit, with `name` for what it is in. */
 	function amountNamed(amount: number | Fraction, id: ItemId, name: string) {
 		const values = {
@@ -102,6 +94,5 @@ export function itemText(items: Item[], t: TFunction) {
 		outputText,
 		recipeText,
 		streamName,
-		streamAmountText,
 	};
 }
