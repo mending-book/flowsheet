@@ -64,10 +64,12 @@ import {
 	RemoveMark,
 } from "./GraphNodes";
 import {
+	dropAt,
 	dropOn,
 	type Graph,
 	type GraphEdge,
 	type GraphNode,
+	type LetGo,
 	nodeAfterEdit,
 	type Port,
 	placeOf,
@@ -365,8 +367,9 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	};
 
 	// A line dropped on what can take it connects, anywhere on a pill or a
-	// card. Dropped on empty space from an Ingredient, an Output, or the left
-	// of a pill, it opens what to do with it instead. Anywhere else it goes.
+	// card, but on the card it starts from only at a dot that takes it.
+	// Dropped on empty space from an Ingredient, an Output, or the left of a
+	// pill, it opens what to do with it instead. Anywhere else it goes.
 	const onConnectEnd: OnConnectEnd = (event, state) => {
 		const from = dragFrom.current;
 		dragFrom.current = null;
@@ -374,10 +377,14 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 		const point = "changedTouches" in event ? event.changedTouches[0] : event;
 		if (!from || !point) return;
 		const under = document.elementFromPoint(point.clientX, point.clientY);
-		const onto =
-			(state.isValid ? state.toNode?.id : undefined) ??
-			under?.closest(".react-flow__node")?.getAttribute("data-id");
-		const drop = onto ? dropOn(graph, from, onto) : null;
+		const node = under?.closest(".react-flow__node")?.getAttribute("data-id");
+		const at: LetGo | null =
+			state.isValid && state.toHandle
+				? { node: state.toHandle.nodeId, port: state.toHandle.id ?? null }
+				: node
+					? { node, port: null }
+					: null;
+		const drop = at ? dropAt(graph, from, at) : null;
 		if (drop) {
 			actions?.reconnect(drop.change);
 			return;

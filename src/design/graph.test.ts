@@ -37,6 +37,7 @@ import {
 	woodworking,
 } from "../testing/woodworking";
 import {
+	dropAt,
 	dropOn,
 	flowsheetGraph,
 	type Graph,
@@ -147,6 +148,21 @@ const sawmill = {
 		{ item: sawdust, amount: 1 },
 	],
 };
+
+const sapling = "minecraft:oak_sapling";
+/** A tree farm, which grows a Sapling into 4 Logs and 2 Saplings. */
+const treeFarm = crafting(
+	[[sapling, 1]],
+	[
+		[log, 4],
+		[sapling, 2],
+	],
+);
+/** 4 Oak Logs from a tree farm whose Saplings are gathered and left over. */
+const farm = bundleOf([treeFarm], {
+	targets: [target([log, 1], 4)],
+	processes: [fills(0, [log, 1], [])],
+});
 
 describe("the graph of a Flowsheet", () => {
 	it("draws each Process as a card of what it draws and makes in all, each Stream as a pill, and each Target as a Stream the player wants", () => {
@@ -702,19 +718,6 @@ describe("dragging a line", () => {
 	});
 
 	it("from an Output onto its own card's Ingredient of its Item, or the other way round, makes a Loop", () => {
-		const sapling = "minecraft:oak_sapling";
-		/** A tree farm, which grows a Sapling into 4 Logs and 2 Saplings. */
-		const treeFarm = crafting(
-			[[sapling, 1]],
-			[
-				[log, 4],
-				[sapling, 2],
-			],
-		);
-		const farm = bundleOf([treeFarm], {
-			targets: [target([log, 1], 4)],
-			processes: [fills(0, [log, 1], [])],
-		});
 		const card = `card ${log} + ${sapling}`;
 		const graph = graphFor(farm);
 		const from = rowOf(graph, 0, "outputs", sapling);
@@ -740,6 +743,27 @@ describe("dragging a line", () => {
 		expect(drawingOf(changeFlowsheet(farm, 0, backDrop.change))).toEqual(
 			drawing,
 		);
+	});
+
+	it("let go on the card it starts from connects only at the port it would join there, and anywhere else on that card does nothing", () => {
+		const graph = graphFor(farm);
+		const from = rowOf(graph, 0, "outputs", sapling);
+		const ingredient = rowOf(graph, 0, "ingredients", sapling);
+
+		expect(dropAt(graph, from, { node: from.node, port: null })).toBeNull();
+		expect(
+			dropAt(graph, from, { node: from.node, port: ingredient.port })?.port,
+		).toBe(ingredient.port);
+	});
+
+	it("let go anywhere on another card that takes the line connects", () => {
+		const graph = graphFor(sticksMade);
+		const from = rowOf(graph, 2, "outputs", stick);
+		const swordSticks = rowOf(graph, 1, "ingredients", stick);
+
+		expect(
+			dropAt(graph, from, { node: swordSticks.node, port: null })?.port,
+		).toBe(swordSticks.port);
 	});
 
 	it("from an Output lights up no card whose row of its Item the Recipe no longer has", () => {

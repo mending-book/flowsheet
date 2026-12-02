@@ -439,6 +439,29 @@ export function dropOn(graph: Graph, from: Port, to: string): Drop | null {
 	};
 }
 
+/**
+ * Where a dragged line is let go: on the node `node`, at its port `port` when
+ * the line snapped to one, or else anywhere on it.
+ */
+export interface LetGo {
+	node: string;
+	port: string | null;
+}
+
+/**
+ * What a line dragged from the port `from` of `graph` does when let go at
+ * `at`, as `dropOn` tells it, or null when nothing. Anywhere on a node that
+ * takes the line connects, except on the node the line starts from: there
+ * only the port the line would join connects, so letting go anywhere else on
+ * it does nothing.
+ */
+export function dropAt(graph: Graph, from: Port, at: LetGo): Drop | null {
+	const drop = dropOn(graph, from, at.node);
+	if (!drop) return null;
+	if (at.port !== null) return at.port === drop.port ? drop : null;
+	return at.node === from.node ? null : drop;
+}
+
 /** Whether `graph` draws a line for `connection`. */
 function hasLine(
 	graph: Graph,
