@@ -23,6 +23,7 @@ import { useItemText } from "../useItemText";
 import {
 	type GraphNode,
 	gatherPort,
+	type Highlight,
 	leftoverPort,
 	type Port,
 	pillPorts,
@@ -50,18 +51,21 @@ export type Drawn = { bundle: Bundle; flowsheet: Flowsheet };
  */
 export type FlowNode = Node<{ node: GraphNode } & Drawn, "box">;
 
-/**
- * What the pointer is on: the Item of the Stream or line under it, which the
- * graph highlights, and the pill whose breakdown shows.
- */
-export interface Hover {
-	item: ItemId | null;
-	pill: string | null;
+/** What lights up in the graph, and what the pointer is on. */
+export interface Lighting {
+	/**
+	 * What makes the card or pill the player pinned or, with none pinned,
+	 * points at, which lights up with it; null while nothing lights up.
+	 */
+	highlight: Highlight | null;
+	/** The ID of the card or pill the pointer is on: a pill's breakdown shows. */
+	hovered: string | null;
 }
 
-export const nothingHovered: Hover = { item: null, pill: null };
-
-export const HoverContext = createContext<Hover>(nothingHovered);
+export const LightingContext = createContext<Lighting>({
+	highlight: null,
+	hovered: null,
+});
 
 /** A line being dragged: the port it comes from, and the port of each node that can take it, by the node's ID. */
 export interface Drag {
@@ -100,26 +104,19 @@ export const EditingContext = createContext<Editing>({
 	openMake: () => {},
 });
 
-/** How much shows of what isn't of the highlighted Item, or can't take the line being dragged. */
+/** How much shows of what doesn't light up, or can't take the line being dragged. */
 export const faded = 0.25;
 
-/** How much shows of a card with a row of the highlighted Item. */
-const fadedUsing = 0.35;
-
-/** How much shows of a box of `item`, or a line, while `hovered` is highlighted. */
-export function shownFor(hovered: ItemId | null, item: ItemId): number {
-	return hovered === null || hovered === item ? 1 : faded;
-}
-
 /**
- * How much shows of the node `id`: `highlighted`, how much shows of it while
- * the pointer highlights an Item, except while a line is dragged, when only
- * where it comes from and what can take it show in full.
+ * How much shows of the node `id`: all of it while it lights up or nothing
+ * does, except while a line is dragged, when only where it comes from and
+ * what can take it show in full.
  */
-function useShown(id: string, highlighted: number): number {
+function useShown(id: string): number {
 	const { drag } = useContext(EditingContext);
-	if (!drag) return highlighted;
-	return drag.from.node === id || drag.takes.has(id) ? 1 : faded;
+	const { highlight } = useContext(LightingContext);
+	if (drag) return drag.from.node === id || drag.takes.has(id) ? 1 : faded;
+	return !highlight || highlight.nodes.has(id) ? 1 : faded;
 }
 
 /** The look of a selected card or pill: a blue outline just outside it. */
@@ -153,20 +150,12 @@ export function NodeBox({ data: { node, ...drawn } }: NodeProps<FlowNode>) {
  */
 function ProcessCard({ node, bundle, flowsheet }: BoxProps<"process">) {
 	const { t } = useTranslation();
-	const { item: hovered } = useContext(HoverContext);
 	const { editable, selected, drag, removeSelected } =
 		useContext(EditingContext);
 	const { iconOf } = useItemText(bundle.items);
 	const { runsText, processName } = useResultText(bundle, flowsheet);
 	const { id, index, machine, runs, ingredients, outputs } = node;
-	const opacity = useShown(
-		id,
-		hovered === null
-			? 1
-			: [...ingredients, ...outputs].some(({ item }) => item === hovered)
-				? fadedUsing
-				: faded,
-	);
+	const opacity = useShown(id);
 	const isSelected = selected === id;
 	const dropPort = drag?.takes.get(id);
 	const runsShort =
@@ -178,7 +167,6 @@ function ProcessCard({ node, bundle, flowsheet }: BoxProps<"process">) {
 			: t("graph.runs", { runs: formatAmount(runs) });
 
 	const port = (row: Row, index: number, type: HandleType) => {
-		const highlighted = row.item === hovered && !drag;
 		const y = rowPortY(index);
 		return (
 			<PortDot
@@ -190,8 +178,7 @@ function ProcessCard({ node, bundle, flowsheet }: BoxProps<"process">) {
 					row.invalid ? "var(--color-danger-line)" : iconOf(row.item).color
 				}
 				connectable={editable && !row.invalid}
-				highlighted={highlighted}
-				opacity={highlighted ? 1 : opacity}
+				opacity={opacity}
 			>
 				{dropPort === row.port && <DropRing y={y} />}
 			</PortDot>
@@ -302,8 +289,7 @@ function RowText({
 }
 
 /**
- * A port on a card's edge: a dot in its Item's color, ringed in white, bigger
- * while its Item is highlighted. A line can be dragged from it, and dropped
+ * A port on a card's edge: a dot in its Item's color, ringed in white. A line can be dragged from it, and dropped
  * on it, unless it carries nothing. What follows it, such as a ring for a
  * line it can take, is drawn over it.
  */
@@ -313,7 +299,6 @@ function PortDot({
 	y,
 	color,
 	connectable,
-	highlighted,
 	opacity,
 	children,
 }: {
@@ -322,7 +307,6 @@ function PortDot({
 	y: number;
 	color: string;
 	connectable: boolean;
-	highlighted: boolean;
 	opacity: number;
 	children?: ReactNode;
 }) {
@@ -343,8 +327,8 @@ function PortDot({
 					background: color,
 					border: "2px solid var(--color-surface)",
 					opacity,
-					transform: `translate(${left ? "-50%" : "50%"}, -50%) scale(${highlighted ? 1.3 : 1})`,
-					transition: "transform 150ms, opacity 150ms",
+					transform: `translate(${left ? "-50%" : "50%"}, -50%)`,
+					transition: "opacity 150ms",
 				}}
 			/>
 			{children}
@@ -445,7 +429,7 @@ function hiddenPortStyle(y: number): CSSProperties {
  */
 function StreamPill({ node, bundle, flowsheet }: BoxProps<"stream">) {
 	const { t } = useTranslation();
-	const hover = useContext(HoverContext);
+	const { hovered } = useContext(LightingContext);
 	const { editable, selected, drag, removeSelected } =
 		useContext(EditingContext);
 	const { nameOf, iconOf } = useItemText(bundle.items);
@@ -456,7 +440,7 @@ function StreamPill({ node, bundle, flowsheet }: BoxProps<"stream">) {
 	const height = pillHeight(node);
 	const isSelected = wanted !== null && selected === id;
 	const dropPort = drag?.takes.get(id);
-	const opacity = useShown(id, shownFor(hover.item, item));
+	const opacity = useShown(id);
 
 	return (
 		<div className="group flex flex-col transition-opacity" style={{ opacity }}>
@@ -530,7 +514,7 @@ function StreamPill({ node, bundle, flowsheet }: BoxProps<"stream">) {
 				/>
 			)}
 			<NodeToolbar
-				isVisible={hover.pill === id && !drag}
+				isVisible={hovered === id && !drag}
 				position={Position.Top}
 				offset={8}
 			>
@@ -629,13 +613,12 @@ function StreamTip({ node, bundle, flowsheet }: BoxProps<"stream">) {
  */
 function GatherTag({ node, bundle, flowsheet }: BoxProps<"gather">) {
 	const { t } = useTranslation();
-	const { item: hovered } = useContext(HoverContext);
 	const { editable, drag, openMake } = useContext(EditingContext);
 	const { nameOf, iconOf } = useItemText(bundle.items);
 	const { quantityText } = useResultText(bundle, flowsheet);
 	const { id, item, amount } = node;
 	const name = nameOf(item);
-	const opacity = useShown(id, shownFor(hovered, item));
+	const opacity = useShown(id);
 	const look =
 		"flex items-center gap-1.5 rounded-[11px] border-[1.2px] border-gather-border bg-gather-soft pr-1.5 pl-[5px]";
 	const size = { minWidth: tagSize.width, height: tagSize.height };
@@ -688,10 +671,9 @@ function GatherTag({ node, bundle, flowsheet }: BoxProps<"gather">) {
  * when that is nothing.
  */
 function LeftoverTag({ node, bundle, flowsheet }: BoxProps<"leftover">) {
-	const { item: hovered } = useContext(HoverContext);
 	const { nameOf } = useItemText(bundle.items);
 	const { id, item, amount } = node;
-	const opacity = useShown(id, shownFor(hovered, item));
+	const opacity = useShown(id);
 	return (
 		<div className="flex transition-opacity" style={{ opacity }}>
 			<LeftoverText

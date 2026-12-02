@@ -5,6 +5,7 @@ import {
 	changeFlowsheet,
 	disconnect,
 	expandItem,
+	type Flowsheet,
 	fixProcess,
 	type InputPlace,
 	type ItemId,
@@ -41,8 +42,10 @@ import {
 	type Graph,
 	type GraphNode,
 	gatherPort,
+	nodeAfterEdit,
 	type Port,
 	pillPorts,
+	whatMakes,
 } from "./graph";
 
 /** The graph of the Bundle's one Flowsheet. */
@@ -790,5 +793,211 @@ describe("editing the wooden tools in the graph", () => {
 			]),
 			lines: expect.arrayContaining([`gather ${planks} → pill ${planks} 1`]),
 		});
+	});
+});
+
+/**
+ * What lights up with the node of the Bundle's one Flowsheet that `node`
+ * names, as by `nameOf`: its nodes named as by `nameOf`, and its lines as in
+ * `drawingOf`.
+ */
+function litWith(bundle: Bundle, node: string) {
+	const graph = graphFor(bundle);
+	const start = graph.nodes.find((at) => nameOf(at) === node);
+	if (!start) throw new Error(`No node ${node}`);
+	const { nodes, edges } = whatMakes(graph, start.id);
+	return {
+		nodes: graph.nodes
+			.filter(({ id }) => nodes.has(id))
+			.map(nameOf)
+			.sort(),
+		lines: graph.edges
+			.filter(({ id }) => edges.has(id))
+			.map(({ from, to }) => `${endAt(graph, from)} → ${endAt(graph, to)}`)
+			.sort(),
+	};
+}
+
+describe("what makes a node, which lights up with it", () => {
+	const finished = bundleOf(woodworking, finishedWoodenTools);
+
+	it("is, for the Stick pill, the Processes that put into it, the Streams they draw from, and so on back to what is gathered", () => {
+		expect(litWith(finished, `pill ${stick} 1`)).toEqual({
+			nodes: [
+				`card ${planks}`,
+				`card ${stick}`,
+				`gather ${log}`,
+				`pill ${planks} 1`,
+				`pill ${stick} 1`,
+			].sort(),
+			lines: [
+				`gather ${log} → card ${planks}[${log}]`,
+				`card ${planks}[${planks}] → pill ${planks} 1`,
+				`pill ${planks} 1 → card ${stick}[${planks}]`,
+				`card ${stick}[${stick}] → pill ${stick} 1`,
+			].sort(),
+		});
+	});
+
+	it("is, for the Wooden Pickaxe card, what its Ingredients draw from and what makes that, but not its own Target or the Sword side", () => {
+		expect(litWith(finished, `card ${pickaxe}`)).toEqual({
+			nodes: [
+				`card ${pickaxe}`,
+				`card ${planks}`,
+				`card ${stick}`,
+				`gather ${log}`,
+				`pill ${planks} 1`,
+				`pill ${stick} 1`,
+			].sort(),
+			lines: [
+				`gather ${log} → card ${planks}[${log}]`,
+				`card ${planks}[${planks}] → pill ${planks} 1`,
+				`pill ${planks} 1 → card ${stick}[${planks}]`,
+				`card ${stick}[${stick}] → pill ${stick} 1`,
+				`pill ${planks} 1 → card ${pickaxe}[${planks}]`,
+				`pill ${stick} 1 → card ${pickaxe}[${stick}]`,
+			].sort(),
+		});
+	});
+
+	it("is, for the Wooden Pickaxe Target, all that makes the Wooden Pickaxe card and the card itself, leaving only the Sword side out", () => {
+		expect(litWith(finished, `target ${pickaxe} 1`)).toEqual({
+			nodes: [
+				`card ${pickaxe}`,
+				`card ${planks}`,
+				`card ${stick}`,
+				`gather ${log}`,
+				`pill ${planks} 1`,
+				`pill ${stick} 1`,
+				`target ${pickaxe} 1`,
+			].sort(),
+			lines: [
+				`gather ${log} → card ${planks}[${log}]`,
+				`card ${planks}[${planks}] → pill ${planks} 1`,
+				`pill ${planks} 1 → card ${stick}[${planks}]`,
+				`card ${stick}[${stick}] → pill ${stick} 1`,
+				`pill ${planks} 1 → card ${pickaxe}[${planks}]`,
+				`pill ${stick} 1 → card ${pickaxe}[${stick}]`,
+				`card ${pickaxe}[${pickaxe}] → target ${pickaxe} 1`,
+			].sort(),
+		});
+	});
+
+	it("takes in the Leftover tags of the Outputs of the Processes it reaches, with their lines", () => {
+		// The Target's GATHER clicked, and the Millstone picked.
+		const milled = expandItem(
+			bundleOf([millstone], { targets: [target([flour, 1], 4)] }),
+			0,
+			{ item: flour, stream: 1 },
+			0,
+			{},
+		);
+
+		expect(litWith(milled, `target ${flour} 1`)).toEqual({
+			nodes: [
+				`card ${flour} + ${seeds}`,
+				`gather ${wheat}`,
+				`leftover ${seeds}`,
+				`target ${flour} 1`,
+			].sort(),
+			lines: [
+				`gather ${wheat} → card ${flour} + ${seeds}[${wheat}]`,
+				`card ${flour} + ${seeds}[${flour}] → target ${flour} 1`,
+				`card ${flour} + ${seeds}[${seeds}] → leftover ${seeds}`,
+			].sort(),
+		});
+	});
+
+	it("stops at the nodes already reached when it goes round a Loop", () => {
+		const [ingot, block] = ["minecraft:iron_ingot", "minecraft:iron_block"];
+		// Iron Ingots made from Iron Blocks made from those Iron Ingots.
+		const bundle = bundleOf(
+			[
+				crafting([[ingot, 9]], [[block, 1]]),
+				crafting([[block, 1]], [[ingot, 9]]),
+			],
+			{
+				targets: [target([ingot, 1], 9)],
+				processes: [
+					fills(1, [ingot, 1], [[block, 1]]),
+					fills(0, [block, 1], [[ingot, 1]]),
+				],
+			},
+		);
+
+		expect(litWith(bundle, `card ${block}`)).toEqual({
+			nodes: [
+				`card ${block}`,
+				`card ${ingot}`,
+				`gather ${block}`,
+				`pill ${block} 1`,
+				`target ${ingot} 1`,
+			].sort(),
+			lines: [
+				`target ${ingot} 1 → card ${block}[${ingot}]`,
+				`card ${ingot}[${ingot}] → target ${ingot} 1`,
+				`pill ${block} 1 → card ${ingot}[${block}]`,
+				`card ${block}[${block}] → pill ${block} 1`,
+				`gather ${block} → pill ${block} 1`,
+			].sort(),
+		});
+	});
+});
+
+/**
+ * What the node of the one Flowsheet of `before` that `node` names, as by
+ * `nameOf`, is in the graph of that Flowsheet once `edit` changes it: named
+ * as by `nameOf`, or null when it is gone.
+ */
+function nodeAfter(
+	before: Bundle,
+	node: string,
+	edit: (flowsheet: Flowsheet) => Flowsheet,
+): string | null {
+	const [flowsheet] = before.flowsheets;
+	if (!flowsheet) throw new Error("The Bundle has no Flowsheet");
+	const start = graphFor(before).nodes.find((at) => nameOf(at) === node);
+	if (!start) throw new Error(`No node ${node}`);
+	const edited = edit(flowsheet);
+	const id = nodeAfterEdit(start.id, flowsheet, edited);
+	const after = graphFor({ ...before, flowsheets: [edited] });
+	const found = after.nodes.find((at) => at.id === id);
+	return found ? nameOf(found) : null;
+}
+
+describe("a node once its Flowsheet is edited", () => {
+	const finished = bundleOf(woodworking, finishedWoodenTools);
+
+	it("is still the Oak Planks card when a Process before it is removed", () => {
+		expect(
+			// The Wooden Sword's Process, the second.
+			nodeAfter(finished, `card ${planks}`, (flowsheet) =>
+				removeProcess(flowsheet, 1),
+			),
+		).toBe(`card ${planks}`);
+	});
+
+	it("is still the Oak Planks card when its Process is fixed", () => {
+		expect(
+			nodeAfter(finished, `card ${planks}`, (flowsheet) =>
+				fixProcess(flowsheet, 3, { runs: Fraction.of(1) }, finished.recipes),
+			),
+		).toBe(`card ${planks}`);
+	});
+
+	it("is gone once its Process is removed", () => {
+		expect(
+			nodeAfter(finished, `card ${sword}`, (flowsheet) =>
+				removeProcess(flowsheet, 1),
+			),
+		).toBeNull();
+	});
+
+	it("is still the Stick pill when the Processes around it change", () => {
+		expect(
+			nodeAfter(finished, `pill ${stick} 1`, (flowsheet) =>
+				removeProcess(flowsheet, 1),
+			),
+		).toBe(`pill ${stick} 1`);
 	});
 });
