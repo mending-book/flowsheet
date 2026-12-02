@@ -15,8 +15,9 @@ import { UnitSelect } from "./UnitSelect";
 
 /**
  * The New Item popup: a name, an ID, which is made from the name when left
- * empty, and a unit. It points out an Item that has the name already, but
- * adds the new one anyway. An ID another Item has opens that Item instead.
+ * empty, as its placeholder shows, and a unit. It points out an Item that has
+ * the name already, but adds the new one anyway. An ID another Item has opens
+ * that Item instead.
  */
 export function NewItemPopup({
 	items,
@@ -79,11 +80,7 @@ export function NewItemPopup({
 					)}
 				</Field>
 				<div className="flex flex-wrap gap-4">
-					<Field
-						label={t("items.id")}
-						hint={t("items.idFromName")}
-						className="min-w-48 flex-1"
-					>
+					<Field label={t("items.id")} className="min-w-48 flex-1">
 						{(props) => (
 							<input
 								{...props}

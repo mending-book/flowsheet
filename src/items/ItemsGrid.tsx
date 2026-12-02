@@ -72,11 +72,7 @@ export function ItemsGrid({
 					<PlusGlyph />
 				</button>
 			</div>
-			{bundle.items.length === 0 ? (
-				<p className="text-sm text-muted">{t("items.empty")}</p>
-			) : found.length === 0 ? (
-				<p className="text-sm text-muted">{t("items.noMatch")}</p>
-			) : (
+			{found.length > 0 && (
 				<ul className="grid grid-cols-3 gap-2">
 					{found.map((item) => (
 						<li key={item.id}>

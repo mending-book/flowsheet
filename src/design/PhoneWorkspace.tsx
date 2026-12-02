@@ -18,8 +18,7 @@ const graphHeight = 300;
 /**
  * The open Flowsheet on a phone, only to read, in one column the page
  * scrolls down: its Targets, what to gather beside what is left over, and its
- * graph, which pans and zooms but edits nothing. Editing is for a computer,
- * as the last line says.
+ * graph, which pans and zooms but edits nothing.
  */
 export function PhoneWorkspace({
 	bundle,
@@ -51,7 +50,6 @@ export function PhoneWorkspace({
 						headingLook="text-gather-ink"
 					>
 						<ItemAmountList
-							empty={t("summary.nothingToGather")}
 							amounts={summary.inputs}
 							bundle={bundle}
 							flowsheet={flowsheet}
@@ -63,7 +61,6 @@ export function PhoneWorkspace({
 						headingLook="text-muted"
 					>
 						<ItemAmountList
-							empty={t("design.noLeftovers")}
 							amounts={summary.leftovers}
 							bundle={bundle}
 							flowsheet={flowsheet}
@@ -71,9 +68,6 @@ export function PhoneWorkspace({
 					</Card>
 				</div>
 				<PhoneGraph bundle={bundle} flowsheet={flowsheet} solution={solution} />
-				<p className="px-2 text-center text-xs text-muted">
-					{t("phone.editOnComputer")}
-				</p>
 			</div>
 		</div>
 	);
@@ -137,9 +131,7 @@ function PhoneTargets({
 
 	return (
 		<Card heading={heading} look={cardClass} headingLook="text-ok">
-			{flowsheet.targets.length === 0 ? (
-				<p className="text-muted">{t("design.noTargets")}</p>
-			) : (
+			{flowsheet.targets.length > 0 && (
 				<ul className="space-y-2">
 					{flowsheet.targets.map((target, index) => (
 						// Targets have no ID, and a row keeps no state of its own.
@@ -176,8 +168,8 @@ function PhoneTargets({
 }
 
 /**
- * The graph in a card under its heading, with how to move it: one finger
- * pans it and two zoom it, and a tap does nothing.
+ * The graph in a card under its heading: one finger pans it and two zoom it,
+ * and a tap does nothing.
  */
 function PhoneGraph({
 	bundle,
@@ -195,11 +187,10 @@ function PhoneGraph({
 			aria-labelledby={headingId}
 			className={`${cardClass} overflow-hidden`}
 		>
-			<div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-line px-4 py-2.5">
+			<div className="border-b border-line px-4 py-2.5">
 				<h2 id={headingId} className={`${headingClass} text-muted`}>
 					{t("graph.heading")}
 				</h2>
-				<span className="text-xs text-muted">{t("phone.graphHint")}</span>
 			</div>
 			<div style={{ height: graphHeight }}>
 				{solution ? (

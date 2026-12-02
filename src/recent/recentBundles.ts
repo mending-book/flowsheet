@@ -40,7 +40,7 @@ const key = "flowsheet:recent-bundles";
  * thousands of characters, and the browser storage it shares with other sites
  * of the same address holds a few megabytes.
  */
-export const maxRecent = 20;
+const maxRecent = 20;
 
 export function createRecentStore(
 	storage: () => RecentStorage,
