@@ -7,11 +7,11 @@ Plans Minecraft production, especially modded factories such as Create. It shows
 ### Recipes
 
 **Item**:
-Anything a Recipe consumes or produces. Its ID tells it apart from every other Item in the Bundle: the Minecraft ID when the player knows it (such as `minecraft:iron_ingot`), or any other text, such as one made from its name (`raw_iron`). Its display name is how people know it, and two Items may share one. Fluids are Items too, counted in millibuckets (mB; 1 bucket = 1000 mB) instead of pieces.
+Anything a Recipe consumes or produces. Its ID tells it apart from every other Item in the Bundle: the Minecraft ID when the player knows it (such as `minecraft:iron_ingot`), or any other text, such as one made from its name (`raw_iron`). Its display name is how people know it, and two Items may share one. Fluids are Items too, counted in millibuckets (mB; 1 bucket = 1000 mB) instead of pieces. Deleting an Item, after one warning, also deletes what uses it: every Recipe that makes or uses it, and its Targets in every Flowsheet, as deleting those Recipes and removing those Targets do.
 _Avoid_: Material, Component, Resource
 
 **Recipe**:
-A rule that turns Ingredients into Outputs using a Machine. A Recipe has at least one Output and can have more. It can have no Ingredients, such as a cobblestone generator. A Recipe that a Flowsheet uses can't be deleted.
+A rule that turns Ingredients into Outputs using a Machine. A Recipe has at least one Output and can have more. It can have no Ingredients, such as a cobblestone generator. Deleting a Recipe, after one warning, also removes its Processes from every Flowsheet, as removing them there does.
 _Avoid_: Craft, Crafting recipe (in Minecraft these mean the crafting-table kind only)
 
 **Ingredient**:
@@ -83,7 +83,7 @@ _Avoid_: Line, Pool, Bus, Belt (Create's belts are physical)
 
 **Process**:
 One use of a Recipe inside a Flowsheet. It draws each Ingredient from one or more Streams of that Item, or gathers it when it draws from none, and puts each Output into a Stream of that Item. Two Processes can use the same Recipe, and several Processes can put the same Item into one Stream. Its Runs are worked out from the Targets through the Streams in between: in A → C, B → C + D, C + D → E, what E needs of D sets the Runs of B, and A covers only the C that B doesn't. Each Run makes every Output, so a Process whose Outputs are all needed runs enough for the one needed most, and the rest is left over. Where the Targets leave several ways to run the Processes, the one that needs the least Input is chosen, counting 1000 mB of a fluid as one; where that ties, the one with the fewest Runs in all; and where that still ties, the Process added first covers the need and the others run 0 times. An Ingredient that draws from several Streams draws from whichever needs the least Input, and on a tie from the Stream it was connected to first. The player can fix a Process's Runs, or a Stream's amount, in place of the worked-out ones (a Fixed amount).
-When the player edits its Recipe, the Process follows: a new Ingredient or Output is connected as when the Process was added, and a connection to an Ingredient or Output the Recipe no longer has stays, carrying nothing and shown as invalid, until the Recipe has that Item again or the player removes the connection.
+When the player edits its Recipe, the Process follows: a new Ingredient or Output is connected as when the Process was added, and a connection to an Ingredient or Output the Recipe no longer has stays, carrying nothing and shown as invalid, until the Recipe has that Item again, the player removes the connection, or the Item is deleted.
 Removing a Process, or a connection, also removes every Process that then no longer leads to any Target, once the player confirms, seeing which go too. A Stream stays while anything still connects to it, and what nothing draws from it is a Leftover: in A → B + C, B → D with Targets C and D, removing the Target D also removes the Process B → D, and B stays as a Leftover.
 _Avoid_: Node, Step, Line
 

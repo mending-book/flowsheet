@@ -21,11 +21,11 @@ import { useItemText } from "../useItemText";
 /**
  * The Bundle's Items, each with an ID, a display name, and a unit the player
  * can change. The player can add Items before any Recipe uses them, and delete
- * the ones no Recipe uses.
+ * any of them.
  */
 export function ItemList({
 	items,
-	used,
+	deleteDisabled,
 	onAdd,
 	onNewRecipe,
 	newRecipeDisabled,
@@ -35,8 +35,8 @@ export function ItemList({
 	onDelete,
 }: {
 	items: Item[];
-	/** The Items a Recipe uses, which can't be deleted. */
-	used: Set<ItemId>;
+	/** Whether deleting is off, as while a Recipe is being edited. */
+	deleteDisabled: boolean;
 	onAdd: (item: NewItem) => void;
 	/** Opens the Recipe editor on a new Recipe that makes the Item. */
 	onNewRecipe: (id: ItemId) => void;
@@ -57,15 +57,15 @@ export function ItemList({
 				{t("items.heading")}
 			</h2>
 			{items.length === 0 ? (
-				<p className="text-gray-600">{t("items.empty")}</p>
+				<p className="text-muted">{t("items.empty")}</p>
 			) : (
 				<>
-					<p className="text-sm text-gray-600">
+					<p className="text-sm text-muted">
 						{t("items.hint")} {t("items.idHint")}
 					</p>
 					<table className="w-full text-left text-sm">
 						<thead>
-							<tr className="border-b border-gray-300">
+							<tr className="border-b border-line">
 								<th className="py-1 pr-4 font-medium">{t("items.id")}</th>
 								<th className="py-1 pr-4 font-medium">{t("items.name")}</th>
 								<th className="py-1 pr-4 font-medium">{t("items.unit")}</th>
@@ -81,7 +81,7 @@ export function ItemList({
 								// name, and only while its field has focus, so a shifted
 								// index loses nothing.
 								// biome-ignore lint/suspicious/noArrayIndexKey: see above
-								<tr key={index} className="border-b border-gray-100 align-top">
+								<tr key={index} className="border-b border-line align-top">
 									<td className="py-1 pr-4">
 										<ItemIdField
 											item={item}
@@ -117,7 +117,7 @@ export function ItemList({
 										<button
 											type="button"
 											onClick={() => onDelete(item.id)}
-											disabled={used.has(item.id)}
+											disabled={deleteDisabled}
 											aria-label={t("items.deleteOf", { id: item.id })}
 											className={buttonClass}
 										>

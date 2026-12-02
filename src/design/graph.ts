@@ -12,18 +12,25 @@ import { Fraction } from "../fraction";
 import type { ProcessResult, Solution, StreamBalance } from "../solver/solve";
 
 /**
- * A box in the drawing of a Flowsheet: a Stream, the Input into a Stream, a
- * Process, or a Target that takes from a Stream. Its `id` names it among the
- * graph's nodes, and stays the same when only amounts change.
+ * A box in the drawing of a Flowsheet: a Stream, an Input, a Process, or a
+ * Target, drawn after the Stream it is. An Input goes into a Stream, or, for
+ * an Ingredient that draws from no Stream, into its Process (ADR-0010). Its
+ * `id` names it among the graph's nodes, and stays the same when only
+ * amounts change.
  */
 export type GraphNode =
-	| {
+	| ({
 			kind: "input";
 			id: string;
 			item: ItemId;
-			stream: number;
 			amount: Fraction;
-	  }
+	  } & (
+			| { stream: number }
+			| {
+					/** The index of the Process whose Ingredient gathers it. */
+					process: number;
+			  }
+	  ))
 	| {
 			kind: "stream";
 			id: string;
@@ -68,7 +75,7 @@ export interface GraphEdge {
 	invalid: boolean;
 }
 
-/** A Flowsheet as a graph: what the Design screen draws. */
+/** A Flowsheet as a graph: what the workspace draws. */
 export interface Graph {
 	nodes: GraphNode[];
 	edges: GraphEdge[];
@@ -76,9 +83,10 @@ export interface Graph {
 
 /**
  * The graph of a solved Flowsheet: its Streams, Processes, and connections,
- * and the Inputs and Targets. Each Input puts its Item into a Stream; each
- * Process draws from the Streams its draws connect it to and puts into those
- * its puts connect it to; each Target takes from a Stream.
+ * and the Inputs and Targets. Each Input puts its Item into a Stream, or into
+ * the Process whose Ingredient gathers it; each Process draws from the
+ * Streams its draws connect it to and puts into those its puts connect it to;
+ * each Target is drawn after the Stream it is.
  */
 export function flowsheetGraph(
 	bundle: Bundle,
@@ -134,6 +142,11 @@ export function flowsheetGraph(
 			connect(id, streamId(into), !carries(recipe, "puts", into.item));
 		}
 	});
+	for (const { process, item, amount } of solution.gathered) {
+		const id = `input:process:${process}:${item}`;
+		nodes.push({ kind: "input", id, process, item, amount });
+		connect(id, `process:${process}`);
+	}
 	flowsheet.targets.forEach(({ item, stream, amount }, index) => {
 		const id = `target:${index}`;
 		nodes.push({ kind: "target", id, index, item, stream, amount });

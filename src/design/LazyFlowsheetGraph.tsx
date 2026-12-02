@@ -16,7 +16,7 @@ const FlowsheetGraph = lazy(() =>
 /**
  * The Flowsheet's graph, once its code has loaded. When it can't be drawn,
  * because its code or its layout failed to load, it says so, and the rest of
- * the Design screen goes on working.
+ * the workspace goes on working.
  */
 export function LazyFlowsheetGraph(props: GraphProps) {
 	return (
@@ -51,7 +51,7 @@ function GraphFailed() {
 	const { t } = useTranslation();
 	return (
 		<div className={`${graphFrameClass} flex items-center justify-center`}>
-			<p role="alert" className="p-4 text-gray-700">
+			<p role="alert" className="p-4 text-ink-soft">
 				{t("graph.failed")}
 			</p>
 		</div>

@@ -1,14 +1,12 @@
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-	addFlowsheet,
 	addTarget,
 	type Bundle,
 	canChangeMode,
 	changeFlowsheet,
 	changeMode,
 	changeRateUnit,
-	deleteFlowsheet,
 	emptyFlowsheet,
 	type Flowsheet,
 	firstStream,
@@ -22,7 +20,6 @@ import {
 	type RateUnit,
 	rateUnits,
 	removeTarget,
-	renameFlowsheet,
 	replaceTarget,
 	type Stream,
 	streamKey,
@@ -30,18 +27,19 @@ import {
 	type Target,
 } from "../bundle";
 import { approximately, fieldAmount } from "../format";
-import { solve } from "../solver/solve";
+import { IconTile } from "../IconTile";
+import { machineIcon } from "../icon";
+import { type Solution, solve } from "../solver/solve";
 import {
 	buttonClass,
-	columnClass,
+	cardClass,
 	fieldClass,
+	graphFrameClass,
 	primaryButtonClass,
 	problemClass,
-	tabClass,
 } from "../styles";
 import { UnitSuffix } from "../UnitSuffix";
 import type { Edit } from "../url/useBundleInUrl";
-import { useFlowsheetNames } from "../useFlowsheetNames";
 import { useItemText } from "../useItemText";
 import { flowsheetGraph } from "./graph";
 import { LazyFlowsheetGraph } from "./LazyFlowsheetGraph";
@@ -61,194 +59,85 @@ import {
 import { chosenStream, type StreamChoice, StreamSelect } from "./StreamSelect";
 
 /**
- * The Design screen: the Bundle's Flowsheets as tabs, and the open
- * Flowsheet's Targets and results.
+ * The workspace under the header: the open Flowsheet's left panel, with its
+ * Targets and results, beside its graph, which fills the rest of the window.
  */
-export function DesignScreen({
+export function Workspace({
 	bundle,
 	edit,
-	openFlowsheet,
-	onOpenFlowsheet,
+	at,
+	timesOpened,
 }: {
 	bundle: Bundle;
 	edit: Edit;
-	/** The index of the Flowsheet the screen shows. */
-	openFlowsheet: number;
-	onOpenFlowsheet: (index: number) => void;
+	/** The index of the Flowsheet the workspace shows. */
+	at: number;
+	/**
+	 * How many times the player opened a Flowsheet. Each time, the open
+	 * Flowsheet starts with fresh forms.
+	 */
+	timesOpened: number;
 }) {
 	const { t } = useTranslation();
-	const flowsheets = flowsheetsOf(bundle);
-	// Kept within the Flowsheets, so a stale index shows the last one.
-	const index = Math.min(openFlowsheet, flowsheets.length - 1);
-	const flowsheet = flowsheets[index] ?? emptyFlowsheet;
-	// Counts the times the player opened a Flowsheet here, including by adding
-	// or deleting one, so each time the open Flowsheet starts with fresh forms.
-	const [opened, setOpened] = useState(0);
-	const open = (index: number) => {
-		onOpenFlowsheet(index);
-		setOpened((opened) => opened + 1);
-	};
+	const flowsheet = flowsheetsOf(bundle)[at] ?? emptyFlowsheet;
 
-	// The screen keeps its content in the page's column, except the graph, so
-	// that can be wider.
-	return (
-		<div className="space-y-8">
-			<div className={columnClass}>
-				<FlowsheetTabs
-					bundle={bundle}
-					edit={edit}
-					current={index}
-					onOpen={open}
-				/>
-			</div>
-			{bundle.items.length === 0 ? (
-				<p className={`${columnClass} text-gray-600`}>{t("design.noItems")}</p>
-			) : (
-				<FlowsheetDesign
-					key={opened}
-					bundle={bundle}
-					flowsheet={flowsheet}
-					at={index}
-					edit={edit}
-				/>
-			)}
-		</div>
+	return bundle.items.length === 0 ? (
+		<WorkspaceLayout
+			panel={<p className="p-4 text-muted">{t("design.noItems")}</p>}
+			graph={<EmptyGraph />}
+		/>
+	) : (
+		<FlowsheetDesign
+			key={timesOpened}
+			bundle={bundle}
+			flowsheet={flowsheet}
+			at={at}
+			edit={edit}
+		/>
 	);
 }
 
 /**
- * A tab for each Flowsheet the player designs, to switch between them or add
- * one, and the name and Delete button of the one at `current`.
+ * The left panel, about 300 pixels wide, beside the graph. Each scrolls or
+ * pans inside, so the page itself doesn't. On a narrow screen the panel sits
+ * above the graph.
  */
-function FlowsheetTabs({
-	bundle,
-	edit,
-	current,
-	onOpen,
+function WorkspaceLayout({
+	panel,
+	graph,
 }: {
-	bundle: Bundle;
-	edit: Edit;
-	current: number;
-	onOpen: (index: number) => void;
+	panel: ReactNode;
+	graph: ReactNode;
 }) {
 	const { t } = useTranslation();
-	const id = useId();
-	const { flowsheetName, numberedName } = useFlowsheetNames();
-	const count = flowsheetsOf(bundle).length;
-	/** Whether the player is choosing the mode of a new Flowsheet. */
-	const [adding, setAdding] = useState(false);
-
-	const add = (mode: Mode) => {
-		edit((bundle) => addFlowsheet(bundle, mode));
-		setAdding(false);
-		onOpen(count);
-	};
-
-	const remove = () => {
-		const name = flowsheetName(bundle, current);
-		if (window.confirm(t("flowsheets.confirmDelete", { name }))) {
-			edit((bundle) => deleteFlowsheet(bundle, current));
-			onOpen(Math.max(0, current - 1));
-		}
-	};
-
 	return (
-		<div className="space-y-4">
-			<nav
-				aria-label={t("flowsheets.list")}
-				className="flex flex-wrap border-b border-gray-300 text-sm"
+		<div className="flex min-h-0 flex-1 flex-col md:flex-row">
+			<aside
+				aria-label={t("app.panel")}
+				className="max-h-[45%] shrink-0 divide-y divide-line overflow-y-auto border-b border-line bg-canvas text-sm md:max-h-none md:w-[300px] md:border-r md:border-b-0"
 			>
-				{Array.from({ length: count }, (_, i) => (
-					<button
-						// Flowsheets have no ID, and a tab keeps no state of its own.
-						// biome-ignore lint/suspicious/noArrayIndexKey: see above
-						key={i}
-						type="button"
-						onClick={() => i !== current && onOpen(i)}
-						aria-current={i === current ? "true" : undefined}
-						className={tabClass(i === current)}
-					>
-						{flowsheetName(bundle, i)}
-					</button>
-				))}
-				<button
-					type="button"
-					onClick={() => setAdding(!adding)}
-					aria-expanded={adding}
-					className="flex items-center gap-1 px-3 py-2 font-medium text-blue-700 hover:text-blue-900"
-				>
-					<svg viewBox="0 0 16 16" aria-hidden="true" className="size-3.5">
-						<path
-							d="M8 2v12M2 8h12"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth="1.5"
-						/>
-					</svg>
-					{t("flowsheets.add")}
-				</button>
-			</nav>
-			{adding && (
-				<fieldset className="space-y-2 rounded-lg border border-gray-300 p-3">
-					<legend className="px-1 text-sm font-medium">
-						{t("flowsheets.chooseMode")}
-					</legend>
-					<div className="flex flex-wrap gap-2">
-						{modes.map((mode) => (
-							<button
-								key={mode}
-								type="button"
-								onClick={() => add(mode)}
-								className={primaryButtonClass}
-							>
-								{t(`design.${mode}`)}
-							</button>
-						))}
-						<button
-							type="button"
-							onClick={() => setAdding(false)}
-							className={buttonClass}
-						>
-							{t("flowsheets.cancel")}
-						</button>
-					</div>
-				</fieldset>
-			)}
-			<div className="flex flex-wrap items-end gap-2">
-				<div>
-					<label htmlFor={`${id}-name`} className="block text-sm font-medium">
-						{t("flowsheets.name")}
-					</label>
-					<input
-						id={`${id}-name`}
-						value={bundle.flowsheets[current]?.name ?? ""}
-						onChange={(event) =>
-							edit((bundle) =>
-								renameFlowsheet(bundle, current, event.target.value),
-							)
-						}
-						placeholder={numberedName(current)}
-						className={`${fieldClass()} mt-1 w-64`}
-					/>
-				</div>
-				<button
-					type="button"
-					onClick={remove}
-					// A Bundle without Flowsheets shows an empty one, with nothing to delete.
-					disabled={bundle.flowsheets.length === 0}
-					className={buttonClass}
-				>
-					{t("flowsheets.delete")}
-				</button>
-			</div>
+				{panel}
+			</aside>
+			<section
+				aria-label={t("graph.heading")}
+				className="flex min-h-60 min-w-0 flex-1 flex-col"
+			>
+				{graph}
+			</section>
 		</div>
 	);
 }
 
+/** Where the graph goes while there is nothing to draw. */
+function EmptyGraph() {
+	return <div className={`${graphFrameClass} dot-grid`} />;
+}
+
 /**
- * One Flowsheet's Targets, and its results as lists of Processes, Inputs, and
- * Leftovers. The player expands an Input into a Process by picking a Recipe
- * that makes it, and removes a Process to fold its branch back up.
+ * One Flowsheet: its Targets and results in the left panel, as lists of
+ * Inputs, Leftovers, Processes, and Streams, and its graph beside them. The
+ * player expands an Input into a Process by picking a Recipe that makes it,
+ * and removes a Process to fold its branch back up.
  */
 function FlowsheetDesign({
 	bundle,
@@ -262,40 +151,71 @@ function FlowsheetDesign({
 	at: number;
 	edit: Edit;
 }) {
+	const { t } = useTranslation();
 	const { streams } = flowsheet;
 	const change = (change: (flowsheet: Flowsheet) => Flowsheet) =>
 		edit((bundle) => changeFlowsheet(bundle, at, change));
 	const actions = useResultActions(bundle, flowsheet, at, edit);
+	const solution =
+		flowsheet.targets.length > 0 || flowsheet.processes.length > 0
+			? solve(bundle, flowsheet)
+			: null;
 
 	return (
-		<div className="space-y-8">
-			<div className={columnClass}>
-				<Targets
-					flowsheet={flowsheet}
-					items={bundle.items}
-					streams={streams}
-					modeCanChange={canChangeMode(bundle, at)}
-					onMode={(mode) => edit((bundle) => changeMode(bundle, at, mode))}
-					onRateUnit={(unit) =>
-						change((flowsheet) => changeRateUnit(flowsheet, unit))
-					}
-					onAdd={(target) =>
-						change((flowsheet) => addTarget(flowsheet, target))
-					}
-					onChange={(index, target) =>
-						actions.reconnect((flowsheet) =>
-							replaceTarget(flowsheet, index, target),
-						)
-					}
-					onRemove={(index) =>
-						actions.reconnect((flowsheet) => removeTarget(flowsheet, index))
-					}
-				/>
-			</div>
-			{(flowsheet.targets.length > 0 || flowsheet.processes.length > 0) && (
-				<Results bundle={bundle} flowsheet={flowsheet} actions={actions} />
-			)}
-		</div>
+		<WorkspaceLayout
+			panel={
+				<>
+					<Targets
+						flowsheet={flowsheet}
+						items={bundle.items}
+						streams={streams}
+						modeCanChange={canChangeMode(bundle, at)}
+						onMode={(mode) => edit((bundle) => changeMode(bundle, at, mode))}
+						onRateUnit={(unit) =>
+							change((flowsheet) => changeRateUnit(flowsheet, unit))
+						}
+						onAdd={(target) =>
+							change((flowsheet) => addTarget(flowsheet, target))
+						}
+						onChange={(index, target) =>
+							actions.reconnect((flowsheet) =>
+								replaceTarget(flowsheet, index, target),
+							)
+						}
+						onRemove={(index) =>
+							actions.reconnect((flowsheet) => removeTarget(flowsheet, index))
+						}
+					/>
+					{solution && (
+						<Results
+							bundle={bundle}
+							flowsheet={flowsheet}
+							solution={solution}
+							actions={actions}
+						/>
+					)}
+				</>
+			}
+			graph={
+				solution ? (
+					<>
+						<div className="min-h-0 flex-1">
+							<LazyFlowsheetGraph
+								graph={flowsheetGraph(bundle, flowsheet, solution)}
+								bundle={bundle}
+								flowsheet={flowsheet}
+								actions={actions}
+							/>
+						</div>
+						<p className="border-t border-line bg-surface px-4 py-2 text-xs text-muted">
+							{t("graph.hint")}
+						</p>
+					</>
+				) : (
+					<EmptyGraph />
+				)
+			}
+		/>
 	);
 }
 
@@ -333,8 +253,8 @@ function Targets({
 				: t("design.targetsHint");
 
 	return (
-		<section aria-labelledby="targets-heading" className="space-y-3">
-			<h2 id="targets-heading" className="text-xl font-semibold">
+		<section aria-labelledby="targets-heading" className={panelSectionClass}>
+			<h2 id="targets-heading" className={panelHeadingClass}>
 				{t("design.targets")}
 			</h2>
 			<ModePicker
@@ -344,7 +264,7 @@ function Targets({
 				onMode={onMode}
 				onRateUnit={onRateUnit}
 			/>
-			<p className="text-sm text-gray-600">{hint}</p>
+			<p className="text-sm text-muted">{hint}</p>
 			{targets.length > 0 && (
 				<ul className="space-y-2">
 					{targets.map((target, index) => (
@@ -424,7 +344,7 @@ function ModePicker({
 				<p className="text-sm">
 					<span className="font-medium">{t("design.mode")}</span>{" "}
 					{t(`design.${mode}`)}{" "}
-					<span className="text-gray-600">{t("design.modeKept")}</span>
+					<span className="text-muted">{t("design.modeKept")}</span>
 				</p>
 			)}
 			{mode === "rate" && (
@@ -537,7 +457,7 @@ function TargetRow({
 						onChange({ ...target, item, stream: firstStream(streams, item) })
 					}
 					aria-label={t("design.itemOf", { number })}
-					className={`${fieldClass()} w-64`}
+					className={`${fieldClass()} w-full`}
 				>
 					<ItemOptions items={items} />
 				</select>
@@ -650,7 +570,7 @@ function NewTarget({
 	return (
 		<form onSubmit={submit} noValidate>
 			<div className="flex flex-wrap items-end gap-2">
-				<div>
+				<div className="w-full">
 					<label htmlFor={`${id}-item`} className="block text-sm font-medium">
 						{t("design.item")}
 					</label>
@@ -662,7 +582,7 @@ function NewTarget({
 							setStream(null);
 						}}
 						aria-invalid={itemProblem}
-						className={`${fieldClass(itemProblem)} mt-1 w-64`}
+						className={`${fieldClass(itemProblem)} mt-1 w-full`}
 					>
 						<ItemOptions items={items} placeholder={t("design.chooseItem")} />
 					</select>
@@ -715,176 +635,204 @@ function NewTarget({
 }
 
 /**
- * The solved Flowsheet, drawn as a graph and listed: each Process with its
- * Runs and its connections, and each Stream; then the Inputs and the
- * Leftovers. The graph spans the window; the lists stay in the page's column.
+ * The solved Flowsheet, listed in the left panel: the Inputs and the
+ * Leftovers, then each Process with its Runs and its connections, and each
+ * Stream.
  */
 function Results({
 	bundle,
 	flowsheet,
+	solution,
 	actions,
 }: {
 	bundle: Bundle;
 	flowsheet: Flowsheet;
+	solution: Solution;
 	actions: ResultActions;
 }) {
 	const { t } = useTranslation();
-	const { recipeText, streamName } = useItemText(bundle.items);
-	const { perUnit, processName, resultText, quantityText, runsText } =
-		useResultText(bundle, flowsheet);
-	const solution = solve(bundle, flowsheet);
+	const { iconOf, recipeText, streamName } = useItemText(bundle.items);
+	const {
+		perUnit,
+		processName,
+		resultText,
+		gatheredText,
+		quantityText,
+		runsText,
+	} = useResultText(bundle, flowsheet);
 
 	return (
 		<>
-			<section aria-labelledby="graph-heading" className="space-y-3">
-				<div className={`${columnClass} space-y-1`}>
-					<h2 id="graph-heading" className="text-xl font-semibold">
-						{t("graph.heading")}
-					</h2>
-					<p className="text-sm text-gray-600">{t("graph.hint")}</p>
-				</div>
-				<LazyFlowsheetGraph
-					graph={flowsheetGraph(bundle, flowsheet, solution)}
-					bundle={bundle}
-					flowsheet={flowsheet}
-					actions={actions}
-				/>
+			<section aria-labelledby="inputs-heading" className={panelSectionClass}>
+				<h2 id="inputs-heading" className={panelHeadingClass}>
+					{t("design.inputs")}
+				</h2>
+				<p className="text-sm text-muted">{t("design.inputsHint")}</p>
+				<ul className="space-y-3">
+					{solution.inputs.map((input) => (
+						<li key={streamKey(input)} className="space-y-1">
+							<p title={input.item} className="flex items-center gap-2">
+								<IconTile icon={iconOf(input.item)} />
+								{resultText(input)}
+							</p>
+							<MakeInput
+								bundle={bundle}
+								flowsheet={flowsheet}
+								input={input}
+								onExpand={actions.expand}
+								className="ml-8"
+							/>
+						</li>
+					))}
+					{solution.gathered.map((gathered) => (
+						<li
+							key={`${gathered.process} ${gathered.item}`}
+							className="space-y-1"
+						>
+							<p title={gathered.item} className="flex items-center gap-2">
+								<IconTile icon={iconOf(gathered.item)} />
+								{gatheredText(gathered)}
+							</p>
+							<MakeInput
+								bundle={bundle}
+								flowsheet={flowsheet}
+								input={gathered}
+								onExpand={actions.expand}
+								className="ml-8"
+							/>
+						</li>
+					))}
+				</ul>
 			</section>
 
-			<div className={`${columnClass} space-y-8`}>
-				<section aria-labelledby="processes-heading" className="space-y-3">
-					<h2 id="processes-heading" className="text-xl font-semibold">
-						{t("design.processes")}
-					</h2>
-					{flowsheet.processes.length === 0 ? (
-						<p className="text-gray-600">{t("design.noProcesses")}</p>
-					) : (
-						<ul className="space-y-2">
-							{flowsheet.processes.map((process, index) => {
-								const recipe = recipeAt(bundle, process.recipe);
-								const result = solution.processes[index];
-								if (!result) throw new Error(`No result for Process ${index}`);
-								const name = processName(index);
-								return (
-									<li
-										// Processes have no ID. A row keeps only a half-typed time per
-										// Run, and only while its field has focus.
-										// biome-ignore lint/suspicious/noArrayIndexKey: see above
-										key={index}
-										className="space-y-2 rounded-lg border border-gray-300 px-4 py-2"
-									>
-										<div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-											<div className="space-y-1">
-												<h3 className="font-semibold">{name}</h3>
-												<p className="text-sm text-gray-600">
-													{recipeText(recipe)}
-												</p>
-												<ProcessConnections
-													bundle={bundle}
-													flowsheet={flowsheet}
-													index={index}
-													onReconnect={actions.reconnect}
-												/>
-											</div>
-											<div className="flex items-center gap-3">
-												<span className="font-semibold">
-													{runsText(index, result.runs)}
-												</span>
-												<RemoveProcessButton
-													name={name}
-													onRemove={() => actions.remove(index)}
-												/>
-											</div>
-										</div>
-										<ProcessFixField
-											bundle={bundle}
-											flowsheet={flowsheet}
-											index={index}
-											result={result}
-											onFix={actions.fixProcess}
-										/>
-									</li>
-								);
-							})}
-						</ul>
-					)}
-				</section>
+			<section
+				aria-labelledby="leftovers-heading"
+				className={panelSectionClass}
+			>
+				<h2 id="leftovers-heading" className={panelHeadingClass}>
+					{t("design.leftovers")}
+				</h2>
+				{solution.leftovers.length === 0 ? (
+					<p className="text-sm text-muted">{t("design.noLeftovers")}</p>
+				) : (
+					<ul className="space-y-2">
+						{solution.leftovers.map((leftover) => (
+							<li
+								key={streamKey(leftover)}
+								title={leftover.item}
+								className="flex items-center gap-2"
+							>
+								<IconTile icon={iconOf(leftover.item)} />
+								{resultText(leftover)}
+							</li>
+						))}
+					</ul>
+				)}
+			</section>
 
-				<section aria-labelledby="streams-heading" className="space-y-3">
-					<h2 id="streams-heading" className="text-xl font-semibold">
-						{t("design.streams")}
-					</h2>
-					<p className="text-sm text-gray-600">{t("design.streamsHint")}</p>
-					<ul className="space-y-3">
-						{solution.streams.map((stream) => (
-							<li key={streamKey(stream)} className="space-y-1">
-								<p title={stream.item}>
+			<section
+				aria-labelledby="processes-heading"
+				className={panelSectionClass}
+			>
+				<h2 id="processes-heading" className={panelHeadingClass}>
+					{t("design.processes")}
+				</h2>
+				{flowsheet.processes.length === 0 ? (
+					<p className="text-sm text-muted">{t("design.noProcesses")}</p>
+				) : (
+					<ul className="space-y-2">
+						{flowsheet.processes.map((process, index) => {
+							const recipe = recipeAt(bundle, process.recipe);
+							const result = solution.processes[index];
+							if (!result) throw new Error(`No result for Process ${index}`);
+							const name = processName(index);
+							return (
+								<li
+									// Processes have no ID. A row keeps only a half-typed time per
+									// Run, and only while its field has focus.
+									// biome-ignore lint/suspicious/noArrayIndexKey: see above
+									key={index}
+									className={`${cardClass} space-y-2 p-3`}
+								>
+									<div className="flex items-start gap-2">
+										<IconTile icon={machineIcon(recipe.machine)} />
+										<h3 className="min-w-0 flex-1 font-semibold">{name}</h3>
+									</div>
+									<p className="text-sm text-muted">{recipeText(recipe)}</p>
+									<ProcessConnections
+										bundle={bundle}
+										flowsheet={flowsheet}
+										index={index}
+										onReconnect={actions.reconnect}
+									/>
+									<div className="flex flex-wrap items-center justify-between gap-2">
+										<span className="font-semibold">
+											{runsText(index, result.runs)}
+										</span>
+										<RemoveProcessButton
+											name={name}
+											onRemove={() => actions.remove(index)}
+										/>
+									</div>
+									<ProcessFixField
+										bundle={bundle}
+										flowsheet={flowsheet}
+										index={index}
+										result={result}
+										onFix={actions.fixProcess}
+									/>
+								</li>
+							);
+						})}
+					</ul>
+				)}
+			</section>
+
+			<section aria-labelledby="streams-heading" className={panelSectionClass}>
+				<h2 id="streams-heading" className={panelHeadingClass}>
+					{t("design.streams")}
+				</h2>
+				<p className="text-sm text-muted">{t("design.streamsHint")}</p>
+				<ul className="space-y-3">
+					{solution.streams.map((stream) => (
+						<li key={streamKey(stream)} className="space-y-1">
+							<p title={stream.item} className="flex items-center gap-2">
+								<IconTile icon={iconOf(stream.item)} />
+								<span className="min-w-0">
 									{streamName(stream)}{" "}
 									{isPutInto(flowsheet, stream) && (
-										<span className="ml-3 text-sm text-gray-600">
+										<span className="ml-1 text-sm text-muted">
 											{t("design.made", {
 												amount: perUnit(quantityText(stream.item, stream.made)),
 											})}
 										</span>
 									)}
-								</p>
-								<div className="ml-4 space-y-1">
-									<StreamFixField
-										bundle={bundle}
-										flowsheet={flowsheet}
-										balance={stream}
-										onFix={actions.fixStream}
-									/>
-									<StreamActions
-										bundle={bundle}
-										flowsheet={flowsheet}
-										stream={stream}
-										actions={actions}
-									/>
-								</div>
-							</li>
-						))}
-					</ul>
-				</section>
-
-				<section aria-labelledby="inputs-heading" className="space-y-3">
-					<h2 id="inputs-heading" className="text-xl font-semibold">
-						{t("design.inputs")}
-					</h2>
-					<p className="text-sm text-gray-600">{t("design.inputsHint")}</p>
-					<ul className="space-y-3">
-						{solution.inputs.map((input) => (
-							<li key={streamKey(input)} className="space-y-1">
-								<p title={input.item}>{resultText(input)}</p>
-								<MakeInput
+								</span>
+							</p>
+							<div className="ml-8 space-y-1">
+								<StreamFixField
 									bundle={bundle}
 									flowsheet={flowsheet}
-									input={input}
-									onExpand={actions.expand}
-									className="ml-4"
+									balance={stream}
+									onFix={actions.fixStream}
 								/>
-							</li>
-						))}
-					</ul>
-				</section>
-
-				<section aria-labelledby="leftovers-heading" className="space-y-3">
-					<h2 id="leftovers-heading" className="text-xl font-semibold">
-						{t("design.leftovers")}
-					</h2>
-					{solution.leftovers.length === 0 ? (
-						<p className="text-gray-600">{t("design.noLeftovers")}</p>
-					) : (
-						<ul className="space-y-1">
-							{solution.leftovers.map((leftover) => (
-								<li key={streamKey(leftover)} title={leftover.item}>
-									{resultText(leftover)}
-								</li>
-							))}
-						</ul>
-					)}
-				</section>
-			</div>
+								<StreamActions
+									bundle={bundle}
+									flowsheet={flowsheet}
+									stream={stream}
+									actions={actions}
+								/>
+							</div>
+						</li>
+					))}
+				</ul>
+			</section>
 		</>
 	);
 }
+
+/** A section of the left panel. */
+const panelSectionClass = "space-y-3 p-4";
+
+/** The heading of a section of the left panel. */
+const panelHeadingClass = "text-base font-semibold";

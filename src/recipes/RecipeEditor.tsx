@@ -154,7 +154,7 @@ export function RecipeEditor({
 		<form
 			onSubmit={submit}
 			noValidate
-			className="space-y-4 rounded-lg border border-blue-300 bg-blue-50/40 p-4"
+			className="space-y-4 rounded-lg border border-accent-line bg-accent-soft/40 p-4"
 		>
 			<div>
 				<label htmlFor={`${id}-machine`} className="block text-sm font-medium">
@@ -325,7 +325,7 @@ function Rows<Row extends Keyed<IngredientRow | OutputRow>>({
 											aria-invalid={chanceProblem}
 											className={`${fieldClass(chanceProblem)} w-20`}
 										/>
-										<span className="text-gray-600">{t("recipe.percent")}</span>
+										<span className="text-muted">{t("recipe.percent")}</span>
 									</label>
 								)}
 								<button
@@ -339,12 +339,12 @@ function Rows<Row extends Keyed<IngredientRow | OutputRow>>({
 								</button>
 							</div>
 							{why === "amount" && (
-								<p className="mt-1 text-sm text-amber-800">
+								<p className="mt-1 text-sm text-muted">
 									{t("recipe.leftOutAmount")}
 								</p>
 							)}
 							{why === "chance" && (
-								<p className="mt-1 text-sm text-amber-800">
+								<p className="mt-1 text-sm text-muted">
 									{t("recipe.leftOutChance")}
 								</p>
 							)}

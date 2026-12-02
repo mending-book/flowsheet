@@ -30,15 +30,21 @@ function graphFor(bundle: Bundle) {
 /**
  * The graph of the Bundle's one Flowsheet, written out as the player reads it.
  * Each node is named by its kind and the Stream it is of, an Item and its
- * number; a Process by the Streams its Outputs go into.
+ * number; a Process by the Streams its Outputs go into; an Input gathered at
+ * an Ingredient by its Item and its Process.
  */
 function graphOf(bundle: Bundle) {
 	const graph = graphFor(bundle);
 
-	const name = (node: GraphNode) =>
-		node.kind === "process"
-			? `process ${node.outputs.map(({ item, stream }) => `${item} ${stream}`).join(" + ")}`
-			: `${node.kind} ${node.item} ${node.stream}`;
+	const name = (node: GraphNode): string => {
+		if (node.kind === "process") {
+			return `process ${node.outputs.map(({ item, stream }) => `${item} ${stream}`).join(" + ")}`;
+		}
+		if ("process" in node) {
+			return `input ${node.item} at ${named(`process:${node.process}`)}`;
+		}
+		return `${node.kind} ${node.item} ${node.stream}`;
+	};
 	const byId = new Map(graph.nodes.map((node) => [node.id, node]));
 	const named = (id: string) => {
 		const node = byId.get(id);
@@ -96,6 +102,31 @@ describe("the graph of a Flowsheet", () => {
 			].sort(),
 		};
 		expect(graphOf(bundle)).toEqual(expected);
+	});
+
+	it("draws what an Ingredient that draws from no Stream gathers as an Input into its Process", () => {
+		const bundle = bundleOf(woodworking, {
+			targets: [target([pickaxe, 1], 1)],
+			processes: [fills(makePickaxe, [pickaxe, 1], [[planks, 1]])],
+		});
+
+		expect(graphOf(bundle)).toEqual({
+			nodes: [
+				`input ${planks} 1: 3`,
+				`input ${stick} at process ${pickaxe} 1: 2`,
+				`stream ${planks} 1: 3 put in, 0 left over`,
+				`process ${pickaxe} 1: Recipe 2, 1 Runs`,
+				`stream ${pickaxe} 1: 1 put in, 0 left over`,
+				`target ${pickaxe} 1: 1`,
+			].sort(),
+			connections: [
+				`input ${planks} 1 → stream ${planks} 1`,
+				`input ${stick} at process ${pickaxe} 1 → process ${pickaxe} 1`,
+				`stream ${planks} 1 → process ${pickaxe} 1`,
+				`process ${pickaxe} 1 → stream ${pickaxe} 1`,
+				`stream ${pickaxe} 1 → target ${pickaxe} 1`,
+			].sort(),
+		});
 	});
 
 	it("draws each Stream of an Item apart, connected to what puts into it and what draws from it", () => {

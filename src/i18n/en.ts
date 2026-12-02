@@ -1,10 +1,13 @@
 export const en = {
 	app: {
 		title: "Flowsheet",
-		screens: "Screens",
 		recipes: "Recipes",
-		design: "Design",
 		recent: "Recent Bundles",
+		copyLink: "Copy link",
+		linkCopied: "Link copied",
+		copyFailed: "Couldn't copy the link. Copy it from the address bar.",
+		close: "Close",
+		panel: "Targets and results",
 	},
 	url: {
 		undecodable:
@@ -16,6 +19,7 @@ export const en = {
 		hint: "Kept in this browser only, up to the {{max}} most recently edited Bundles. Click one to open it.",
 		empty:
 			"No recent Bundles yet. The Bundles you open or edit are kept here, so you can open them again after closing their tab.",
+		newBundle: "New Bundle",
 		isOpen: "Open now",
 		remove: "Remove",
 		removeOf: "Remove '{{bundle}}' from the list",
@@ -38,9 +42,8 @@ export const en = {
 		add: "Add Recipe",
 		edit: "Edit",
 		delete: "Delete",
-		confirmDelete: "Delete the {{machine}} Recipe?",
-		usedBy: "Flowsheets that use this Recipe: {{flowsheets}}",
-		inUse: "A Recipe a Flowsheet uses can't be deleted.",
+		confirmDelete:
+			"Delete this Recipe? The Processes that use it are removed from Flowsheets too.",
 		setAsDefault: "Set as default",
 		chooseDefaultFor: "Which Item should this be the Default Recipe for?",
 		defaultFor: "The Default Recipe for {{items, list}}.",
@@ -89,7 +92,7 @@ export const en = {
 		heading: "Items",
 		empty:
 			"No Items yet. The Items your Recipes use are listed here, and you can add more.",
-		hint: "Count fluids in mB. An Item a Recipe or a Flowsheet uses can't be deleted.",
+		hint: "Count fluids in mB.",
 		idHint: "Changing an ID changes it in every Recipe and Flowsheet.",
 		id: "ID",
 		idOf: "ID of {{id}}",
@@ -107,10 +110,13 @@ export const en = {
 		newRecipeFor: "New Recipe that makes {{item}}",
 		delete: "Delete",
 		deleteOf: "Delete {{id}}",
+		confirmDelete:
+			"Delete {{item}}? The Recipes and the Flowsheet parts that use it are deleted too.",
 	},
 	flowsheets: {
 		list: "Flowsheets",
 		numbered: "Flowsheet {{number}}",
+		menuOf: "Flowsheet: {{name}}",
 		add: "New Flowsheet",
 		name: "Name",
 		delete: "Delete this Flowsheet",
@@ -166,6 +172,10 @@ export const en = {
 		alsoRemoved:
 			"These Processes are no longer needed, so they are removed too: {{processes}}.",
 		ingredientDrawsFrom: "{{item}} draws from",
+		ingredientGathered: "{{item}} is gathered.",
+		drawIngredientFromOf: "Draw {{item}} from a Stream",
+		gatheredFor: "{{amount}} for {{process}}",
+		ingredientFor: "{{item}} for {{process}}",
 		ingredientStreamOf: "A Stream {{item}} draws from",
 		stopDrawingFrom: "Stop drawing {{item}} from {{stream}}",
 		alsoDrawFrom: "Also draw from…",
@@ -211,7 +221,7 @@ export const en = {
 	},
 	graph: {
 		heading: "Graph",
-		hint: "Select a box to do what the lists below offer for it. A dashed red arrow is a connection to an Item its Recipe no longer has. Ctrl+scroll or pinch to zoom, and drag to move around.",
+		hint: "Select a box to do what the lists in the left panel offer for it. A dashed red arrow is a connection to an Item its Recipe no longer has. Scroll or pinch to zoom, and drag to move around.",
 		input: "Input",
 		stream: "Stream",
 		process: "Process",
@@ -224,7 +234,7 @@ export const en = {
 		zoomOut: "Zoom out",
 		fitView: "Show the whole graph",
 		failed:
-			"The graph couldn't be drawn. Reload the page to try again; the lists below still show the results.",
+			"The graph couldn't be drawn. Reload the page to try again; the lists in the left panel still show the results.",
 	},
 };
 

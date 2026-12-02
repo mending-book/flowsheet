@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { displayName, type Item, type ItemId } from "../bundle";
+import { IconTile } from "../IconTile";
+import { itemIcon } from "../icon";
 import { fieldClass } from "../styles";
 import { useItemText } from "../useItemText";
 import { itemChoices, type RowItem } from "./recipeDraft";
@@ -52,7 +54,7 @@ export function ItemDropdown({
 				<svg
 					viewBox="0 0 16 16"
 					aria-hidden="true"
-					className="size-4 shrink-0 text-gray-500"
+					className="size-4 shrink-0 text-muted"
 				>
 					<path
 						d="M4 6l4 4 4-4"
@@ -79,7 +81,10 @@ export function ItemDropdown({
 	);
 }
 
-/** What the field shows: "Name (ID)", a new Item's name and the ID it will get, or a prompt to choose. */
+/**
+ * What the field shows: the Item's icon and "Name (ID)", a new Item's name
+ * with the icon and the ID it will get, or a prompt to choose.
+ */
 function ChosenItem({
 	item,
 	items,
@@ -90,35 +95,41 @@ function ChosenItem({
 	newItemId: (name: string) => ItemId;
 }) {
 	const { t } = useTranslation();
-	const { nameAndIdOf } = useItemText(items);
+	const { nameAndIdOf, iconOf } = useItemText(items);
 
 	if (item === null) {
 		return (
-			<span className="min-w-0 flex-1 truncate text-gray-500">
+			<span className="min-w-0 flex-1 truncate text-muted">
 				{t("recipe.chooseItem")}
 			</span>
 		);
 	}
 	if ("id" in item) {
 		return (
-			<span className="min-w-0 flex-1 truncate">{nameAndIdOf(item.id)}</span>
+			<span className="flex min-w-0 flex-1 items-center gap-2">
+				<IconTile icon={iconOf(item.id)} />
+				<span className="truncate">{nameAndIdOf(item.id)}</span>
+			</span>
 		);
 	}
+	const name = item.newName.trim();
+	const id = newItemId(item.newName);
 	return (
-		<span className="flex min-w-0 flex-1 items-baseline gap-2">
-			<span className="truncate">{item.newName.trim()}</span>
-			<span className="shrink-0 rounded bg-amber-100 px-1 text-xs text-amber-800">
+		<span className="flex min-w-0 flex-1 items-center gap-2">
+			<IconTile icon={itemIcon({ id, name, unit: "pieces" })} />
+			<span className="truncate">{name}</span>
+			<span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent-ink">
 				{t("recipe.newItem")}
 			</span>
-			<span className="shrink-0 font-mono text-xs text-gray-500">
-				{t("recipe.idInParentheses", { id: newItemId(item.newName) })}
+			<span className="shrink-0 font-mono text-xs text-muted">
+				{t("recipe.idInParentheses", { id })}
 			</span>
 		</span>
 	);
 }
 
 const entryClass =
-	"flex w-full items-baseline justify-between gap-4 rounded px-2 py-1 text-left text-sm hover:bg-gray-100";
+	"flex w-full items-center justify-between gap-4 rounded-md px-2 py-1 text-left text-sm hover:bg-hover";
 
 /**
  * The open dropdown: a search box and the Items it matches, with "+ New Item"
@@ -157,14 +168,14 @@ function ItemPanel({
 			? { newName: name }
 			: undefined;
 	const enterClass = (chosenByEnter: boolean) =>
-		chosenByEnter ? "ring-1 ring-inset ring-blue-400" : "";
+		chosenByEnter ? "ring-1 ring-inset ring-accent" : "";
 
 	useEffect(() => searchRef.current?.focus(), []);
 
 	return (
 		<div
 			id={id}
-			className="order-last flex max-h-[200px] basis-full flex-col rounded border border-gray-300 bg-white p-2 shadow-sm"
+			className="order-last flex max-h-[200px] basis-full flex-col rounded-lg border border-line bg-surface p-2 shadow-card"
 		>
 			<input
 				ref={searchRef}
@@ -195,7 +206,7 @@ function ItemPanel({
 						<button
 							type="button"
 							onClick={() => onChoose({ newName: name })}
-							className={`${entryClass} ${enterClass(enterChoosesNew)} font-medium text-blue-700`}
+							className={`${entryClass} ${enterClass(enterChoosesNew)} font-medium text-accent-ink`}
 						>
 							{t("recipe.newItemOf", { name, id: newItemId(name) })}
 						</button>
@@ -211,11 +222,14 @@ function ItemPanel({
 								type="button"
 								onClick={() => onChoose({ id: item.id })}
 								aria-current={isChosen || undefined}
-								className={`${entryClass} ${enterClass(enterChoosesItem && item === first)} ${isChosen ? "bg-blue-50 font-medium" : ""}`}
+								className={`${entryClass} ${enterClass(enterChoosesItem && item === first)} ${isChosen ? "bg-accent-soft font-medium" : ""}`}
 							>
-								<span className="truncate">{shown}</span>
+								<span className="flex min-w-0 items-center gap-2">
+									<IconTile icon={itemIcon(item)} />
+									<span className="truncate">{shown}</span>
+								</span>
 								{shown !== item.id && (
-									<span className="shrink-0 font-mono text-xs text-gray-500">
+									<span className="shrink-0 font-mono text-xs text-muted">
 										{item.id}
 									</span>
 								)}
@@ -225,7 +239,7 @@ function ItemPanel({
 				})}
 			</ul>
 			{items.length === 0 && !offersNewItem && (
-				<p className="px-2 py-1 text-sm text-gray-600">
+				<p className="px-2 py-1 text-sm text-muted">
 					{t("recipe.typeNewItem")}
 				</p>
 			)}

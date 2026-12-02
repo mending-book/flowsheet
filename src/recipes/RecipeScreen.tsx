@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	addItem,
@@ -8,10 +8,8 @@ import {
 	choosableOutputs,
 	deleteItem,
 	deleteRecipe,
-	flowsheetsUsing,
 	type Item,
 	type ItemId,
-	itemsInUse,
 	nameAndId,
 	type Recipe,
 	renameItem,
@@ -19,9 +17,8 @@ import {
 	setDefaultRecipe,
 	setItemUnit,
 } from "../bundle";
-import { buttonClass, primaryButtonClass } from "../styles";
+import { buttonClass, cardClass, primaryButtonClass } from "../styles";
 import type { Edit } from "../url/useBundleInUrl";
-import { useFlowsheetNames } from "../useFlowsheetNames";
 import { useItemText } from "../useItemText";
 import { ItemList } from "./ItemList";
 import { RecipeEditor } from "./RecipeEditor";
@@ -37,9 +34,9 @@ type Editing = number | { makes?: ItemId } | null;
 export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 	const { t } = useTranslation();
 	const [editing, setEditing] = useState<Editing>(null);
-	const { flowsheetName } = useFlowsheetNames();
 	/** The Recipe whose card asks which Item to make it the Default Recipe for. */
 	const [choosingDefault, setChoosingDefault] = useState<number | null>(null);
+	const { nameOf } = useItemText(bundle.items);
 	/** What the last save says it did besides saving the Recipe, such as adding new Items. */
 	const [notice, setNotice] = useState<string | null>(null);
 	/** The new Recipe the editor is open on, if it is. */
@@ -77,12 +74,18 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 		);
 	};
 
-	const remove = (index: number, recipe: Recipe) => {
-		if (
-			window.confirm(t("recipes.confirmDelete", { machine: recipe.machine }))
-		) {
+	const remove = (index: number) => {
+		if (window.confirm(t("recipes.confirmDelete"))) {
 			edit((bundle) => deleteRecipe(bundle, index));
 			// The Recipes after it move up, so a card asking which Item would ask about another Recipe.
+			setChoosingDefault(null);
+		}
+	};
+
+	const removeItem = (id: ItemId) => {
+		if (window.confirm(t("items.confirmDelete", { item: nameOf(id) }))) {
+			edit((bundle) => deleteItem(bundle, id));
+			// The Recipes that use the Item go too, so the ones after them move up.
 			setChoosingDefault(null);
 		}
 	};
@@ -104,7 +107,7 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 					{t("recipes.heading")}
 				</h2>
 				{bundle.recipes.length === 0 && editing === null && (
-					<p className="text-gray-600">{t("recipes.empty")}</p>
+					<p className="text-muted">{t("recipes.empty")}</p>
 				)}
 				<ul className="space-y-3">
 					{bundle.recipes.map((recipe, index) => (
@@ -119,13 +122,10 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 									recipe={recipe}
 									items={bundle.items}
 									disabled={editing !== null}
-									usedBy={flowsheetsUsing(bundle, index).map((flowsheetIndex) =>
-										flowsheetName(bundle, flowsheetIndex),
-									)}
 									{...choosableOutputs(bundle, index)}
 									choosingDefault={choosingDefault === index}
 									onEdit={() => startEditing(index)}
-									onDelete={() => remove(index, recipe)}
+									onDelete={() => remove(index)}
 									onChooseDefault={(choosing) =>
 										setChoosingDefault(choosing ? index : null)
 									}
@@ -136,7 +136,7 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 					))}
 				</ul>
 				{notice && (
-					<p role="status" className="text-sm text-green-800">
+					<p role="status" className="text-sm text-ok">
 						{notice}
 					</p>
 				)}
@@ -156,7 +156,9 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 
 			<ItemList
 				items={bundle.items}
-				used={itemsInUse(bundle)}
+				// Deleting an Item deletes the Recipes that use it, so, as with deleting a
+				// Recipe, it waits until the editor is closed.
+				deleteDisabled={editing !== null}
 				onAdd={(item) => edit((bundle) => addItem(bundle, item))}
 				onNewRecipe={(makes) => startEditing({ makes })}
 				newRecipeDisabled={editing !== null}
@@ -167,7 +169,7 @@ export function RecipeScreen({ bundle, edit }: { bundle: Bundle; edit: Edit }) {
 				onSetUnit={(id, unit) =>
 					edit((bundle) => setItemUnit(bundle, id, unit))
 				}
-				onDelete={(id) => edit((bundle) => deleteItem(bundle, id))}
+				onDelete={removeItem}
 			/>
 		</div>
 	);
@@ -177,7 +179,6 @@ function RecipeCard({
 	recipe,
 	items,
 	disabled,
-	usedBy,
 	defaultFor,
 	notDefaultFor,
 	choosingDefault,
@@ -189,8 +190,6 @@ function RecipeCard({
 	recipe: Recipe;
 	items: Item[];
 	disabled: boolean;
-	/** The names of the Flowsheets that use the Recipe, which keep it from being deleted. */
-	usedBy: string[];
 	/** The Output Items, each made by more than one Recipe, that this Recipe is the Default Recipe for. */
 	defaultFor: ItemId[];
 	/** The Output Items, each made by more than one Recipe, that this Recipe could be the Default Recipe for. */
@@ -203,8 +202,6 @@ function RecipeCard({
 	onSetDefault: (item: ItemId) => void;
 }) {
 	const { t } = useTranslation();
-	const inUseId = useId();
-	const inUse = usedBy.length > 0;
 	const { nameOf, nameAndIdOf, amountText, outputText } = useItemText(items);
 
 	/** Whether the player picks which Item to make the Recipe the Default Recipe for. */
@@ -228,7 +225,7 @@ function RecipeCard({
 	);
 
 	return (
-		<article className="rounded-lg border border-gray-300 p-4">
+		<article className={`${cardClass} p-4`}>
 			<div className="flex flex-wrap items-start justify-between gap-2">
 				<div className="flex flex-wrap items-baseline gap-x-2">
 					<h3 className="font-semibold">{recipe.machine}</h3>
@@ -256,8 +253,7 @@ function RecipeCard({
 					<button
 						type="button"
 						onClick={onDelete}
-						disabled={disabled || inUse}
-						aria-describedby={inUse ? inUseId : undefined}
+						disabled={disabled}
 						className={buttonClass}
 					>
 						{t("recipes.delete")}
@@ -274,12 +270,12 @@ function RecipeCard({
 						})),
 					)
 				) : (
-					<p className="text-gray-500">{t("recipe.noIngredients")}</p>
+					<p className="text-muted">{t("recipe.noIngredients")}</p>
 				)}
 				<svg
 					viewBox="0 0 16 16"
 					aria-hidden="true"
-					className="mt-1 size-4 text-gray-500"
+					className="mt-1 size-4 text-muted"
 				>
 					<path
 						d="M2 8h11M9 4l4 4-4 4"
@@ -322,15 +318,9 @@ function RecipeCard({
 				</fieldset>
 			)}
 			{defaultFor.length > 0 && (
-				<p className="mt-2 text-sm text-gray-600">
+				<p className="mt-2 text-sm text-muted">
 					{t("recipes.defaultFor", { items: defaultFor.map(nameOf) })}
 				</p>
-			)}
-			{inUse && (
-				<div id={inUseId} className="mt-2 text-sm text-gray-600">
-					<p>{t("recipes.usedBy", { flowsheets: usedBy.join(", ") })}</p>
-					<p>{t("recipes.inUse")}</p>
-				</div>
 			)}
 		</article>
 	);

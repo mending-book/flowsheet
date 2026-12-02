@@ -6,22 +6,29 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { Bundle } from "../bundle";
-import { buttonClass } from "../styles";
+import { PlusGlyph } from "../glyphs";
+import { Popup } from "../Popup";
+import { buttonClass, primaryButtonClass } from "../styles";
 import { decodeBundle } from "../url/codec";
 import { describeRecent } from "./describeRecent";
 import { maxRecent, type RecentEntry, type RecentStore } from "./recentBundles";
 
 /**
- * The Recent Bundles screen: the Bundles this browser opened or edited most
- * recently, to open again or remove from the list.
+ * The Recent Bundles popup: the Bundles this browser opened or edited most
+ * recently, to open again or remove from the list, and + New Bundle.
  */
-export function RecentScreen({
+export function RecentBundles({
 	recent,
 	onOpen,
+	onClose,
 }: {
 	recent: RecentStore;
-	/** Opens the Bundle in `fragment` in this tab, when the player picks it from the list. */
+	/**
+	 * Opens the Bundle in `fragment` in this tab, when the player picks it from
+	 * the list, or an empty Bundle for "".
+	 */
 	onOpen: (fragment: string) => void;
+	onClose: () => void;
 }) {
 	const { t } = useTranslation();
 	const { list, current } = useSyncExternalStore(
@@ -31,17 +38,27 @@ export function RecentScreen({
 	);
 
 	return (
-		<section aria-labelledby="recent-heading" className="space-y-3">
-			<h2 id="recent-heading" className="text-xl font-semibold">
-				{t("recent.heading")}
-			</h2>
-			<p className="text-sm text-gray-600">
+		<Popup
+			title={t("recent.heading")}
+			onClose={onClose}
+			actions={
+				<button
+					type="button"
+					onClick={() => onOpen("")}
+					className={`${primaryButtonClass} flex min-h-9 items-center gap-1`}
+				>
+					<PlusGlyph />
+					{t("recent.newBundle")}
+				</button>
+			}
+		>
+			<p className="text-sm text-muted">
 				{list.length === 0
 					? t("recent.empty")
 					: t("recent.hint", { max: maxRecent })}
 			</p>
 			{list.length > 0 && (
-				<ul className="divide-y divide-gray-300 rounded-lg border border-gray-300">
+				<ul className="divide-y divide-line rounded-xl border border-line">
 					{list.map((entry) => (
 						<li key={entry.fragment}>
 							<RecentRow
@@ -54,7 +71,7 @@ export function RecentScreen({
 					))}
 				</ul>
 			)}
-		</section>
+		</Popup>
 	);
 }
 
@@ -111,17 +128,17 @@ function RecentRow({
 					<a
 						href={`#${entry.fragment}`}
 						onClick={open}
-						className="block min-h-6 font-semibold text-blue-700 hover:underline"
+						className="block min-h-6 font-semibold text-accent-ink hover:underline"
 					>
 						{title}
 					</a>
 				)}
-				<p className="text-sm text-gray-600">
+				<p className="text-sm text-muted">
 					{contents ? t("recent.details", { contents, edited }) : edited}
 				</p>
 			</div>
 			{isOpen ? (
-				<span className="text-sm font-medium text-gray-600">
+				<span className="rounded-full bg-ok-soft px-2 py-0.5 text-xs font-semibold text-ok">
 					{t("recent.isOpen")}
 				</span>
 			) : (
