@@ -11,9 +11,11 @@ import {
 	log,
 	makePickaxe,
 	makePlanks,
+	makeSticks,
 	pickaxe,
 	planks,
 	process,
+	stick,
 	sword,
 	target,
 	woodworking,
@@ -341,6 +343,34 @@ describe("where a phone's graph opens", () => {
 		const top = Math.min(...targets.map((target) => target.top));
 		const bottom = Math.max(...targets.map((target) => target.bottom));
 		expect((top + bottom) / 2).toBeCloseTo(phoneBox.height / 2);
+	});
+
+	it("centers on the Targets it shows, not on one further left out of view", async () => {
+		// The Oak Planks are a Target too, but the Sticks and the pickaxe are
+		// made from them, so they sit in the middle of the graph.
+		const { view, inBox } = await opened(
+			bundleOf(woodworking, {
+				targets: [target([planks, 1], 2), target([pickaxe, 1], 1)],
+				processes: [
+					fills(
+						makePickaxe,
+						[pickaxe, 1],
+						[
+							[planks, 1],
+							[stick, 1],
+						],
+					),
+					fills(makeSticks, [stick, 1], [[planks, 1]]),
+					fills(makePlanks, [planks, 1], [[log, 1]]),
+				],
+			}),
+			phoneBox,
+		);
+
+		expect(view?.zoom).toBe(1);
+		expect(inBox(`stream:${planks}#1`).right).toBeLessThan(0);
+		const end = inBox(`stream:${pickaxe}#1`);
+		expect((end.top + end.bottom) / 2).toBeCloseTo(phoneBox.height / 2);
 	});
 
 	it("opens a graph that fits at 100% fitted, as on a computer", async () => {

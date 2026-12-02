@@ -241,10 +241,12 @@ function bounds(
 /**
  * Where a phone's graph opens in a box of size `box`, its nodes placed by
  * `layout`, each of the size in `sizes`: at 100%, with its right edge
- * `targetsEndMargin` inside the box's and its Targets halfway down the box.
- * Null when all of it fits in the box at 100%, with `fitPadding` around it, so
- * that it opens fitted. Nodes `layout` hasn't placed yet, as while the graph
- * is laid out anew, are left out.
+ * `targetsEndMargin` inside the box's and the Targets that then show in the
+ * box halfway down it. A Target further left and out of view, such as one
+ * other Processes draw from, doesn't move the graph up or down. Null when all
+ * of it fits in the box at 100%, with `fitPadding` around it, so that it
+ * opens fitted. Nodes `layout` hasn't placed yet, as while the graph is laid
+ * out anew, are left out.
  */
 export function targetsEndView(
 	graph: Graph,
@@ -265,13 +267,17 @@ export function targetsEndView(
 	) {
 		return null;
 	}
-	const targets =
-		bounds(
-			placed.filter(({ node }) => node.kind === "stream" && node.wanted),
-		) ?? all;
+	const x = box.width - targetsEndMargin - all.right;
+	const targets = placed.filter(
+		({ node }) => node.kind === "stream" && node.wanted,
+	);
+	const shown = targets.filter(
+		({ x: left, width }) => left + x < box.width && left + width + x > 0,
+	);
+	const centered = bounds(shown) ?? bounds(targets) ?? all;
 	return {
-		x: box.width - targetsEndMargin - all.right,
-		y: box.height / 2 - (targets.top + targets.bottom) / 2,
+		x,
+		y: box.height / 2 - (centered.top + centered.bottom) / 2,
 		zoom: 1,
 	};
 }
