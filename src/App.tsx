@@ -9,6 +9,7 @@ import {
 import { Workspace } from "./design/Workspace";
 import type { CreatedFlowsheet } from "./flowsheets/flowsheetDraft";
 import { NewFlowsheetPopup } from "./flowsheets/NewFlowsheetPopup";
+import { BundleTitle } from "./header/BundleTitle";
 import { CopyLink } from "./header/CopyLink";
 import { FlowsheetMenu } from "./header/FlowsheetMenu";
 import { RecentBundles } from "./recent/RecentBundles";
@@ -20,12 +21,13 @@ import { useFlowsheetNames } from "./useFlowsheetNames";
 import { usePhone } from "./usePhone";
 
 /**
- * The app: a header across the top, and the workspace in the rest of the
- * window. The bare address, with no Bundle in the URL, shows only the header,
- * under the Recent Bundles popup. The page itself doesn't scroll; the parts
- * inside it do. On a phone the app is for reading the open Flowsheet: the
- * header only switches Flowsheets and copies the link, and Recent Bundles and
- * the New Flowsheet and New Bundle popups don't show.
+ * The app: a header across the top, with the open Bundle's name, and the
+ * workspace in the rest of the window. The bare address, with no Bundle in
+ * the URL, shows only the header, under the Recent Bundles popup. The page
+ * itself doesn't scroll; the parts inside it do. On a phone the app is for
+ * reading the open Flowsheet: the header only switches Flowsheets and copies
+ * the link, and Recent Bundles and the New Flowsheet and New Bundle popups
+ * don't show.
  */
 export function App({
 	recent,
@@ -148,16 +150,29 @@ export function App({
 					phone ? "h-14" : "min-h-14 flex-wrap gap-y-2 py-2"
 				}`}
 			>
-				<h1 className="text-lg font-bold">{t("app.title")}</h1>
+				{/* A phone leaves the app's name out beside a Bundle's, so neither is cut short. */}
+				<h1
+					className={`text-lg font-bold ${
+						phone && state.status === "open" ? "sr-only" : ""
+					}`}
+				>
+					{t("app.title")}
+				</h1>
 				{state.status === "open" && (
-					<FlowsheetMenu
+					<BundleTitle
 						bundle={state.bundle}
-						current={flowsheetIndex}
-						onOpen={openFlowsheet}
-						onDelete={deleteFlowsheetAt}
-						onNew={() => setSettingUpFlowsheet(true)}
-						switchOnly={phone}
-					/>
+						phone={phone}
+						onRename={(name) => edit((bundle) => renameBundle(bundle, name))}
+					>
+						<FlowsheetMenu
+							bundle={state.bundle}
+							current={flowsheetIndex}
+							onOpen={openFlowsheet}
+							onDelete={deleteFlowsheetAt}
+							onNew={() => setSettingUpFlowsheet(true)}
+							switchOnly={phone}
+						/>
+					</BundleTitle>
 				)}
 				<span className="flex-1" />
 				{state.status === "open" && (

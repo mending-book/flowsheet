@@ -10,6 +10,9 @@ export const en = {
 		cancel: "Cancel",
 		panel: "Targets, results, and Items",
 		untitledBundle: "Untitled Bundle",
+		bundleName: "Bundle name",
+		// Between the Bundle's name and the Flowsheet menu in the header.
+		separator: "/",
 	},
 	url: {
 		undecodable:
