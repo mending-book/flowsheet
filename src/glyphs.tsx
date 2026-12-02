@@ -85,3 +85,12 @@ export function BullseyeGlyph() {
 		</svg>
 	);
 }
+
+/** A small cross on a red dot, for removing what is selected in the graph. */
+export function RemoveGlyph() {
+	return (
+		<svg viewBox="0 0 12 12" aria-hidden="true" className="size-3">
+			<path d="M3 3l6 6M9 3l-6 6" {...line} strokeWidth={2} />
+		</svg>
+	);
+}
