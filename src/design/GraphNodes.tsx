@@ -58,7 +58,10 @@ export interface Lighting {
 	 * points at, which lights up with it; null while nothing lights up.
 	 */
 	highlight: Highlight | null;
-	/** The ID of the card or pill the pointer is on: a pill's breakdown shows. */
+	/**
+	 * The ID of the card or pill the pointer is on, while nothing is pinned: a
+	 * pill's breakdown shows.
+	 */
 	hovered: string | null;
 }
 
@@ -289,9 +292,9 @@ function RowText({
 }
 
 /**
- * A port on a card's edge: a dot in its Item's color, ringed in white. A line can be dragged from it, and dropped
- * on it, unless it carries nothing. What follows it, such as a ring for a
- * line it can take, is drawn over it.
+ * A port on a card's edge: a dot in its Item's color, ringed in white. A
+ * line can be dragged from it, and dropped on it, unless it carries nothing.
+ * What follows it, such as a ring for a line it can take, is drawn over it.
  */
 function PortDot({
 	id,

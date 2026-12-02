@@ -455,9 +455,10 @@ export interface Highlight {
  * and every node and line reached by walking the lines backwards from it.
  * From a pill that is the Processes that put into it, and from a card the
  * Streams its Ingredients draw from, then what makes those in turn; a Loop
- * stops at the nodes already reached. The GATHER tags of what is reached
- * light up with it, as do the Leftover tags of its Outputs, while what the
- * node itself goes into doesn't.
+ * stops at the nodes already reached. An invalid line carries nothing, so it
+ * isn't walked. The GATHER tags of what is reached light up with it, as do
+ * the Leftover tags of the reached Processes' Outputs, while what the node
+ * itself goes into doesn't.
  */
 export function whatMakes(graph: Graph, id: string): Highlight {
 	const leftoverTags = new Set(
@@ -465,29 +466,31 @@ export function whatMakes(graph: Graph, id: string): Highlight {
 	);
 	const nodes = new Set([id]);
 	const edges = new Set<string>();
-	const reached = [id];
-	for (let node = reached.pop(); node !== undefined; node = reached.pop()) {
+	/** The nodes reached that are still to be walked back from. */
+	const toWalk = [id];
+	for (let node = toWalk.pop(); node !== undefined; node = toWalk.pop()) {
 		for (const edge of graph.edges) {
 			if (edge.from.node === node && leftoverTags.has(edge.to.node)) {
 				edges.add(edge.id);
 				nodes.add(edge.to.node);
 			}
-			if (edge.to.node !== node) continue;
+			if (edge.to.node !== node || edge.invalid) continue;
 			edges.add(edge.id);
 			if (nodes.has(edge.from.node)) continue;
 			nodes.add(edge.from.node);
-			reached.push(edge.from.node);
+			toWalk.push(edge.from.node);
 		}
 	}
 	return { nodes, edges };
 }
 
 /**
- * The ID that the node `id` of the graph of `before` has in the graph of
- * `after`, the same Flowsheet once edited, or null when it is gone. A card
- * follows its Process, which moves up when Processes before it are removed.
- * A Process changed in place, as when fixed, keeps its card while the
- * Flowsheet keeps as many Processes and it keeps its Recipe.
+ * The ID that the card or pill `id` of the graph of `before` has in the
+ * graph of `after`, the same Flowsheet once edited, or null when its Process
+ * is gone. A card follows its Process, which moves up when Processes before
+ * it are removed. A Process changed in place, as when fixed, keeps its card
+ * while the Flowsheet keeps as many Processes and it keeps its Recipe. A pill
+ * keeps its ID, as a Stream keeps its number; `after` may no longer have it.
  */
 export function nodeAfterEdit(
 	id: string,

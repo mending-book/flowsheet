@@ -82,6 +82,13 @@ function nodeAt(graph: Graph, id: string): GraphNode {
 	return node;
 }
 
+/** The node of `graph` that `name` names, as by `nameOf`. */
+function nodeNamed(graph: Graph, name: string): GraphNode {
+	const node = graph.nodes.find((node) => nameOf(node) === name);
+	if (!node) throw new Error(`No node ${name}`);
+	return node;
+}
+
 /** The end of a line at `port`, as the player reads it: a row of a card names its Item in brackets. */
 function endAt(graph: Graph, { node, port }: Port): string {
 	const at = nodeAt(graph, node);
@@ -803,9 +810,7 @@ describe("editing the wooden tools in the graph", () => {
  */
 function litWith(bundle: Bundle, node: string) {
 	const graph = graphFor(bundle);
-	const start = graph.nodes.find((at) => nameOf(at) === node);
-	if (!start) throw new Error(`No node ${node}`);
-	const { nodes, edges } = whatMakes(graph, start.id);
+	const { nodes, edges } = whatMakes(graph, nodeNamed(graph, node).id);
 	return {
 		nodes: graph.nodes
 			.filter(({ id }) => nodes.has(id))
@@ -908,6 +913,31 @@ describe("what makes a node, which lights up with it", () => {
 		});
 	});
 
+	it("leaves out a line the Recipe no longer has, which carries nothing into the card", () => {
+		// The Wooden Pickaxe no longer takes Sticks.
+		const bundle = replaceRecipe(
+			bundleOf(woodworking, pickaxeFlowsheet),
+			makePickaxe,
+			crafting([[planks, 3]], [[pickaxe, 1]]),
+		);
+
+		expect(litWith(bundle, `card ${pickaxe}`)).toEqual({
+			nodes: [
+				`card ${pickaxe}`,
+				`card ${planks}`,
+				`gather ${log}`,
+				`pill ${log} 1`,
+				`pill ${planks} 1`,
+			].sort(),
+			lines: [
+				`gather ${log} → pill ${log} 1`,
+				`pill ${log} 1 → card ${planks}[${log}]`,
+				`card ${planks}[${planks}] → pill ${planks} 1`,
+				`pill ${planks} 1 → card ${pickaxe}[${planks}]`,
+			].sort(),
+		});
+	});
+
 	it("stops at the nodes already reached when it goes round a Loop", () => {
 		const [ingot, block] = ["minecraft:iron_ingot", "minecraft:iron_block"];
 		// Iron Ingots made from Iron Blocks made from those Iron Ingots.
@@ -956,8 +986,7 @@ function nodeAfter(
 ): string | null {
 	const [flowsheet] = before.flowsheets;
 	if (!flowsheet) throw new Error("The Bundle has no Flowsheet");
-	const start = graphFor(before).nodes.find((at) => nameOf(at) === node);
-	if (!start) throw new Error(`No node ${node}`);
+	const start = nodeNamed(graphFor(before), node);
 	const edited = edit(flowsheet);
 	const id = nodeAfterEdit(start.id, flowsheet, edited);
 	const after = graphFor({ ...before, flowsheets: [edited] });

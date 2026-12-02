@@ -226,14 +226,21 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	const pinned = pin?.of === flowsheet ? pin.id : null;
 	const pinNode = (id: string | null) =>
 		setPin(id === null ? null : { id, of: flowsheet });
+	/** Lets go of what is selected and what is pinned. */
+	const letGo = () => {
+		select(null);
+		pinNode(null);
+	};
 	/**
-	 * What lights up: what makes the pinned node, or with none pinned, the one
-	 * pointed at. Nothing does while a line is dragged, which fades the graph
-	 * its own way.
+	 * The node that lights up with what makes it: the pinned one, or with none
+	 * pinned, the one pointed at. None does while a line is dragged, which
+	 * fades the graph its own way.
 	 */
-	const lit = drag ? null : (pinned ?? hovered);
+	const lightsFrom = drag ? null : (pinned ?? hovered);
 	const highlight =
-		lit !== null && nodeById.has(lit) ? whatMakes(graph, lit) : null;
+		lightsFrom !== null && nodeById.has(lightsFrom)
+			? whatMakes(graph, lightsFrom)
+			: null;
 
 	/**
 	 * What a line is called for a screen reader: its Item, and the Process it
@@ -283,8 +290,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 		} else {
 			return;
 		}
-		select(null);
-		pinNode(null);
+		letGo();
 		// What the pointer was on may be gone, and wouldn't say it left.
 		setHovered(null);
 	};
@@ -303,8 +309,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 			(selected !== null || pinned !== null) &&
 			event.key === "Escape"
 		) {
-			select(null);
-			pinNode(null);
+			letGo();
 		}
 	});
 	useEffect(() => {
@@ -499,7 +504,10 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 				openMake,
 			}}
 		>
-			<LightingContext value={{ highlight, hovered }}>
+			<LightingContext
+				// While a node is pinned, pointing at another changes nothing.
+				value={{ highlight, hovered: pinned === null ? hovered : null }}
+			>
 				<div ref={frame} className={`relative ${graphFrameClass}`}>
 					<ReactFlow
 						nodes={nodes}
@@ -525,6 +533,8 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 						minZoom={0.1}
 						onNodeClick={(_, { data: { node } }) => {
 							setMenu(null);
+							// A tag lights up only with a card or pill, so clicking it changes neither.
+							if (!lightsUp(node)) return;
 							select(
 								editable &&
 									(node.kind === "process" ||
@@ -532,7 +542,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 									? node.id
 									: null,
 							);
-							if (lightsUp(node)) pinNode(node.id);
+							pinNode(node.id);
 						}}
 						onNodeDoubleClick={(_, { data: { node } }) => {
 							if (
@@ -549,8 +559,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 						}}
 						onPaneClick={() => {
 							setMenu(null);
-							select(null);
-							pinNode(null);
+							letGo();
 							// A tap on a phone may leave the node it tapped before hovered.
 							setHovered(null);
 						}}

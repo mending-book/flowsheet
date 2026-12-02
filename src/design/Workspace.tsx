@@ -241,6 +241,7 @@ function FlowsheetDesign({
 					<div className="min-h-0 flex-1 p-6">
 						<div className="h-full overflow-hidden rounded-xl border border-line">
 							<LazyFlowsheetGraph
+								// A graph of its own for each Flowsheet, as on a phone.
 								key={at}
 								graph={flowsheetGraph(bundle, flowsheet, solution)}
 								bundle={bundle}
