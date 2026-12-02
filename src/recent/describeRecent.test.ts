@@ -5,6 +5,7 @@ import { createI18n } from "../i18n";
 import { describeRecent } from "./describeRecent";
 
 const brass: Bundle = {
+	name: "",
 	items: [
 		{ id: "minecraft:copper_ingot", name: "Copper Ingot", unit: "pieces" },
 		{ id: "create:zinc_ingot", name: "", unit: "pieces" },
@@ -34,6 +35,17 @@ const brass: Bundle = {
 const en = createI18n("en").t;
 
 describe("an entry's description in the Recent Bundles", () => {
+	it("names a Bundle by the name the player gave it, in place of its Targets", () => {
+		const named = { ...brass, name: "Wooden tools" };
+		expect(describeRecent(named, en)).toEqual({
+			title: "Wooden tools",
+			contents: "1 Recipe · 3 Items",
+		});
+		expect(describeRecent({ ...named, flowsheets: [] }, en).title).toBe(
+			"Wooden tools",
+		);
+	});
+
 	it("names the Flowsheet's Targets", () => {
 		expect(describeRecent(brass, en).title).toBe("64 × Brass Ingot");
 	});
@@ -61,6 +73,7 @@ describe("an entry's description in the Recent Bundles", () => {
 
 	it("counts a fluid Target in mB", () => {
 		const milk: Bundle = {
+			name: "",
 			items: [{ id: "minecraft:milk", name: "Milk", unit: "mB" }],
 			recipes: [],
 			flowsheets: [
