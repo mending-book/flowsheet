@@ -48,8 +48,6 @@ export const ko: PartialMessages = {
 		machineExample: "혼합 (가열)",
 		ingredients: "재료",
 		outputs: "산출물",
-		item: "아이템 ID",
-		itemExample: "minecraft:iron_ingot",
 		amount: "수량",
 		amountOf: "{{amount}} × {{item}}",
 		fluidAmountOf: "{{amount}} mB × {{item}}",
@@ -64,7 +62,6 @@ export const ko: PartialMessages = {
 		chance: "확률",
 		chancePercent: "확률(%)",
 		percent: "%",
-		needsChance: "12.5처럼 0보다 크고 100보다 작은 백분율을 입력하세요.",
 	},
 	units: {
 		pieces: "개",

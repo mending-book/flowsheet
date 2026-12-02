@@ -11,7 +11,7 @@ Anything a Recipe consumes or produces. Its ID tells it apart from every other I
 _Avoid_: Material, Component, Resource
 
 **Recipe**:
-A rule that turns Ingredients into Outputs using a Machine. A Recipe can have more than one Output. Deleting a Recipe, after one warning, also removes its Processes from every Flowsheet, as removing them there does.
+A rule that turns Ingredients into Outputs using a Machine. A Recipe has at least one Output and can have more. It can have no Ingredients, such as a cobblestone generator. Deleting a Recipe, after one warning, also removes its Processes from every Flowsheet, as removing them there does.
 _Avoid_: Craft, Crafting recipe (in Minecraft these mean the crafting-table kind only)
 
 **Ingredient**:
