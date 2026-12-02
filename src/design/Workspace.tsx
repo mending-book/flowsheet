@@ -27,6 +27,7 @@ import {
 } from "../bundle";
 import { approximately, fieldAmount } from "../format";
 import { IconTile } from "../IconTile";
+import { ItemsGrid } from "../items/ItemsGrid";
 import { type Solution, solve } from "../solver/solve";
 import {
 	buttonClass,
@@ -51,7 +52,8 @@ import { chosenStream, type StreamChoice, StreamSelect } from "./StreamSelect";
 
 /**
  * The workspace under the header: the open Flowsheet's left panel, with its
- * Targets and results, beside its graph, which fills the rest of the window.
+ * Targets and results and the Bundle's Items, beside its graph, which fills
+ * the rest of the window.
  */
 export function Workspace({
 	bundle,
@@ -69,15 +71,9 @@ export function Workspace({
 	 */
 	timesOpened: number;
 }) {
-	const { t } = useTranslation();
 	const flowsheet = flowsheetsOf(bundle)[at] ?? emptyFlowsheet;
 
-	return bundle.items.length === 0 ? (
-		<WorkspaceLayout
-			panel={<p className="p-4 text-muted">{t("design.noItems")}</p>}
-			graph={<EmptyGraph />}
-		/>
-	) : (
+	return (
 		<FlowsheetDesign
 			key={timesOpened}
 			bundle={bundle}
@@ -184,6 +180,7 @@ function FlowsheetDesign({
 							actions={actions}
 						/>
 					)}
+					<ItemsGrid bundle={bundle} edit={edit} />
 				</>
 			}
 			graph={

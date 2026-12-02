@@ -30,7 +30,7 @@ export const problemClass = "mt-1 text-sm text-danger";
 /** A white card on the slate background. */
 export const cardClass = "rounded-xl border border-line bg-surface shadow-card";
 
-/** A column of text, such as the Recipe screen's. */
+/** A column of text, such as the one that says a link can't be opened. */
 export const columnClass = "mx-auto w-full max-w-3xl";
 
 /**
@@ -38,3 +38,11 @@ export const columnClass = "mx-auto w-full max-w-3xl";
  * fills the space the workspace gives the graph.
  */
 export const graphFrameClass = "h-full w-full overflow-hidden bg-canvas";
+
+/** A button that asks before deleting something, such as Delete Item. */
+export const dangerOutlineButtonClass =
+	"rounded-lg border border-danger-line bg-surface px-3 py-1 text-sm font-medium text-danger hover:bg-danger-soft";
+
+/** The button that deletes, in the warning that asks first. */
+export const dangerButtonClass =
+	"rounded-lg bg-danger-line px-3 py-1 text-sm font-medium text-on-accent hover:bg-danger";

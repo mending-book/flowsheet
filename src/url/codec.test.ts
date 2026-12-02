@@ -158,6 +158,15 @@ describe("URL fragment", () => {
 		expect(await roundTrip(unused)).toEqual(unused);
 	});
 
+	it("keeps a Recipe without Ingredients", async () => {
+		const generator = addRecipe(emptyBundle, {
+			machine: "Cobblestone Generator",
+			ingredients: [],
+			outputs: [{ item: "minecraft:cobblestone", amount: 1 }],
+		});
+		expect(await roundTrip(generator)).toEqual(generator);
+	});
+
 	it("keeps every Flowsheet, each with its own name, Targets, and Processes", async () => {
 		const planned: Bundle = {
 			...brass,
@@ -1079,7 +1088,6 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		["an amount of 0", recipe([[0, 0]], [[1, 4]])],
 		["an amount that isn't whole", recipe([[0, 1]], [[1, 1.5]])],
 		["an amount that isn't a number", recipe([[0, "1"]], [[1, 4]])],
-		["a Recipe without Ingredients", recipe([], [[1, 4]])],
 		["a Recipe without Outputs", recipe([[0, 1]], [])],
 		["a chance of 0", recipe([[0, 1]], [[1, 4, 0]])],
 		["a chance of 100", recipe([[0, 1]], [[1, 4, 100]])],

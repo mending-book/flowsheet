@@ -16,6 +16,7 @@ import {
 	ReactFlow,
 	ReactFlowProvider,
 	useReactFlow,
+	useUpdateNodeInternals,
 } from "@xyflow/react";
 import {
 	type ReactNode,
@@ -320,6 +321,27 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 			: [connection.source, connection.sourceHandle];
 		return dropOn(graph, from, node)?.port === port;
 	};
+
+	// A Process card keeps its node when its rows change, as when its Recipe or
+	// an Item's ID is edited while the graph shows, so React Flow is told to
+	// find its ports anew; until then, lines to its new ports can't be drawn.
+	const updateNodeInternals = useUpdateNodeInternals();
+	const cardPorts = JSON.stringify(
+		graph.nodes.flatMap((node) =>
+			node.kind === "process"
+				? [
+						[
+							node.id,
+							...[...node.ingredients, ...node.outputs].map((row) => row.port),
+						],
+					]
+				: [],
+		),
+	);
+	useEffect(() => {
+		const cards: string[][] = JSON.parse(cardPorts);
+		updateNodeInternals(cards.map(([id]) => id ?? ""));
+	}, [cardPorts, updateNodeInternals]);
 
 	const tags = new Set(
 		graph.nodes.filter(({ kind }) => kind === "gather").map(({ id }) => id),

@@ -85,7 +85,10 @@ export function itemText(items: Item[], t: TFunction) {
 			ingredients.map(({ item, amount }) => amountText(amount, item));
 		return t("design.recipe", {
 			machine: recipe.machine,
-			ingredients: list(recipe.ingredients).join(" + "),
+			ingredients:
+				recipe.ingredients.length > 0
+					? list(recipe.ingredients).join(" + ")
+					: t("recipe.noIngredients"),
 			outputs: recipe.outputs.map(outputText).join(" + "),
 		});
 	};

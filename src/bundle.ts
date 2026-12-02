@@ -268,6 +268,27 @@ export function nameAndId(item: Item): string {
 }
 
 /**
+ * The Items whose display name or ID has `search` in it, ignoring case and the
+ * spaces around it, first those whose name or ID is the search. Every Item
+ * while the search is empty.
+ */
+export function searchItems(items: Item[], search: string): Item[] {
+	const searched = search.trim().toLowerCase();
+	if (searched === "") return items;
+	const texts = (item: Item) =>
+		[displayName(item), item.id].map((text) => text.toLowerCase());
+	const isSearched = (item: Item) => texts(item).includes(searched);
+	return [
+		...items.filter(isSearched),
+		...items.filter(
+			(item) =>
+				!isSearched(item) &&
+				texts(item).some((text) => text.includes(searched)),
+		),
+	];
+}
+
+/**
  * Whether the Bundle has nothing in it to keep. Every Recipe and Target uses
  * listed Items, so a Bundle without Items has neither.
  */
@@ -532,6 +553,13 @@ export function recipesMaking(bundle: Bundle, item: ItemId): number[] {
 	);
 }
 
+/** The indexes of the Recipes that have `item` as an Ingredient, each once. */
+export function recipesUsing(bundle: Bundle, item: ItemId): number[] {
+	return bundle.recipes.flatMap((recipe, index) =>
+		ingredientItems(recipe).includes(item) ? [index] : [],
+	);
+}
+
 /**
  * The index of the Item's Default Recipe: the first Recipe that makes it,
  * until the player chooses one. Missing when no Recipe makes it.
@@ -573,26 +601,6 @@ export function setDefaultRecipe(
 		items: bundle.items.map((listed) =>
 			listed.id === item ? withChosenRecipe(listed, recipe) : listed,
 		),
-	};
-}
-
-/**
- * The Output Items of the Recipe at index `recipe` that more than one Recipe
- * makes, so they have a Default Recipe to choose: the ones it is the Default
- * Recipe for, and the others.
- */
-export function choosableOutputs(
-	bundle: Bundle,
-	recipe: number,
-): { defaultFor: ItemId[]; notDefaultFor: ItemId[] } {
-	const outputs = bundle.recipes[recipe]?.outputs ?? [];
-	const choosable = [...new Set(outputs.map(({ item }) => item))].filter(
-		(item) => recipesMaking(bundle, item).length > 1,
-	);
-	const isDefault = (item: ItemId) => defaultRecipe(bundle, item) === recipe;
-	return {
-		defaultFor: choosable.filter(isDefault),
-		notDefaultFor: choosable.filter((item) => !isDefault(item)),
 	};
 }
 

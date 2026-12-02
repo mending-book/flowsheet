@@ -124,6 +124,21 @@ describe("solving a Flowsheet in total mode", () => {
 		});
 	});
 
+	it("needs no Input for a Recipe without Ingredients", () => {
+		const cobblestone = "minecraft:cobblestone";
+		const generator = recipe("Cobblestone Generator", [], [[cobblestone, 1]]);
+		const bundle = bundleOf([generator], {
+			targets: [target([cobblestone, 1], 64)],
+			processes: [fills(0, [cobblestone, 1], [])],
+		});
+
+		expect(show(solveFirst(bundle))).toEqual({
+			runs: ["64"],
+			inputs: [],
+			leftovers: [],
+		});
+	});
+
 	it("leaves an Output that nothing draws over in its own Stream", () => {
 		const water = "minecraft:water";
 		const hydrogen = "mekanism:hydrogen";
