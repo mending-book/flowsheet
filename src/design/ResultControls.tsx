@@ -1,67 +1,44 @@
-import { type ReactNode, useId, useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-	addDraw,
 	type Bundle,
-	type Connection,
-	carries,
 	changeConnections,
 	changeFlowsheet,
-	defaultRecipe,
-	disconnect,
-	drawFrom,
 	expandIngredient,
 	expandItem,
 	type Flowsheet,
 	type FlowsheetChange,
 	firstStream,
-	fixedAmount,
 	fixProcess,
 	fixStream,
 	type InputPlace,
 	type ItemId,
 	ingredientItems,
 	isAtIngredient,
-	isPutInto,
-	moveDraw,
-	outputStream,
 	outputStreams,
 	type ProcessFix,
-	parseFixedAmount,
+	type ProcessIngredient,
 	processesRemovedWith,
 	type Recipe,
-	recipesMaking,
+	recipeChoices,
+	remakeIngredient,
 	removeProcess,
+	removeTargetsOf,
 	type Stream,
-	setOutputStream,
-	streamKey,
 	streamsOfItem,
 	type Target,
-	type Way,
 } from "../bundle";
-import { approximately, fieldAmount, formatAmount } from "../format";
+import { formatAmount } from "../format";
 import type { Fraction } from "../fraction";
-import {
-	type IngredientAmount,
-	madePerRun,
-	type ProcessResult,
-	type StreamAmount,
-	type StreamBalance,
-} from "../solver/solve";
-import {
-	buttonClass,
-	fieldClass,
-	primaryButtonClass,
-	problemClass,
-} from "../styles";
-import { UnitSuffix } from "../UnitSuffix";
+import type { IngredientAmount, StreamAmount } from "../solver/solve";
+import { buttonClass, fieldClass, primaryButtonClass } from "../styles";
 import type { Edit } from "../url/useBundleInUrl";
 import { useItemText } from "../useItemText";
 import { chosenStream, type StreamChoice, StreamSelect } from "./StreamSelect";
 
 /*
  * What the workspace shows and offers for the open Flowsheet's results,
- * the same in the lists and in the graph.
+ * the same in the left panel and in the graph.
  */
 
 /** What the player can do with the open Flowsheet's results. */
@@ -76,6 +53,13 @@ export interface ResultActions {
 		draws: Record<ItemId, number>,
 	) => void;
 	/**
+	 * Makes `ingredient` with the Recipe at index `recipe` in place of the
+	 * Streams it draws from (`remakeIngredient`). When that leaves Processes
+	 * leading to no Target, asks the player first, naming them. Says whether
+	 * the player went ahead.
+	 */
+	remake: (ingredient: ProcessIngredient, recipe: number) => boolean;
+	/**
 	 * Changes the Flowsheet's connections or Targets by `change`, which keeps
 	 * its Processes in their places. When that leaves Processes leading to no
 	 * Target, asks the player first, naming them, and removes them too. Says
@@ -83,9 +67,14 @@ export interface ResultActions {
 	 */
 	reconnect: (change: FlowsheetChange) => boolean;
 	/**
-	 * Asks the player first, naming the Processes the removal takes with it,
-	 * then removes the Process at `index` and every Process that then no longer
-	 * leads to a Target. Says whether the player went ahead.
+	 * Removes the Targets that take from `stream`, and the Processes that then
+	 * lead to no Target, without asking: a Target can be added again.
+	 */
+	removeTarget: (stream: Stream) => void;
+	/**
+	 * Asks the player once, naming the Processes that go, then removes the
+	 * Process at `index` and every Process that then no longer leads to a
+	 * Target. Says whether the player went ahead.
 	 */
 	remove: (index: number) => boolean;
 	/** Fixes the Process at `index` at its Runs, or in rate mode at the rate of one of its Outputs; null unfixes it. */
@@ -105,6 +94,14 @@ export function useResultActions(
 	const { processName } = useResultText(bundle, flowsheet);
 	const change = (change: FlowsheetChange) =>
 		edit((bundle) => changeFlowsheet(bundle, at, change));
+	/** Whether the player goes ahead with a change that removes the Processes at `removed`, asking only when some go. */
+	const goesAhead = (removed: number[]) =>
+		removed.length === 0 ||
+		window.confirm(
+			t("design.confirmCutOff", {
+				processes: removed.map(processName).join(", "),
+			}),
+		);
 
 	return {
 		expand: (input, recipe, draws) =>
@@ -113,32 +110,32 @@ export function useResultActions(
 					? expandIngredient(bundle, at, input, recipe, draws)
 					: expandItem(bundle, at, input, recipe, draws),
 			),
+		remake: (ingredient, recipe) => {
+			const { removed } = remakeIngredient(bundle, at, ingredient, recipe);
+			if (!goesAhead(removed)) return false;
+			edit((bundle) => remakeIngredient(bundle, at, ingredient, recipe).bundle);
+			return true;
+		},
 		reconnect: (reconnection) => {
 			const { removed } = changeConnections(flowsheet, reconnection);
-			if (
-				removed.length > 0 &&
-				!window.confirm(
-					t("design.confirmCutOff", {
-						processes: removed.map(processName).join(", "),
-					}),
-				)
-			) {
-				return false;
-			}
+			if (!goesAhead(removed)) return false;
 			change(
 				(flowsheet) => changeConnections(flowsheet, reconnection).flowsheet,
 			);
 			return true;
 		},
+		removeTarget: (stream) =>
+			change(
+				(flowsheet) =>
+					changeConnections(flowsheet, (flowsheet) =>
+						removeTargetsOf(flowsheet, stream),
+					).flowsheet,
+			),
 		remove: (index) => {
-			const others = processesRemovedWith(flowsheet, index)
-				.filter((removed) => removed !== index)
-				.map(processName);
+			const going = processesRemovedWith(flowsheet, index).map(processName);
 			const question = [
-				t("design.confirmRemoveProcess", { process: processName(index) }),
-				...(others.length > 0
-					? [t("design.alsoRemoved", { processes: others.join(", ") })]
-					: []),
+				t("graph.confirmRemoveProcess"),
+				t("graph.processesGoing", { processes: going.join(", ") }),
 			].join("\n\n");
 			if (!window.confirm(question)) return false;
 			edit((bundle) =>
@@ -170,15 +167,17 @@ export function useResultText(bundle: Bundle, flowsheet: Flowsheet) {
 
 	/**
 	 * The Process at `index`, named by its Recipe's Machine and the Streams
-	 * its Outputs go into, as two Processes can use the same Recipe: Crafting
-	 * Table → Stick 1.
+	 * its Outputs go into, each shown by its Item's name as the graph shows
+	 * it: Crafting Table → Stick.
 	 */
 	const processName = (index: number) => {
 		const process = flowsheet.processes[index];
 		if (!process) throw new Error(`No Process ${index}`);
 		return t("design.processName", {
 			machine: recipeAt(bundle, process.recipe).machine,
-			streams: outputStreams(flowsheet, index).map(streamName).join(" + "),
+			outputs: outputStreams(flowsheet, index)
+				.map(({ item }) => nameOf(item))
+				.join(" + "),
 		});
 	};
 
@@ -192,7 +191,7 @@ export function useResultText(bundle: Bundle, flowsheet: Flowsheet) {
 
 	/**
 	 * An amount gathered at an Ingredient that draws from no Stream, such as
-	 * `2 × Stick for Crafting Table → Wooden Pickaxe 1`: in rate mode, per the
+	 * `2 × Stick for Crafting Table → Wooden Pickaxe`: in rate mode, per the
 	 * rate unit.
 	 */
 	const gatheredText = ({ process, item, amount }: IngredientAmount) =>
@@ -201,7 +200,7 @@ export function useResultText(bundle: Bundle, flowsheet: Flowsheet) {
 			process: processName(process),
 		});
 
-	/** An Input, such as `Stick 1` or `Stick for Crafting Table → Wooden Pickaxe 1`. */
+	/** An Input, such as `Stick 1` or `Stick for Crafting Table → Wooden Pickaxe`. */
 	const inputName = (input: InputPlace) =>
 		isAtIngredient(input)
 			? t("design.ingredientFor", {
@@ -280,7 +279,7 @@ export function MakeInput({
 		choices: Map<ItemId, StreamChoice>;
 	} | null>(null);
 	const { streams } = flowsheet;
-	const chosen = defaultRecipe(bundle, input.item);
+	const [chosen, ...others] = recipeChoices(bundle, input.item);
 	if (chosen === undefined) return null;
 
 	const recipeTextAt = (index: number) => recipeText(recipeAt(bundle, index));
@@ -307,9 +306,7 @@ export function MakeInput({
 			<MakeWith
 				itemName={inputName(input)}
 				recipe={{ index: chosen, text: recipeTextAt(chosen) }}
-				others={recipesMaking(bundle, input.item)
-					.filter((index) => index !== chosen)
-					.map((index) => ({ index, text: recipeTextAt(index) }))}
+				others={others.map((index) => ({ index, text: recipeTextAt(index) }))}
 				onMake={pick}
 			/>
 			{picked !== null && (
@@ -430,339 +427,6 @@ function MakeWith({
 }
 
 /**
- * The connections of the Process at `index`, which the player can change:
- * the Streams each Ingredient draws from, which can be several, and the
- * Stream each Output goes into, each another Stream of its Item or a new
- * one. A connection to an Item the Recipe no longer has shows as invalid,
- * and the player can remove it.
- */
-export function ProcessConnections({
-	bundle,
-	flowsheet,
-	index,
-	onReconnect,
-}: {
-	bundle: Bundle;
-	flowsheet: Flowsheet;
-	index: number;
-	onReconnect: ResultActions["reconnect"];
-}) {
-	const process = flowsheet.processes[index];
-	if (!process) throw new Error(`No Process ${index}`);
-	const recipe = recipeAt(bundle, process.recipe);
-	const { items, recipes } = bundle;
-	const { streams } = flowsheet;
-	const itemsOf = (uses: { item: ItemId }[]) => [
-		...new Set(uses.map(({ item }) => item)),
-	];
-	const own = (connections: Connection[]) =>
-		connections.filter((connection) => connection.process === index);
-	const invalid = (way: Way) =>
-		own(flowsheet[way])
-			.filter(({ item }) => !carries(recipe, way, item))
-			.map((connection) => ({ way, connection }));
-
-	return (
-		<div className="space-y-1">
-			{itemsOf(recipe.ingredients).map((item) => (
-				<IngredientStreams
-					key={item}
-					process={index}
-					item={item}
-					draws={own(flowsheet.draws).filter((draw) => draw.item === item)}
-					items={items}
-					streams={streams}
-					onReconnect={onReconnect}
-					onRemove={(draw) =>
-						onReconnect((flowsheet) =>
-							disconnect(flowsheet, recipes, "draws", draw),
-						)
-					}
-				/>
-			))}
-			{itemsOf(recipe.outputs).map((item) => (
-				<OutputStream
-					key={item}
-					item={item}
-					items={items}
-					streams={streams}
-					stream={outputStream(flowsheet, index, item)?.stream}
-					onChoose={(choice) =>
-						onReconnect((flowsheet) =>
-							setOutputStream(flowsheet, index, {
-								item,
-								stream: chosenStream(choice, flowsheet.streams, item),
-							}),
-						)
-					}
-				/>
-			))}
-			{[...invalid("draws"), ...invalid("puts")].map(({ way, connection }) => (
-				<InvalidConnection
-					key={`${way} ${streamKey(connection)}`}
-					way={way}
-					connection={connection}
-					items={items}
-					onRemove={() =>
-						onReconnect((flowsheet) =>
-							disconnect(flowsheet, recipes, way, connection),
-						)
-					}
-				/>
-			))}
-		</div>
-	);
-}
-
-/**
- * The Streams one Ingredient of the Process at `process` draws from: each can
- * be changed to another Stream of its Item or a new one, and removed. One that
- * draws from no Stream is gathered (ADR-0010). The Ingredient can draw from
- * one more.
- */
-function IngredientStreams({
-	process,
-	item,
-	draws,
-	items,
-	streams,
-	onReconnect,
-	onRemove,
-}: {
-	process: number;
-	/** The Ingredient's Item. */
-	item: ItemId;
-	/** Each Stream it draws from, in the order it was connected. */
-	draws: Connection[];
-	items: Bundle["items"];
-	streams: Stream[];
-	onReconnect: ResultActions["reconnect"];
-	onRemove: (draw: Connection) => void;
-}) {
-	const { t } = useTranslation();
-	const { nameOf, streamName } = useItemText(items);
-	const id = useId();
-	const name = nameOf(item);
-	const gathered = draws.length === 0;
-	const drawn = new Set(draws.map(streamKey));
-	const others = streamsOfItem(streams, item).filter(
-		(stream) => !drawn.has(streamKey(stream)),
-	);
-
-	return (
-		<div className="flex flex-wrap items-center gap-2 text-sm">
-			<span>
-				{gathered
-					? t("design.ingredientGathered", { item: name })
-					: t("design.ingredientDrawsFrom", { item: name })}
-			</span>
-			{draws.map((draw) => (
-				<span key={draw.stream} className="flex items-center gap-1">
-					<StreamSelect
-						id={`${id}-${draw.stream}`}
-						label={t("design.ingredientStreamOf", { item: name })}
-						item={item}
-						items={items}
-						streams={streams}
-						value={draw.stream}
-						onChange={(choice) =>
-							onReconnect((flowsheet) =>
-								moveDraw(
-									flowsheet,
-									draw,
-									chosenStream(choice, flowsheet.streams, item),
-								),
-							)
-						}
-						className={`${fieldClass()} max-w-full`}
-					/>
-					<button
-						type="button"
-						onClick={() => onRemove(draw)}
-						aria-label={t("design.stopDrawingFrom", {
-							item: name,
-							stream: streamName(draw),
-						})}
-						className={buttonClass}
-					>
-						{t("design.remove")}
-					</button>
-				</span>
-			))}
-			<select
-				value=""
-				onChange={({ target }) => {
-					const choice = target.value === "new" ? "new" : Number(target.value);
-					onReconnect((flowsheet) =>
-						addDraw(flowsheet, {
-							process,
-							item,
-							stream: chosenStream(choice, flowsheet.streams, item),
-						}),
-					);
-				}}
-				aria-label={
-					gathered
-						? t("design.drawIngredientFromOf", { item: name })
-						: t("design.alsoDrawFromOf", { item: name })
-				}
-				className={`${fieldClass()} max-w-full`}
-			>
-				<option value="" disabled>
-					{gathered ? t("design.drawFrom") : t("design.alsoDrawFrom")}
-				</option>
-				{others.map((stream) => (
-					<option key={stream.stream} value={stream.stream}>
-						{streamName(stream)}
-					</option>
-				))}
-				<option value="new">{t("design.newStream")}</option>
-			</select>
-		</div>
-	);
-}
-
-/** The Stream of `item` that one Output goes into, which the player can change. */
-function OutputStream({
-	item,
-	items,
-	streams,
-	stream,
-	onChoose,
-}: {
-	/** The Output's Item. */
-	item: ItemId;
-	items: Bundle["items"];
-	streams: Stream[];
-	/** The number of the Stream it goes into, if it goes into one. */
-	stream: number | undefined;
-	onChoose: (choice: StreamChoice) => void;
-}) {
-	const { t } = useTranslation();
-	const { nameOf } = useItemText(items);
-	const id = useId();
-
-	return (
-		<div className="flex flex-wrap items-center gap-2 text-sm">
-			<label htmlFor={id}>
-				{t("design.outputGoesInto", { item: nameOf(item) })}
-			</label>
-			<StreamSelect
-				id={id}
-				item={item}
-				items={items}
-				streams={streams}
-				value={stream ?? "new"}
-				onChange={onChoose}
-				className={`${fieldClass()} max-w-full`}
-			/>
-		</div>
-	);
-}
-
-/** A connection to an Item the Recipe no longer has, which carries nothing until the player removes it. */
-function InvalidConnection({
-	way,
-	connection,
-	items,
-	onRemove,
-}: {
-	way: Way;
-	connection: Connection;
-	items: Bundle["items"];
-	onRemove: () => void;
-}) {
-	const { t } = useTranslation();
-	const { nameOf, streamName } = useItemText(items);
-	const values = {
-		item: nameOf(connection.item),
-		stream: streamName(connection),
-	};
-
-	return (
-		<div className="flex flex-wrap items-center gap-2 text-sm text-danger">
-			<span>
-				{way === "draws"
-					? t("design.invalidDraw", values)
-					: t("design.invalidPut", values)}
-			</span>
-			<button
-				type="button"
-				onClick={onRemove}
-				aria-label={t("design.removeConnectionTo", values)}
-				className={buttonClass}
-			>
-				{t("design.remove")}
-			</button>
-		</div>
-	);
-}
-
-/**
- * What the player can do with a Stream that something draws from or a Target
- * takes from: move all of that onto another Stream of its Item at once, and
- * make it with a Recipe, which adds a Process that puts into it, also when one
- * does already. A Stream nothing takes from offers neither: a Process added
- * for it would lead to no Target.
- */
-export function StreamActions({
-	bundle,
-	flowsheet,
-	stream,
-	actions,
-	className = "",
-}: {
-	bundle: Bundle;
-	flowsheet: Flowsheet;
-	stream: Stream;
-	actions: ResultActions;
-	className?: string;
-}) {
-	const { t } = useTranslation();
-	const { streamName } = useItemText(bundle.items);
-	const key = streamKey(stream);
-	const others = streamsOfItem(flowsheet.streams, stream.item).filter(
-		(other) => streamKey(other) !== key,
-	);
-	const drawn = [...flowsheet.targets, ...flowsheet.draws].some(
-		(use) => streamKey(use) === key,
-	);
-	if (!drawn) return null;
-
-	return (
-		<div className={`space-y-1 ${className}`}>
-			{others.length > 0 && (
-				<select
-					value=""
-					onChange={({ target }) =>
-						actions.reconnect((flowsheet) =>
-							drawFrom(flowsheet, stream, Number(target.value)),
-						)
-					}
-					aria-label={t("design.drawFromOf", { stream: streamName(stream) })}
-					className={`${fieldClass()} max-w-full text-sm`}
-				>
-					<option value="" disabled>
-						{t("design.drawFrom")}
-					</option>
-					{others.map((other) => (
-						<option key={other.stream} value={other.stream}>
-							{streamName(other)}
-						</option>
-					))}
-				</select>
-			)}
-			<MakeInput
-				bundle={bundle}
-				flowsheet={flowsheet}
-				input={stream}
-				onExpand={actions.expand}
-			/>
-		</div>
-	);
-}
-
-/**
  * The Stream a Target takes from, which the player can change to another
  * Stream of its Item or a new one.
  */
@@ -799,263 +463,5 @@ export function TargetStream({
 				className={`${fieldClass()} max-w-full`}
 			/>
 		</span>
-	);
-}
-
-/** Removes a Process, named by `name`, once the player confirms. */
-export function RemoveProcessButton({
-	name,
-	onRemove,
-}: {
-	name: string;
-	onRemove: () => void;
-}) {
-	const { t } = useTranslation();
-	return (
-		<button
-			type="button"
-			onClick={onRemove}
-			aria-label={t("design.removeProcessOf", { process: name })}
-			className={buttonClass}
-		>
-			{t("design.remove")}
-		</button>
-	);
-}
-
-/**
- * A Fixed amount the player can set in place of the worked-out one, which
- * shows as the placeholder while nothing is fixed. A change applies as soon
- * as it is valid; an amount that isn't is shown with its problem until the
- * field loses focus, and then goes back to the fixed amount. Emptying the
- * field, or Unfix, unfixes it.
- */
-function FixedAmountField({
-	label,
-	ariaLabel,
-	unfixLabel,
-	fixed,
-	worked,
-	whole,
-	before,
-	after,
-	onChange,
-}: {
-	label: string;
-	/** The field's accessible name, which says what it fixes. */
-	ariaLabel: string;
-	/** The Unfix button's accessible name. */
-	unfixLabel: string;
-	fixed: Fraction | undefined;
-	/** The worked-out amount. */
-	worked: Fraction;
-	/** Whether the amount must be a whole number. */
-	whole: boolean;
-	/** What comes between the label and the field, such as what it is an amount of. */
-	before?: ReactNode;
-	/** What follows the field, such as the unit. */
-	after?: ReactNode;
-	onChange: (amount: Fraction | null) => void;
-}) {
-	const { t } = useTranslation();
-	const id = useId();
-	const [typed, setTyped] = useState<string | null>(null);
-	const problem =
-		typed !== null && typed.trim() !== "" && !parseFixedAmount(typed, whole);
-	const fieldValue = fixed ? fieldAmount(fixed) : null;
-
-	return (
-		<div className="text-sm">
-			<div className="flex flex-wrap items-center gap-2">
-				<label htmlFor={id} className="font-medium">
-					{label}
-				</label>
-				{before}
-				<span className="flex items-center gap-1">
-					{fieldValue?.approximate && typed === null && (
-						<span>{approximately}</span>
-					)}
-					<input
-						id={id}
-						type="number"
-						min={0}
-						step={whole ? 1 : "any"}
-						inputMode={whole ? "numeric" : "decimal"}
-						value={typed ?? fieldValue?.text ?? ""}
-						placeholder={formatAmount(worked)}
-						onChange={(event) => {
-							const text = event.target.value;
-							setTyped(text);
-							if (text.trim() === "") onChange(null);
-							else {
-								const amount = parseFixedAmount(text, whole);
-								if (amount) onChange(amount);
-							}
-						}}
-						onBlur={() => setTyped(null)}
-						aria-label={ariaLabel}
-						aria-invalid={problem}
-						aria-describedby={problem ? `${id}-problem` : undefined}
-						className={`${fieldClass(problem)} w-24`}
-					/>
-					{after}
-				</span>
-				{fixed && (
-					<button
-						type="button"
-						onClick={() => {
-							setTyped(null);
-							onChange(null);
-						}}
-						aria-label={unfixLabel}
-						className={buttonClass}
-					>
-						{t("design.unfix")}
-					</button>
-				)}
-			</div>
-			{problem && (
-				<p id={`${id}-problem`} className={problemClass}>
-					{whole ? t("design.needsWhole") : t("design.needsNumber")}
-				</p>
-			)}
-		</div>
-	);
-}
-
-/**
- * The Fixed amount of the Process at `index`: its Runs in total mode; in rate
- * mode how much of one of its Outputs it makes per the rate unit. When its
- * Recipe has several Outputs, the player picks which; picking another while
- * it is fixed keeps its Runs.
- */
-export function ProcessFixField({
-	bundle,
-	flowsheet,
-	index,
-	result,
-	onFix,
-}: {
-	bundle: Bundle;
-	flowsheet: Flowsheet;
-	index: number;
-	result: ProcessResult;
-	onFix: ResultActions["fixProcess"];
-}) {
-	const { t } = useTranslation();
-	const { nameOf, nameAndIdOf, unitOf } = useItemText(bundle.items);
-	const { per, processName } = useResultText(bundle, flowsheet);
-	/** The Output the player picked to fix the rate of, while none is fixed. */
-	const [picked, setPicked] = useState<ItemId | null>(null);
-	const process = flowsheet.processes[index];
-	if (!process) throw new Error(`No Process ${index}`);
-	const recipe = recipeAt(bundle, process.recipe);
-	const name = processName(index);
-	const unfixLabel = t("design.unfixOf", { name });
-	const { fixed } = process;
-
-	if (!per) {
-		return (
-			<FixedAmountField
-				label={t("design.fixedRuns")}
-				ariaLabel={t("design.fixedRunsOf", { process: name })}
-				unfixLabel={unfixLabel}
-				fixed={fixed && "runs" in fixed ? fixed.runs : undefined}
-				worked={result.runs}
-				whole
-				onChange={(runs) => onFix(index, runs && { runs })}
-			/>
-		);
-	}
-
-	const outputs = [...new Set(recipe.outputs.map(({ item }) => item))];
-	const fixedRate = fixed && "rate" in fixed ? fixed : null;
-	const output = fixedRate?.output ?? picked ?? outputs[0];
-	if (output === undefined) return null;
-	/** How much of `item` the Process makes per the rate unit, as worked out. */
-	const rateOf = (item: ItemId) => result.runs.times(madePerRun(recipe, item));
-
-	return (
-		<FixedAmountField
-			label={t("design.fixedOutput")}
-			ariaLabel={t("design.fixedOutputOf", {
-				item: nameOf(output),
-				process: name,
-			})}
-			unfixLabel={unfixLabel}
-			fixed={fixedRate?.rate}
-			worked={rateOf(output)}
-			whole={false}
-			before={
-				outputs.length > 1 ? (
-					<select
-						value={output}
-						onChange={({ target: { value: item } }) => {
-							setPicked(item);
-							if (fixedRate) onFix(index, { output: item, rate: rateOf(item) });
-						}}
-						aria-label={t("design.fixedOutputItemOf", { process: name })}
-						className={`${fieldClass()} max-w-48`}
-					>
-						{outputs.map((item) => (
-							<option key={item} value={item}>
-								{nameAndIdOf(item)}
-							</option>
-						))}
-					</select>
-				) : (
-					<span>{nameOf(output)}</span>
-				)
-			}
-			after={
-				<>
-					<UnitSuffix unit={unitOf(output)} />
-					<span>{per}</span>
-				</>
-			}
-			onChange={(rate) => onFix(index, rate && { output, rate })}
-		/>
-	);
-}
-
-/**
- * The Fixed amount of a Stream: how much it gets from the Processes that put
- * into it, in rate mode per the rate unit. Shows nothing for a Stream that no
- * Process puts into.
- */
-export function StreamFixField({
-	bundle,
-	flowsheet,
-	balance,
-	onFix,
-}: {
-	bundle: Bundle;
-	flowsheet: Flowsheet;
-	balance: StreamBalance;
-	onFix: ResultActions["fixStream"];
-}) {
-	const { t } = useTranslation();
-	const { streamName, unitOf } = useItemText(bundle.items);
-	const { per } = useResultText(bundle, flowsheet);
-	const stream = { item: balance.item, stream: balance.stream };
-	if (!isPutInto(flowsheet, stream)) return null;
-	const name = streamName(stream);
-
-	return (
-		<FixedAmountField
-			label={t("design.fixedAmount")}
-			ariaLabel={t("design.fixedAmountOf", { stream: name })}
-			unfixLabel={t("design.unfixOf", { name })}
-			fixed={fixedAmount(flowsheet, stream)}
-			worked={balance.made}
-			whole={flowsheet.mode === "total"}
-			after={
-				<>
-					<UnitSuffix unit={unitOf(balance.item)} />
-					{per && <span>{per}</span>}
-				</>
-			}
-			onChange={(amount) => onFix(stream, amount)}
-		/>
 	);
 }

@@ -6,16 +6,27 @@ import {
 	NodeToolbar,
 	Position,
 } from "@xyflow/react";
-import { type CSSProperties, createContext, useContext } from "react";
+import {
+	type CSSProperties,
+	createContext,
+	type ReactNode,
+	useContext,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { Bundle, Flowsheet, ItemId } from "../bundle";
 import { formatAmount } from "../format";
 import type { Fraction } from "../fraction";
-import { BullseyeGlyph } from "../glyphs";
+import { BullseyeGlyph, RemoveGlyph } from "../glyphs";
 import { IconTile } from "../IconTile";
 import { machineIcon } from "../icon";
 import { useItemText } from "../useItemText";
-import { type GraphNode, gatherPort, pillPorts, type Row } from "./graph";
+import {
+	type GraphNode,
+	gatherPort,
+	type Port,
+	pillPorts,
+	type Row,
+} from "./graph";
 import {
 	cardHeaderHeight,
 	cardPadding,
@@ -50,8 +61,39 @@ export const nothingHovered: Hover = { item: null, pill: null };
 
 export const HoverContext = createContext<Hover>(nothingHovered);
 
-/** How much shows of what isn't of the highlighted Item. */
-const faded = 0.25;
+/** A line being dragged: the port it comes from, and the port of each node that can take it, by the node's ID. */
+export interface Drag {
+	from: Port;
+	takes: Map<string, string>;
+}
+
+/** The node of the graph of one kind. */
+export type NodeOf<Kind extends GraphNode["kind"]> = Extract<
+	GraphNode,
+	{ kind: Kind }
+>;
+
+/** What the player is doing in the graph, as its nodes and lines show it. */
+export interface Editing {
+	/** The ID of the node or line the player selected, if any. */
+	selected: string | null;
+	/** The line the player is dragging, if any. */
+	drag: Drag | null;
+	/** Removes what is selected, asking first where removing it asks. */
+	removeSelected: () => void;
+	/** Shows the Recipes that make what `tag` gathers, under the tag, which is at `anchor` on the screen. */
+	openMake: (tag: NodeOf<"gather">, anchor: DOMRect) => void;
+}
+
+export const EditingContext = createContext<Editing>({
+	selected: null,
+	drag: null,
+	removeSelected: () => {},
+	openMake: () => {},
+});
+
+/** How much shows of what isn't of the highlighted Item, or can't take the line being dragged. */
+export const faded = 0.25;
 
 /** How much shows of a card with a row of the highlighted Item. */
 const fadedUsing = 0.35;
@@ -61,11 +103,23 @@ export function shownFor(hovered: ItemId | null, item: ItemId): number {
 	return hovered === null || hovered === item ? 1 : faded;
 }
 
-/** The node of the graph of one kind. */
-type NodeOf<Kind extends GraphNode["kind"]> = Extract<
-	GraphNode,
-	{ kind: Kind }
->;
+/**
+ * How much shows of the node `id`: `highlighted`, how much shows of it while
+ * the pointer highlights an Item, except while a line is dragged, when only
+ * where it comes from and what can take it show in full.
+ */
+function useShown(id: string, highlighted: number): number {
+	const { drag } = useContext(EditingContext);
+	if (!drag) return highlighted;
+	return drag.from.node === id || drag.takes.has(id) ? 1 : faded;
+}
+
+/** The look of a selected card or pill: a blue outline just outside it. */
+function selectedStyle(selected: boolean): CSSProperties {
+	return selected
+		? { outline: "2px solid var(--color-accent)", outlineOffset: 4 }
+		: {};
+}
 
 type BoxProps<Kind extends GraphNode["kind"]> = { node: NodeOf<Kind> } & Drawn;
 
@@ -84,20 +138,26 @@ export function NodeBox({ data: { node, ...drawn } }: NodeProps<FlowNode>) {
 /**
  * A Process: its Machine and Runs, then a row for each Ingredient on the
  * left and each Output on the right, each with what the Process draws or
- * makes in all. Each row has a port in its Item's color on the card's edge.
+ * makes in all. Each row has a port in its Item's color on the card's edge,
+ * which a line can be dragged from. Selected, it has a × that removes it.
  */
 function ProcessCard({ node, bundle, flowsheet }: BoxProps<"process">) {
 	const { t } = useTranslation();
 	const { item: hovered } = useContext(HoverContext);
+	const { selected, drag, removeSelected } = useContext(EditingContext);
 	const { iconOf } = useItemText(bundle.items);
-	const { runsText } = useResultText(bundle, flowsheet);
-	const { index, machine, runs, ingredients, outputs } = node;
-	const opacity =
+	const { runsText, processName } = useResultText(bundle, flowsheet);
+	const { id, index, machine, runs, ingredients, outputs } = node;
+	const opacity = useShown(
+		id,
 		hovered === null
 			? 1
 			: [...ingredients, ...outputs].some(({ item }) => item === hovered)
 				? fadedUsing
-				: faded;
+				: faded,
+	);
+	const isSelected = selected === id;
+	const dropPort = drag?.takes.get(id);
 	const runsShort =
 		flowsheet.mode === "rate"
 			? t("graph.runsPer", {
@@ -107,19 +167,23 @@ function ProcessCard({ node, bundle, flowsheet }: BoxProps<"process">) {
 			: t("graph.runs", { runs: formatAmount(runs) });
 
 	const port = (row: Row, index: number, type: HandleType) => {
-		const highlighted = row.item === hovered;
+		const highlighted = row.item === hovered && !drag;
+		const y = rowPortY(index);
 		return (
 			<PortDot
 				key={row.port}
 				id={row.port}
 				type={type}
-				y={rowPortY(index)}
+				y={y}
 				color={
 					row.invalid ? "var(--color-danger-line)" : iconOf(row.item).color
 				}
+				connectable={!row.invalid}
 				highlighted={highlighted}
 				opacity={highlighted ? 1 : opacity}
-			/>
+			>
+				{dropPort === row.port && <DropRing y={y} />}
+			</PortDot>
 		);
 	};
 
@@ -127,7 +191,7 @@ function ProcessCard({ node, bundle, flowsheet }: BoxProps<"process">) {
 		<>
 			<div
 				className="min-w-[200px] rounded-xl border border-line bg-surface shadow-card transition-opacity"
-				style={{ opacity }}
+				style={{ opacity, ...selectedStyle(isSelected) }}
 			>
 				<div
 					className="flex items-center gap-2 border-b border-line pr-3 pl-2.5"
@@ -176,6 +240,12 @@ function ProcessCard({ node, bundle, flowsheet }: BoxProps<"process">) {
 			</div>
 			{ingredients.map((row, i) => port(row, i, "target"))}
 			{outputs.map((row, i) => port(row, i, "source"))}
+			{isSelected && (
+				<RemoveMark
+					label={t("graph.removeProcessOf", { process: processName(index) })}
+					onRemove={removeSelected}
+				/>
+			)}
 		</>
 	);
 }
@@ -220,42 +290,101 @@ function RowText({
 	);
 }
 
-/** A port on a card's edge: a dot in its Item's color, ringed in white, bigger while its Item is highlighted. */
+/**
+ * A port on a card's edge: a dot in its Item's color, ringed in white, bigger
+ * while its Item is highlighted. A line can be dragged from it, and dropped
+ * on it, unless it carries nothing. What follows it, such as a ring for a
+ * line it can take, is drawn over it.
+ */
 function PortDot({
 	id,
 	type,
 	y,
 	color,
+	connectable,
 	highlighted,
 	opacity,
+	children,
 }: {
 	id: string;
 	type: HandleType;
 	y: number;
 	color: string;
+	connectable: boolean;
 	highlighted: boolean;
 	opacity: number;
+	children?: ReactNode;
 }) {
 	const left = type === "target";
 	return (
-		<Handle
-			id={id}
-			type={type}
-			position={left ? Position.Left : Position.Right}
-			isConnectable={false}
+		<>
+			<Handle
+				id={id}
+				type={type}
+				position={left ? Position.Left : Position.Right}
+				isConnectable={connectable}
+				style={{
+					top: y,
+					width: 12,
+					height: 12,
+					minWidth: 0,
+					minHeight: 0,
+					background: color,
+					border: "2px solid var(--color-surface)",
+					opacity,
+					transform: `translate(${left ? "-50%" : "50%"}, -50%) scale(${highlighted ? 1.3 : 1})`,
+					transition: "transform 150ms, opacity 150ms",
+				}}
+			/>
+			{children}
+		</>
+	);
+}
+
+/**
+ * The ring around a port that can take the line being dragged, on the left
+ * edge of its node, where lines come in.
+ */
+function DropRing({ y }: { y: number }) {
+	return (
+		<span
+			aria-hidden="true"
+			className="pointer-events-none absolute size-[22px] rounded-full border-[2.5px] border-drop"
 			style={{
 				top: y,
-				width: 12,
-				height: 12,
-				minWidth: 0,
-				minHeight: 0,
-				background: color,
-				border: "2px solid var(--color-surface)",
-				opacity,
-				transform: `translate(${left ? "-50%" : "50%"}, -50%) scale(${highlighted ? 1.3 : 1})`,
-				transition: "transform 150ms, opacity 150ms",
+				left: 0,
+				transform: "translate(-50%, -50%)",
+				backgroundColor:
+					"color-mix(in srgb, var(--color-drop) 15%, transparent)",
 			}}
 		/>
+	);
+}
+
+/** A red × that removes what is selected, at the top right of its box unless `style` places it elsewhere. */
+export function RemoveMark({
+	label,
+	onRemove,
+	style,
+}: {
+	label: string;
+	onRemove: () => void;
+	style?: CSSProperties;
+}) {
+	return (
+		<button
+			type="button"
+			aria-label={label}
+			title={label}
+			onClick={(event) => {
+				event.stopPropagation();
+				onRemove();
+			}}
+			className="nodrag nopan absolute z-10 flex size-[22px] items-center justify-center rounded-full bg-danger-line text-on-accent shadow-card hover:bg-danger"
+			style={style ?? { top: -2, right: -2, transform: "translate(50%, -50%)" }}
+		>
+			<RemoveGlyph />
+		</button>
 	);
 }
 
@@ -264,17 +393,21 @@ function HiddenPort({
 	id,
 	type,
 	y,
+	connectable,
 }: {
 	id: string;
 	type: HandleType;
 	y: number;
+	/** Whether a dragged line can be dropped on it. */
+	connectable: boolean;
 }) {
 	return (
 		<Handle
 			id={id}
 			type={type}
 			position={type === "target" ? Position.Left : Position.Right}
-			isConnectable={false}
+			isConnectable={connectable}
+			isConnectableStart={false}
 			style={hiddenPortStyle(y)}
 		/>
 	);
@@ -296,28 +429,34 @@ function hiddenPortStyle(y: number): CSSProperties {
 /**
  * A Stream, as a pill in its Item's color with the amount put into it; a
  * Target, as a green pill with the amount wanted. A Leftover hangs under it
- * as a tag. While the pointer is on it, a tooltip breaks it down.
+ * as a tag. While the pointer is on it, a tooltip breaks it down, and a
+ * handle on its right lets the player drag a line from it to an Ingredient.
+ * A selected Target has a × that removes it.
  */
 function StreamPill({ node, bundle, flowsheet }: BoxProps<"stream">) {
 	const { t } = useTranslation();
 	const hover = useContext(HoverContext);
+	const { selected, drag, removeSelected } = useContext(EditingContext);
 	const { nameOf, nameAndIdOf, iconOf } = useItemText(bundle.items);
 	const { quantityText } = useResultText(bundle, flowsheet);
-	const { item, wanted, putIn, leftover } = node;
+	const { id, item, wanted, putIn, leftover } = node;
 	const icon = iconOf(item);
 	const name = nameOf(item);
 	const height = pillHeight(node);
+	const isSelected = wanted !== null && selected === id;
+	const dropPort = drag?.takes.get(id);
+	const opacity = useShown(id, shownFor(hover.item, item));
 
 	return (
 		<div
-			className="flex flex-col transition-opacity"
-			style={{ opacity: shownFor(hover.item, item) }}
+			className="group flex flex-col transition-opacity"
+			style={{ opacity }}
 			title={nameAndIdOf(item)}
 		>
 			{wanted ? (
 				<div
 					className="flex items-center gap-1.5 rounded-full border-2 border-target-line bg-target-soft pr-2 pl-[5px] text-xs font-semibold whitespace-nowrap text-ink"
-					style={{ height }}
+					style={{ height, ...selectedStyle(isSelected) }}
 				>
 					<IconTile icon={icon} size={18} />
 					<span>{name}</span>
@@ -345,10 +484,33 @@ function StreamPill({ node, bundle, flowsheet }: BoxProps<"stream">) {
 					{t("graph.leftoverTag", { amount: quantityText(item, leftover) })}
 				</span>
 			)}
-			<HiddenPort id={pillPorts.in} type="target" y={height / 2} />
-			<HiddenPort id={pillPorts.out} type="source" y={height / 2} />
+			<HiddenPort id={pillPorts.in} type="target" y={height / 2} connectable />
+			<Handle
+				id={pillPorts.out}
+				type="source"
+				isConnectableEnd={false}
+				position={Position.Right}
+				className={drag ? "opacity-0" : "opacity-0 group-hover:opacity-100"}
+				style={{
+					top: height / 2,
+					width: 10,
+					height: 10,
+					minWidth: 0,
+					minHeight: 0,
+					background: "var(--color-surface)",
+					border: "2px solid var(--color-accent)",
+					transition: "opacity 150ms",
+				}}
+			/>
+			{dropPort === pillPorts.in && <DropRing y={height / 2} />}
+			{isSelected && (
+				<RemoveMark
+					label={t("graph.removeTargetOf", { item: name })}
+					onRemove={removeSelected}
+				/>
+			)}
 			<NodeToolbar
-				isVisible={hover.pill === node.id}
+				isVisible={hover.pill === id && !drag}
 				position={Position.Top}
 				offset={8}
 			>
@@ -410,32 +572,48 @@ function StreamTip({ node, bundle, flowsheet }: BoxProps<"stream">) {
 	);
 }
 
-/** What the player gathers: a GATHER tag with its Item's icon and amount. */
+/**
+ * What the player gathers: a GATHER tag with its Item's icon and amount.
+ * Clicking it shows the Recipes that make its Item.
+ */
 function GatherTag({ node, bundle, flowsheet }: BoxProps<"gather">) {
 	const { t } = useTranslation();
 	const { item: hovered } = useContext(HoverContext);
-	const { nameOf, nameAndIdOf, iconOf } = useItemText(bundle.items);
+	const { drag, openMake } = useContext(EditingContext);
+	const { nameOf, iconOf } = useItemText(bundle.items);
 	const { quantityText } = useResultText(bundle, flowsheet);
-	const { item, amount } = node;
+	const { id, item, amount } = node;
+	const name = nameOf(item);
+	const opacity = useShown(id, shownFor(hovered, item));
 	return (
-		<div
-			className="flex items-center gap-1.5 rounded-[11px] border-[1.2px] border-gather-border bg-gather-soft pr-1.5 pl-[5px] transition-opacity"
-			style={{
-				minWidth: tagSize.width,
-				height: tagSize.height,
-				opacity: shownFor(hovered, item),
-			}}
-			title={nameAndIdOf(item)}
-		>
-			<IconTile icon={iconOf(item)} size={16} />
-			<span className="text-[9.5px] font-bold tracking-[0.04em] text-gather-ink">
-				{t("graph.gather")}
-			</span>
-			<span className="sr-only">{nameOf(item)}</span>
-			<span className="ml-auto text-[11.5px] font-bold text-ink">
-				{quantityText(item, amount)}
-			</span>
-			<HiddenPort id={gatherPort} type="source" y={tagSize.height / 2} />
+		<div className="transition-opacity" style={{ opacity }}>
+			<button
+				type="button"
+				onClick={(event) => {
+					event.stopPropagation();
+					openMake(node, event.currentTarget.getBoundingClientRect());
+				}}
+				disabled={!!drag}
+				aria-haspopup="dialog"
+				title={t("graph.makeWith", { item: name })}
+				className="flex items-center gap-1.5 rounded-[11px] border-[1.2px] border-gather-border bg-gather-soft pr-1.5 pl-[5px] hover:border-gather-line"
+				style={{ minWidth: tagSize.width, height: tagSize.height }}
+			>
+				<IconTile icon={iconOf(item)} size={16} />
+				<span className="text-[9.5px] font-bold tracking-[0.04em] text-gather-ink">
+					{t("graph.gather")}
+				</span>
+				<span className="sr-only">{name}</span>
+				<span className="ml-auto text-[11.5px] font-bold text-ink">
+					{quantityText(item, amount)}
+				</span>
+			</button>
+			<HiddenPort
+				id={gatherPort}
+				type="source"
+				y={tagSize.height / 2}
+				connectable={false}
+			/>
 		</div>
 	);
 }

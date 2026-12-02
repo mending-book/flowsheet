@@ -125,31 +125,12 @@ export const ko: PartialMessages = {
 		amountOf: "목표 {{number}}의 수량",
 		// The Korean word for Stream isn't chosen yet, so the text added with
 		// separate Streams shows in English, the buttons of its forms and the
-		// choice of the Stream each Output goes into included. So does the text
-		// that changes connections: the Streams list, Draw from, the Streams an
-		// Ingredient draws from or a Target takes from, and invalid connections.
-		processes: "공정",
-		noProcesses:
-			"아직 공정이 없습니다. 투입을 레시피로 만들면 공정이 생깁니다.",
+		// choice of the Stream each Output goes into included. So does the Stream
+		// a Target takes from.
 		runs: "{{runs}}회",
 		runsPer: "{{per}} {{runs}}회",
 		amountPer: "{{per}} {{amount}}",
-		removeProcessOf: "{{process}} 공정 빼기",
-		confirmRemoveProcess: "{{process}} 공정을 뺄까요?",
-		alsoRemoved: "더 이상 필요 없는 공정도 함께 빠집니다: {{processes}}.",
 		fixed: "{{amount}} · 고정",
-		fixedRuns: "고정 횟수",
-		fixedRunsOf: "{{process}} 공정의 고정 횟수",
-		fixedOutput: "고정 생산량",
-		fixedOutputOf: "{{process}} 공정의 {{item}} 고정 생산량",
-		fixedOutputItemOf: "{{process}} 공정에서 생산량을 고정할 산출물",
-		fixedAmount: "고정량",
-		fixedAmountOf: "{{stream}}의 고정량",
-		unfix: "고정 풀기",
-		unfixOf: "{{name}} 고정 풀기",
-		needsWhole: "0 이상의 정수를 입력하세요.",
-		needsNumber: "0 이상의 수를 입력하세요.",
-		made: "만드는 양: {{amount}}",
 		confirmCutOff:
 			"더 이상 목표로 이어지지 않는 공정이 있어, 이 변경으로 함께 빠집니다: {{processes}}. 계속할까요?",
 		inputs: "투입",

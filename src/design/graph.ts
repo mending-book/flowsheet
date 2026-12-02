@@ -1,12 +1,17 @@
 import {
+	addDraw,
 	type Bundle,
 	type Connection,
 	carries,
 	type Flowsheet,
+	type FlowsheetChange,
+	type InputPlace,
 	type ItemId,
 	ingredientItems,
 	outputItems,
+	type ProcessIngredient,
 	type Stream,
+	setOutputStream,
 	streamKey,
 	type Way,
 } from "../bundle";
@@ -93,6 +98,8 @@ export type GraphNode =
 			id: string;
 			item: ItemId;
 			amount: Fraction;
+			/** Where the Input enters: into a Stream, or at an Ingredient. */
+			at: InputPlace;
 	  };
 
 /**
@@ -106,6 +113,18 @@ export interface GraphEdge {
 	to: Port;
 	item: ItemId;
 	invalid: boolean;
+	/**
+	 * The connection the line draws, when the player can remove it: one an
+	 * Ingredient draws from a Stream, or one that carries nothing. Null for the
+	 * others: an Output always goes into a Stream, and a GATHER tag's line is no
+	 * connection.
+	 */
+	connection: RemovableConnection | null;
+}
+
+/** A connection of a Flowsheet, and which of its connections it is. */
+export interface RemovableConnection extends Connection {
+	way: Way;
 }
 
 /** A Flowsheet as a graph: what the workspace draws. */
@@ -140,9 +159,15 @@ export function flowsheetGraph(
 ): Graph {
 	/** By ID. */
 	const edges = new Map<string, GraphEdge>();
-	const connect = (from: Port, to: Port, item: ItemId, invalid = false) => {
+	const connect = (
+		from: Port,
+		to: Port,
+		item: ItemId,
+		invalid = false,
+		connection: RemovableConnection | null = null,
+	) => {
 		const id = `${from.node}/${from.port}->${to.node}/${to.port}`;
-		edges.set(id, { id, from, to, item, invalid });
+		edges.set(id, { id, from, to, item, invalid, connection });
 	};
 	/** The Streams to draw, by `streamKey`. */
 	const streams = new Map<string, StreamBalance>(
@@ -234,11 +259,13 @@ export function flowsheetGraph(
 	const isInvalid = ({ process, item }: Connection, way: Way) =>
 		!carries(recipeOf(process), way, item);
 	for (const put of flowsheet.puts) {
+		const invalid = isInvalid(put, "puts");
 		connect(
 			card(put.process, "puts", put.item),
 			pill(put, pillPorts.in),
 			put.item,
-			isInvalid(put, "puts"),
+			invalid,
+			invalid ? { way: "puts", ...put } : null,
 		);
 	}
 	for (const draw of flowsheet.draws) {
@@ -247,20 +274,21 @@ export function flowsheetGraph(
 			card(draw.process, "draws", draw.item),
 			draw.item,
 			isInvalid(draw, "draws"),
+			{ way: "draws", ...draw },
 		);
 	}
 
 	const tags: GraphNode[] = [];
-	const gather = (item: ItemId, amount: Fraction, into: Port) => {
+	const gather = (at: InputPlace, amount: Fraction, into: Port) => {
 		const id = `gather:${into.node}/${into.port}`;
-		tags.push({ kind: "gather", id, item, amount });
-		connect({ node: id, port: gatherPort }, into, item);
+		tags.push({ kind: "gather", id, item: at.item, amount, at });
+		connect({ node: id, port: gatherPort }, into, at.item);
 	};
 	for (const { item, stream, amount } of solution.inputs) {
-		gather(item, amount, pill({ item, stream }, pillPorts.in));
+		gather({ item, stream }, amount, pill({ item, stream }, pillPorts.in));
 	}
 	for (const { process, item, amount } of solution.gathered) {
-		gather(item, amount, card(process, "draws", item));
+		gather({ process, item }, amount, card(process, "draws", item));
 	}
 
 	/** What the Targets want out of each Stream, by `streamKey`. */
@@ -289,4 +317,103 @@ export function flowsheetGraph(
 	});
 
 	return { nodes: [...cards, ...pills, ...tags], edges: [...edges.values()] };
+}
+
+/**
+ * What a port of the graph is in the Flowsheet: the row of an Ingredient or an
+ * Output on a Process card, or a side of a Stream's pill.
+ */
+export type PortPlace =
+	| ({ kind: "ingredient" | "output" } & ProcessIngredient)
+	| ({ kind: "stream"; side: "in" | "out" } & Stream);
+
+/**
+ * What the port `port` of `graph` is, or null when lines are neither dragged
+ * from it nor dropped on it: a GATHER tag's, or a row that carries nothing.
+ */
+export function placeOf(graph: Graph, { node, port }: Port): PortPlace | null {
+	const at = graph.nodes.find(({ id }) => id === node);
+	switch (at?.kind) {
+		case "process": {
+			const row = (rows: Row[]) =>
+				rows.find((row) => row.port === port && !row.invalid);
+			const ingredient = row(at.ingredients);
+			if (ingredient) {
+				return { kind: "ingredient", process: at.index, item: ingredient.item };
+			}
+			const output = row(at.outputs);
+			return output
+				? { kind: "output", process: at.index, item: output.item }
+				: null;
+		}
+		case "stream":
+			return {
+				kind: "stream",
+				item: at.item,
+				stream: at.stream,
+				side: port === pillPorts.in ? "in" : "out",
+			};
+		default:
+			return null;
+	}
+}
+
+/** A line dropped on a node: the port of the node it joins, and how it changes the Flowsheet's connections. */
+export interface Drop {
+	port: string;
+	change: FlowsheetChange;
+}
+
+/**
+ * What a line dragged from the port `from` of `graph` does when dropped on the
+ * node `to`, or null when `to` can't take it:
+ *
+ * - From the right of a Stream's pill onto a card with an Ingredient of its
+ *   Item that doesn't draw from it yet: the Ingredient draws from it too.
+ * - From an Output onto another Stream of its Item, a Target too: the Output
+ *   goes into that Stream instead, as an Output goes into one Stream.
+ *
+ * Changing connections can leave Processes leading to no Target, which
+ * `changeConnections` removes.
+ */
+export function dropOn(graph: Graph, from: Port, to: string): Drop | null {
+	const place = placeOf(graph, from);
+	const node = graph.nodes.find(({ id }) => id === to);
+	if (!place || !node) return null;
+	/** Whether a line joins the port `a` to the port `b`. */
+	const joins = (a: Port, b: Port) =>
+		graph.edges.some(
+			(edge) =>
+				edge.from.node === a.node &&
+				edge.from.port === a.port &&
+				edge.to.node === b.node &&
+				edge.to.port === b.port,
+		);
+
+	if (place.kind === "stream" && node.kind === "process") {
+		const row = node.ingredients.find(
+			({ item, invalid }) => item === place.item && !invalid,
+		);
+		if (
+			place.side !== "out" ||
+			!row ||
+			joins(from, { node: to, port: row.port })
+		) {
+			return null;
+		}
+		const draw = {
+			process: node.index,
+			item: place.item,
+			stream: place.stream,
+		};
+		return { port: row.port, change: (flowsheet) => addDraw(flowsheet, draw) };
+	}
+	if (node.kind !== "stream" || node.item !== place.item) return null;
+	const port = pillPorts.in;
+	if (place.kind !== "output" || joins(from, { node: to, port })) return null;
+	const stream = { item: node.item, stream: node.stream };
+	return {
+		port,
+		change: (flowsheet) => setOutputStream(flowsheet, place.process, stream),
+	};
 }

@@ -10,11 +10,14 @@ import { iconButtonClass } from "./styles";
  */
 export function Popup({
 	title,
+	icon,
 	actions,
 	onClose,
 	children,
 }: {
 	title: string;
+	/** What goes before the title, such as a Machine's icon. */
+	icon?: ReactNode;
 	/** Buttons beside the title, such as "+ New Bundle". */
 	actions?: ReactNode;
 	onClose: () => void;
@@ -44,6 +47,7 @@ export function Popup({
 		>
 			<div className="space-y-4 p-5">
 				<div className="flex items-center gap-2">
+					{icon}
 					<h2 id={titleId} className="flex-1 text-lg font-semibold">
 						{title}
 					</h2>

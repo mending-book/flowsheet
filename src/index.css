@@ -66,6 +66,9 @@
 	--color-runs: #4338ca;
 	--color-runs-soft: #eef2ff;
 
+	/* A place that can take a line being dragged: its ring. */
+	--color-drop: #16a34a;
+
 	/* A Machine's icon. */
 	--color-machine: #475569;
 

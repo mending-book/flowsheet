@@ -12,7 +12,6 @@ import {
 	firstStream,
 	flowsheetsOf,
 	type Item,
-	isPutInto,
 	type Mode,
 	modes,
 	nameAndId,
@@ -28,11 +27,9 @@ import {
 } from "../bundle";
 import { approximately, fieldAmount } from "../format";
 import { IconTile } from "../IconTile";
-import { machineIcon } from "../icon";
 import { type Solution, solve } from "../solver/solve";
 import {
 	buttonClass,
-	cardClass,
 	fieldClass,
 	graphFrameClass,
 	primaryButtonClass,
@@ -45,13 +42,7 @@ import { flowsheetGraph } from "./graph";
 import { LazyFlowsheetGraph } from "./LazyFlowsheetGraph";
 import {
 	MakeInput,
-	ProcessConnections,
-	ProcessFixField,
-	RemoveProcessButton,
 	type ResultActions,
-	recipeAt,
-	StreamActions,
-	StreamFixField,
 	TargetStream,
 	useResultActions,
 	useResultText,
@@ -135,9 +126,8 @@ function EmptyGraph() {
 
 /**
  * One Flowsheet: its Targets and results in the left panel, as lists of
- * Inputs, Leftovers, Processes, and Streams, and its graph beside them. The
- * player expands an Input into a Process by picking a Recipe that makes it,
- * and removes a Process to fold its branch back up.
+ * Inputs and Leftovers, and its graph beside them, where the player edits
+ * its Processes and Streams.
  */
 function FlowsheetDesign({
 	bundle,
@@ -204,6 +194,7 @@ function FlowsheetDesign({
 								graph={flowsheetGraph(bundle, flowsheet, solution)}
 								bundle={bundle}
 								flowsheet={flowsheet}
+								actions={actions}
 							/>
 						</div>
 						<p className="border-t border-line bg-surface px-4 py-2 text-xs text-muted">
@@ -635,8 +626,7 @@ function NewTarget({
 
 /**
  * The solved Flowsheet, listed in the left panel: the Inputs and the
- * Leftovers, then each Process with its Runs and its connections, and each
- * Stream.
+ * Leftovers. The graph shows the Processes and the Streams.
  */
 function Results({
 	bundle,
@@ -650,15 +640,8 @@ function Results({
 	actions: ResultActions;
 }) {
 	const { t } = useTranslation();
-	const { iconOf, recipeText, streamName } = useItemText(bundle.items);
-	const {
-		perUnit,
-		processName,
-		resultText,
-		gatheredText,
-		quantityText,
-		runsText,
-	} = useResultText(bundle, flowsheet);
+	const { iconOf } = useItemText(bundle.items);
+	const { resultText, gatheredText } = useResultText(bundle, flowsheet);
 
 	return (
 		<>
@@ -727,104 +710,6 @@ function Results({
 						))}
 					</ul>
 				)}
-			</section>
-
-			<section
-				aria-labelledby="processes-heading"
-				className={panelSectionClass}
-			>
-				<h2 id="processes-heading" className={panelHeadingClass}>
-					{t("design.processes")}
-				</h2>
-				{flowsheet.processes.length === 0 ? (
-					<p className="text-sm text-muted">{t("design.noProcesses")}</p>
-				) : (
-					<ul className="space-y-2">
-						{flowsheet.processes.map((process, index) => {
-							const recipe = recipeAt(bundle, process.recipe);
-							const result = solution.processes[index];
-							if (!result) throw new Error(`No result for Process ${index}`);
-							const name = processName(index);
-							return (
-								<li
-									// Processes have no ID. A row keeps only a half-typed time per
-									// Run, and only while its field has focus.
-									// biome-ignore lint/suspicious/noArrayIndexKey: see above
-									key={index}
-									className={`${cardClass} space-y-2 p-3`}
-								>
-									<div className="flex items-start gap-2">
-										<IconTile icon={machineIcon(recipe.machine)} />
-										<h3 className="min-w-0 flex-1 font-semibold">{name}</h3>
-									</div>
-									<p className="text-sm text-muted">{recipeText(recipe)}</p>
-									<ProcessConnections
-										bundle={bundle}
-										flowsheet={flowsheet}
-										index={index}
-										onReconnect={actions.reconnect}
-									/>
-									<div className="flex flex-wrap items-center justify-between gap-2">
-										<span className="font-semibold">
-											{runsText(index, result.runs)}
-										</span>
-										<RemoveProcessButton
-											name={name}
-											onRemove={() => actions.remove(index)}
-										/>
-									</div>
-									<ProcessFixField
-										bundle={bundle}
-										flowsheet={flowsheet}
-										index={index}
-										result={result}
-										onFix={actions.fixProcess}
-									/>
-								</li>
-							);
-						})}
-					</ul>
-				)}
-			</section>
-
-			<section aria-labelledby="streams-heading" className={panelSectionClass}>
-				<h2 id="streams-heading" className={panelHeadingClass}>
-					{t("design.streams")}
-				</h2>
-				<p className="text-sm text-muted">{t("design.streamsHint")}</p>
-				<ul className="space-y-3">
-					{solution.streams.map((stream) => (
-						<li key={streamKey(stream)} className="space-y-1">
-							<p title={stream.item} className="flex items-center gap-2">
-								<IconTile icon={iconOf(stream.item)} />
-								<span className="min-w-0">
-									{streamName(stream)}{" "}
-									{isPutInto(flowsheet, stream) && (
-										<span className="ml-1 text-sm text-muted">
-											{t("design.made", {
-												amount: perUnit(quantityText(stream.item, stream.made)),
-											})}
-										</span>
-									)}
-								</span>
-							</p>
-							<div className="ml-8 space-y-1">
-								<StreamFixField
-									bundle={bundle}
-									flowsheet={flowsheet}
-									balance={stream}
-									onFix={actions.fixStream}
-								/>
-								<StreamActions
-									bundle={bundle}
-									flowsheet={flowsheet}
-									stream={stream}
-									actions={actions}
-								/>
-							</div>
-						</li>
-					))}
-				</ul>
 			</section>
 		</>
 	);

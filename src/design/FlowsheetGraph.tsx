@@ -2,31 +2,72 @@ import "@xyflow/react/dist/style.css";
 import {
 	Background,
 	BackgroundVariant,
+	type ConnectionLineComponentProps,
 	type Edge,
+	EdgeLabelRenderer,
 	type EdgeProps,
 	type FitViewOptions,
+	getBezierPath,
+	type IsValidConnection,
+	type OnConnectEnd,
+	type OnConnectStart,
 	type OnNodesChange,
 	Panel,
 	ReactFlow,
 	ReactFlowProvider,
 	useReactFlow,
 } from "@xyflow/react";
-import { type ReactNode, useContext, useEffect, useState } from "react";
+import {
+	type ReactNode,
+	useContext,
+	useEffect,
+	useEffectEvent,
+	useRef,
+	useState,
+} from "react";
 import { useTranslation } from "react-i18next";
-import type { Bundle, Flowsheet, ItemId } from "../bundle";
+import {
+	type Bundle,
+	disconnect,
+	type Flowsheet,
+	gatherIngredient,
+	type ItemId,
+	newStream,
+	outputItems,
+	type ProcessIngredient,
+	setOutputStream,
+} from "../bundle";
 import { FitGlyph, MinusGlyph, PlusGlyph } from "../glyphs";
 import { graphFrameClass } from "../styles";
 import { useItemText } from "../useItemText";
 import { elkInWorker } from "./elk";
 import {
+	GatherChoice,
+	GraphMenu,
+	type MenuAnchor,
+	NewStreamChoice,
+	RecipeChoices,
+} from "./GraphMenu";
+import {
+	type Drag,
+	EditingContext,
 	type FlowNode,
+	faded,
 	type Hover,
 	HoverContext,
 	NodeBox,
+	type NodeOf,
 	nothingHovered,
+	RemoveMark,
 	shownFor,
 } from "./GraphNodes";
-import type { Graph, GraphNode } from "./graph";
+import {
+	dropOn,
+	type Graph,
+	type GraphNode,
+	type Port,
+	placeOf,
+} from "./graph";
 import {
 	type GraphShape,
 	type Layout,
@@ -35,11 +76,13 @@ import {
 	type Size,
 	shapeOf,
 } from "./layout";
+import { ProcessPopup, StreamPopup } from "./NodePopup";
+import { type ResultActions, recipeAt } from "./ResultControls";
 
 /**
  * A line as React Flow draws it: along the route the layout gave it, in its
  * Item's color. A GATHER tag's line is dashed amber, and an invalid one
- * dashed red.
+ * dashed red. A removable one can be selected.
  */
 type FlowEdge = Edge<
 	{
@@ -48,6 +91,7 @@ type FlowEdge = Edge<
 		color: string;
 		gathers: boolean;
 		invalid: boolean;
+		removable: boolean;
 	},
 	"line"
 >;
@@ -57,7 +101,24 @@ export interface GraphProps {
 	bundle: Bundle;
 	/** The Flowsheet the graph is of. */
 	flowsheet: Flowsheet;
+	/** What the player can do with it. */
+	actions: ResultActions;
 }
+
+/**
+ * A menu open over the graph: the Recipes that make what a GATHER tag
+ * gathers, or what to do with a line dragged from an Ingredient or an Output
+ * and dropped on empty space, which stays drawn while the menu is open.
+ */
+type Menu = { at: MenuAnchor; frame: Size } & (
+	| { kind: "make"; tag: NodeOf<"gather"> }
+	| {
+			kind: "ingredient" | "output";
+			place: ProcessIngredient;
+			/** The line dropped, from its port to where it was dropped, in the frame. */
+			line: { from: Point; to: Point };
+	  }
+);
 
 const nodeTypes = { box: NodeBox };
 const edgeTypes = { line: Line };
@@ -74,6 +135,11 @@ const bendRadius = 14;
  * The layout is automatic. The player pans by dragging empty space and zooms
  * with the wheel, a pinch, or the buttons in the corner; the graph opens
  * showing all of it. Pointing at a Stream or a line highlights its Item.
+ *
+ * The player edits the Flowsheet in it: selects a card, a Target, or a line
+ * and removes it; drags lines between ports and Streams; makes what a GATHER
+ * tag gathers with a Recipe; and fixes a Process's Runs or a Stream's amount
+ * in a popup opened by double-clicking it.
  */
 export function FlowsheetGraph(props: GraphProps) {
 	return (
@@ -83,18 +149,174 @@ export function FlowsheetGraph(props: GraphProps) {
 	);
 }
 
-function GraphView({ graph, bundle, flowsheet }: GraphProps) {
+function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	const { t } = useTranslation();
-	const { iconOf } = useItemText(bundle.items);
+	const { iconOf, nameOf } = useItemText(bundle.items);
 	const { sizes, onNodesChange } = useMeasuredSizes();
 	const { layout, fits } = useLayout(graph, sizes);
 	const [hover, setHover] = useState<Hover>(nothingHovered);
+	const frame = useRef<HTMLDivElement>(null);
+	/** What the player selected, while the Flowsheet stays as it was then. */
+	const [selection, setSelection] = useState<{
+		id: string;
+		of: Flowsheet;
+	} | null>(null);
+	const [drag, setDrag] = useState<Drag | null>(null);
+	/** Where the line being dragged comes from, for React Flow to ask about while it is dragged. */
+	const dragFrom = useRef<Port | null>(null);
+	const [menu, setMenu] = useState<Menu | null>(null);
+	/** The ID of the node whose popup is open. */
+	const [popup, setPopup] = useState<string | null>(null);
 
 	// Laid out anew with other nodes or lines, the graph is shown whole again.
-	const { fitView } = useReactFlow();
+	const { fitView, flowToScreenPosition } = useReactFlow();
 	useEffect(() => {
 		if (fits > 0) void fitView(fitViewOptions);
 	}, [fits, fitView]);
+
+	const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
+	const edgeById = new Map(graph.edges.map((edge) => [edge.id, edge]));
+	const selected =
+		selection?.of === flowsheet &&
+		(nodeById.has(selection.id) || edgeById.has(selection.id))
+			? selection.id
+			: null;
+	const select = (id: string | null) =>
+		setSelection(id === null ? null : { id, of: flowsheet });
+
+	/** Removes what is selected: a Process once the player confirms, a Target without asking, or a line. */
+	const removeSelected = () => {
+		if (selected === null) return;
+		const node = nodeById.get(selected);
+		const connection = edgeById.get(selected)?.connection;
+		let removed = false;
+		if (node?.kind === "process") {
+			removed = actions.remove(node.index);
+		} else if (node?.kind === "stream") {
+			actions.removeTarget({ item: node.item, stream: node.stream });
+			removed = true;
+		} else if (connection) {
+			const { way, ...line } = connection;
+			removed = actions.reconnect((flowsheet) =>
+				disconnect(flowsheet, bundle.recipes, way, line),
+			);
+		}
+		if (removed) {
+			select(null);
+			// What the pointer was on may be gone, and wouldn't say it left.
+			setHover(nothingHovered);
+		}
+	};
+
+	// Delete or Backspace removes what is selected, and Escape lets it go,
+	// unless the player is typing or a popup is open.
+	const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+		if (selected === null || isMeantElsewhere(event.target)) return;
+		if (event.key === "Delete" || event.key === "Backspace") {
+			event.preventDefault();
+			removeSelected();
+		} else if (event.key === "Escape") {
+			select(null);
+		}
+	});
+	useEffect(() => {
+		const listen = (event: KeyboardEvent) => onKeyDown(event);
+		window.addEventListener("keydown", listen);
+		return () => window.removeEventListener("keydown", listen);
+	}, []);
+
+	/** Where the graph's frame is on the screen, and how big. */
+	const frameRect = () => frame.current?.getBoundingClientRect() ?? null;
+	const frameSize = (rect: DOMRect): Size => ({
+		width: rect.width,
+		height: rect.height,
+	});
+
+	const openMake = (tag: NodeOf<"gather">, anchor: DOMRect) => {
+		const rect = frameRect();
+		if (!rect) return;
+		select(null);
+		setMenu({
+			kind: "make",
+			tag,
+			at: {
+				x: anchor.left - rect.left,
+				top: anchor.top - rect.top,
+				bottom: anchor.bottom - rect.top,
+			},
+			frame: frameSize(rect),
+		});
+	};
+
+	const onConnectStart: OnConnectStart = (_, { nodeId, handleId }) => {
+		if (nodeId === null || handleId === null) return;
+		const from = { node: nodeId, port: handleId };
+		dragFrom.current = from;
+		setMenu(null);
+		select(null);
+		setHover(nothingHovered);
+		setDrag({
+			from,
+			takes: new Map(
+				graph.nodes.flatMap((node) => {
+					const drop = dropOn(graph, from, node.id);
+					return drop ? [[node.id, drop.port] as const] : [];
+				}),
+			),
+		});
+	};
+
+	// A line dropped on what can take it connects, anywhere on a pill or a
+	// card. Dropped on empty space from an Ingredient or an Output, it opens
+	// what to do with it instead. Anywhere else it goes.
+	const onConnectEnd: OnConnectEnd = (event, state) => {
+		const from = dragFrom.current;
+		dragFrom.current = null;
+		setDrag(null);
+		const point = "changedTouches" in event ? event.changedTouches[0] : event;
+		if (!from || !point) return;
+		const under = document.elementFromPoint(point.clientX, point.clientY);
+		const onto =
+			(state.isValid ? state.toNode?.id : undefined) ??
+			under?.closest(".react-flow__node")?.getAttribute("data-id");
+		const drop = onto ? dropOn(graph, from, onto) : null;
+		if (drop) {
+			actions.reconnect(drop.change);
+			return;
+		}
+		const place = placeOf(graph, from);
+		const rect = frameRect();
+		if (
+			!rect ||
+			!isEmptySpace(under) ||
+			!state.from ||
+			!place ||
+			place.kind === "stream"
+		) {
+			return;
+		}
+		const start = flowToScreenPosition(state.from);
+		const to = { x: point.clientX - rect.left, y: point.clientY - rect.top };
+		setMenu({
+			kind: place.kind,
+			place: { process: place.process, item: place.item },
+			at: { x: to.x, top: to.y, bottom: to.y },
+			frame: frameSize(rect),
+			line: { from: { x: start.x - rect.left, y: start.y - rect.top }, to },
+		});
+	};
+
+	// Snaps the line being dragged only to a port that can take it.
+	const isValidConnection: IsValidConnection<FlowEdge> = (connection) => {
+		const from = dragFrom.current;
+		if (!from) return false;
+		const fromSource =
+			connection.source === from.node && connection.sourceHandle === from.port;
+		const [node, port] = fromSource
+			? [connection.target, connection.targetHandle]
+			: [connection.source, connection.sourceHandle];
+		return dropOn(graph, from, node)?.port === port;
+	};
 
 	const tags = new Set(
 		graph.nodes.filter(({ kind }) => kind === "gather").map(({ id }) => id),
@@ -114,66 +336,228 @@ function GraphView({ graph, bundle, flowsheet }: GraphProps) {
 			domAttributes: { "aria-roledescription": t(roleOf(node)) },
 		};
 	});
-	const edges = graph.edges.map(({ id, from, to, item, invalid }): FlowEdge => {
-		const route = layout?.edges.get(id) ?? [];
-		return {
-			id,
-			type: "line",
-			source: from.node,
-			sourceHandle: from.port,
-			target: to.node,
-			targetHandle: to.port,
-			data: {
-				route,
-				item,
-				color: iconOf(item).color,
-				gathers: tags.has(from.node),
-				invalid,
-			},
-			hidden: route.length < 2,
-		};
-	});
+	const edges = graph.edges.map(
+		({ id, from, to, item, invalid, connection }): FlowEdge => {
+			const route = layout?.edges.get(id) ?? [];
+			return {
+				id,
+				type: "line",
+				source: from.node,
+				sourceHandle: from.port,
+				target: to.node,
+				targetHandle: to.port,
+				data: {
+					route,
+					item,
+					color: iconOf(item).color,
+					gathers: tags.has(from.node),
+					invalid,
+					removable: connection !== null,
+				},
+				hidden: route.length < 2,
+			};
+		},
+	);
+
+	const closeMenu = () => setMenu(null);
+	const popupNode = popup === null ? undefined : nodeById.get(popup);
+	const closePopup = () => setPopup(null);
+	/** The Recipe of the Process a line was dragged from onto empty space, which names the menu it opened. */
+	const draggedFrom =
+		menu && "place" in menu
+			? flowsheet.processes[menu.place.process]
+			: undefined;
+	const draggedRecipe = draggedFrom && recipeAt(bundle, draggedFrom.recipe);
 
 	return (
-		<HoverContext value={hover}>
-			<div className={graphFrameClass}>
-				<ReactFlow
-					nodes={nodes}
-					edges={edges}
-					nodeTypes={nodeTypes}
-					edgeTypes={edgeTypes}
-					onNodesChange={onNodesChange}
-					nodesDraggable={false}
-					nodesConnectable={false}
-					nodesFocusable={false}
-					edgesFocusable={false}
-					elementsSelectable={false}
-					deleteKeyCode={null}
-					selectionKeyCode={null}
-					multiSelectionKeyCode={null}
-					minZoom={0.1}
-					onNodeMouseEnter={(_, { data: { node } }) => {
-						if (node.kind === "stream") {
-							setHover({ item: node.item, pill: node.id });
-						}
-					}}
-					onNodeMouseLeave={() => setHover(nothingHovered)}
-					onEdgeMouseEnter={(_, { data }) => {
-						if (data) setHover({ item: data.item, pill: null });
-					}}
-					onEdgeMouseLeave={() => setHover(nothingHovered)}
-				>
-					{/* The same dots as `dot-grid` in index.css, where there is no graph yet. */}
-					<Background
-						variant={BackgroundVariant.Dots}
-						gap={20}
-						size={1.5}
-						color="var(--color-dot)"
-					/>
-					<ZoomButtons />
-				</ReactFlow>
-			</div>
-		</HoverContext>
+		<EditingContext value={{ selected, drag, removeSelected, openMake }}>
+			<HoverContext value={hover}>
+				<div ref={frame} className={`relative ${graphFrameClass}`}>
+					<ReactFlow
+						nodes={nodes}
+						edges={edges}
+						nodeTypes={nodeTypes}
+						edgeTypes={edgeTypes}
+						onNodesChange={onNodesChange}
+						nodesDraggable={false}
+						nodesConnectable
+						nodesFocusable={false}
+						edgesFocusable={false}
+						elementsSelectable={false}
+						connectOnClick={false}
+						zoomOnDoubleClick={false}
+						connectionLineComponent={DragLine}
+						isValidConnection={isValidConnection}
+						onConnectStart={onConnectStart}
+						onConnectEnd={onConnectEnd}
+						deleteKeyCode={null}
+						selectionKeyCode={null}
+						multiSelectionKeyCode={null}
+						minZoom={0.1}
+						onNodeClick={(_, { data: { node } }) => {
+							setMenu(null);
+							select(
+								node.kind === "process" ||
+									(node.kind === "stream" && node.wanted)
+									? node.id
+									: null,
+							);
+						}}
+						onNodeDoubleClick={(_, { data: { node } }) => {
+							if (node.kind !== "gather") setPopup(node.id);
+						}}
+						onEdgeClick={(_, { id, data }) => {
+							setMenu(null);
+							select(data?.removable ? id : null);
+						}}
+						onPaneClick={() => {
+							setMenu(null);
+							select(null);
+						}}
+						onMoveStart={(event) => {
+							// The line a menu shows would no longer meet its port.
+							if (event) setMenu(null);
+						}}
+						onNodeMouseEnter={(_, { data: { node } }) => {
+							if (node.kind === "stream" && !dragFrom.current) {
+								setHover({ item: node.item, pill: node.id });
+							}
+						}}
+						onNodeMouseLeave={() => setHover(nothingHovered)}
+						onEdgeMouseEnter={(_, { data }) => {
+							if (data && !dragFrom.current) {
+								setHover({ item: data.item, pill: null });
+							}
+						}}
+						onEdgeMouseLeave={() => setHover(nothingHovered)}
+					>
+						{/* The same dots as `dot-grid` in index.css, where there is no graph yet. */}
+						<Background
+							variant={BackgroundVariant.Dots}
+							gap={20}
+							size={1.5}
+							color="var(--color-dot)"
+						/>
+						<ZoomButtons />
+					</ReactFlow>
+					{menu && "line" in menu && <DroppedLine {...menu.line} />}
+					{menu?.kind === "make" && (
+						<GraphMenu
+							title={t("graph.makeWith", { item: nameOf(menu.tag.item) })}
+							at={menu.at}
+							frame={menu.frame}
+							onClose={closeMenu}
+						>
+							<RecipeChoices
+								bundle={bundle}
+								flowsheet={flowsheet}
+								item={menu.tag.item}
+								onPick={(recipe) => {
+									closeMenu();
+									actions.expand(menu.tag.at, recipe, {});
+								}}
+							/>
+						</GraphMenu>
+					)}
+					{menu?.kind === "ingredient" && (
+						<GraphMenu
+							title={t("graph.ingredientFor", {
+								item: nameOf(menu.place.item),
+								process: draggedRecipe
+									? outputItems(draggedRecipe).map(nameOf).join(" + ")
+									: "",
+							})}
+							at={menu.at}
+							frame={menu.frame}
+							onClose={closeMenu}
+						>
+							<GatherChoice
+								onGather={() => {
+									closeMenu();
+									actions.reconnect((flowsheet) =>
+										gatherIngredient(flowsheet, menu.place),
+									);
+								}}
+							/>
+							<RecipeChoices
+								bundle={bundle}
+								flowsheet={flowsheet}
+								item={menu.place.item}
+								onPick={(recipe) => {
+									closeMenu();
+									actions.remake(menu.place, recipe);
+								}}
+							/>
+						</GraphMenu>
+					)}
+					{menu?.kind === "output" && (
+						<GraphMenu
+							title={t("graph.outputFrom", {
+								item: nameOf(menu.place.item),
+								machine: draggedRecipe?.machine ?? "",
+							})}
+							at={menu.at}
+							frame={menu.frame}
+							onClose={closeMenu}
+						>
+							<NewStreamChoice
+								onPick={() => {
+									closeMenu();
+									const { process, item } = menu.place;
+									actions.reconnect((flowsheet) =>
+										setOutputStream(flowsheet, process, {
+											item,
+											stream: newStream(flowsheet.streams, item),
+										}),
+									);
+								}}
+							/>
+						</GraphMenu>
+					)}
+					{popupNode?.kind === "process" && (
+						<ProcessPopup
+							bundle={bundle}
+							flowsheet={flowsheet}
+							node={popupNode}
+							onFix={actions.fixProcess}
+							onClose={closePopup}
+						/>
+					)}
+					{popupNode?.kind === "stream" && (
+						<StreamPopup
+							bundle={bundle}
+							flowsheet={flowsheet}
+							node={popupNode}
+							onFix={actions.fixStream}
+							onClose={closePopup}
+						/>
+					)}
+				</div>
+			</HoverContext>
+		</EditingContext>
+	);
+}
+
+/**
+ * Whether a key pressed at `target` is meant for something other than the
+ * graph: a field the player types in, or a popup that is open.
+ */
+function isMeantElsewhere(target: EventTarget | null): boolean {
+	if (document.querySelector("dialog[open]")) return true;
+	return (
+		target instanceof HTMLElement &&
+		(target.isContentEditable ||
+			["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName))
+	);
+}
+
+/** Whether `element`, under the pointer, is the graph's empty space: no node, line, or button. */
+function isEmptySpace(element: Element | null): boolean {
+	return (
+		!!element?.closest(".react-flow") &&
+		!element.closest(
+			".react-flow__node, .react-flow__edge, .react-flow__panel, .react-flow__edgelabel-renderer",
+		)
 	);
 }
 
@@ -282,27 +666,35 @@ function useMeasuredSizes() {
 /**
  * A line, drawn along the route the layout gave it, with its bends rounded.
  * ELK routes it around the nodes in between, also when it points back left.
- * While its Item is highlighted it is thicker; while another is, it fades.
- * A wider, unseen stroke along it catches the pointer: React Flow turns
- * pointer events off on lines that can't be selected.
+ * While its Item is highlighted it is thicker; while another is, or a line
+ * is dragged, it fades. Selected, it is blue and thicker, with a red × at its
+ * middle that removes it. A wider, unseen stroke along it catches the
+ * pointer: React Flow turns pointer events off on lines that can't be
+ * selected.
  */
-function Line({ data }: EdgeProps<FlowEdge>) {
+function Line({ id, data }: EdgeProps<FlowEdge>) {
+	const { t } = useTranslation();
 	const { item: hovered } = useContext(HoverContext);
+	const { selected, drag, removeSelected } = useContext(EditingContext);
 	if (!data) return null;
-	const { route, item, color, gathers, invalid } = data;
+	const { route, item, color, gathers, invalid, removable } = data;
 	const on = hovered === item;
-	const look = gathers
-		? {
-				stroke: "var(--color-gather-line)",
-				strokeWidth: on ? 2.5 : 1.5,
-				strokeDasharray: "3 3",
-			}
-		: {
-				stroke: invalid ? "var(--color-danger-line)" : color,
-				strokeWidth: on ? 3.5 : 2,
-				...(invalid && { strokeDasharray: "6 4" }),
-			};
+	const isSelected = selected === id;
+	const look = isSelected
+		? { stroke: "var(--color-accent)", strokeWidth: 4 }
+		: gathers
+			? {
+					stroke: "var(--color-gather-line)",
+					strokeWidth: on ? 2.5 : 1.5,
+					strokeDasharray: "3 3",
+				}
+			: {
+					stroke: invalid ? "var(--color-danger-line)" : color,
+					strokeWidth: on ? 3.5 : 2,
+					...(invalid && { strokeDasharray: "6 4" }),
+				};
 	const path = routePath(route);
+	const middle = midpoint(route);
 	return (
 		<>
 			<path
@@ -311,7 +703,7 @@ function Line({ data }: EdgeProps<FlowEdge>) {
 				strokeLinecap="round"
 				style={{
 					...look,
-					opacity: shownFor(hovered, item),
+					opacity: drag ? faded : isSelected ? 1 : shownFor(hovered, item),
 					transition: "opacity 150ms, stroke-width 150ms",
 				}}
 			/>
@@ -320,10 +712,47 @@ function Line({ data }: EdgeProps<FlowEdge>) {
 				fill="none"
 				stroke="transparent"
 				strokeWidth={16}
-				style={{ pointerEvents: "stroke" }}
+				style={{
+					pointerEvents: "stroke",
+					cursor: removable ? "pointer" : "default",
+				}}
 			/>
+			{isSelected && middle && (
+				<EdgeLabelRenderer>
+					<RemoveMark
+						label={t("graph.removeConnection")}
+						onRemove={removeSelected}
+						style={{
+							transform: `translate(-50%, -50%) translate(${middle.x}px, ${middle.y}px)`,
+							pointerEvents: "all",
+						}}
+					/>
+				</EdgeLabelRenderer>
+			)}
 		</>
 	);
+}
+
+/** The point halfway along `route`, or null for a route with no length. */
+function midpoint(route: Point[]): Point | null {
+	const lengths = route.slice(1).map((to, i) => {
+		const from = route[i];
+		return from ? Math.hypot(to.x - from.x, to.y - from.y) : 0;
+	});
+	let left = lengths.reduce((sum, length) => sum + length, 0) / 2;
+	for (const [i, length] of lengths.entries()) {
+		const from = route[i];
+		const to = route[i + 1];
+		if (!from || !to) break;
+		if (left <= length && length > 0) {
+			return {
+				x: from.x + ((to.x - from.x) * left) / length,
+				y: from.y + ((to.y - from.y) * left) / length,
+			};
+		}
+		left -= length;
+	}
+	return null;
 }
 
 /** An SVG path along `route`, with its bends rounded off. */
@@ -355,6 +784,51 @@ function routePath(route: Point[]): string {
 		path += ` L ${into.x} ${into.y} Q ${bend.x} ${bend.y} ${out.x} ${out.y}`;
 	}
 	return path;
+}
+
+/** The look of a dragged line: dashed blue. */
+const dragLineLook = {
+	fill: "none",
+	stroke: "var(--color-accent)",
+	strokeWidth: 2,
+	strokeDasharray: "5 4",
+	strokeLinecap: "round",
+} as const;
+
+/** The line the player drags from a port, following the pointer. */
+function DragLine({
+	fromX,
+	fromY,
+	fromPosition,
+	toX,
+	toY,
+	toPosition,
+}: ConnectionLineComponentProps<FlowNode>) {
+	const [path] = getBezierPath({
+		sourceX: fromX,
+		sourceY: fromY,
+		sourcePosition: fromPosition,
+		targetX: toX,
+		targetY: toY,
+		targetPosition: toPosition,
+	});
+	return <path d={path} {...dragLineLook} />;
+}
+
+/** A line dropped on empty space, from its port to where it was dropped, while the menu it opened is open. */
+function DroppedLine({ from, to }: { from: Point; to: Point }) {
+	const middle = (from.x + to.x) / 2;
+	return (
+		<svg
+			aria-hidden="true"
+			className="pointer-events-none absolute inset-0 z-10 size-full"
+		>
+			<path
+				d={`M ${from.x} ${from.y} C ${middle} ${from.y} ${middle} ${to.y} ${to.x} ${to.y}`}
+				{...dragLineLook}
+			/>
+		</svg>
+	);
 }
 
 /** +, −, and fit, stacked in the bottom-left corner. */

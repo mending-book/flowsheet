@@ -545,6 +545,19 @@ export function defaultRecipe(
 }
 
 /**
+ * The indexes of the Recipes that make `item`, to make it with: its Default
+ * Recipe first, then the others in the Bundle's order.
+ */
+export function recipeChoices(bundle: Bundle, item: ItemId): number[] {
+	const chosen = defaultRecipe(bundle, item);
+	if (chosen === undefined) return [];
+	return [
+		chosen,
+		...recipesMaking(bundle, item).filter((index) => index !== chosen),
+	];
+}
+
+/**
  * Makes the Recipe at index `recipe` the Default Recipe of `item`, unless it
  * doesn't make the Item.
  */
@@ -708,6 +721,22 @@ export function removeTarget(flowsheet: Flowsheet, index: number): Flowsheet {
 }
 
 /**
+ * Removes every Target of `stream`, so the player no longer wants it. It
+ * stays a Stream while something connects to it. Processes stay, until
+ * `changeConnections` removes those that then lead to no Target.
+ */
+export function removeTargetsOf(
+	flowsheet: Flowsheet,
+	stream: Stream,
+): Flowsheet {
+	const key = streamKey(stream);
+	return withoutLooseStreams({
+		...flowsheet,
+		targets: flowsheet.targets.filter((target) => streamKey(target) !== key),
+	});
+}
+
+/**
  * Makes the Input of `stream`, in the Flowsheet at `index`, with the Recipe at
  * index `recipe`: adds a Process of it that puts the Output it is made for
  * into `stream` and every other Output into a new Stream of its Item. Each
@@ -822,6 +851,47 @@ export function expandIngredient(
 		);
 	});
 	return setDefaultRecipe(expanded, ingredient.item, recipe);
+}
+
+/**
+ * Makes `ingredient`, in the Flowsheet at `index`, with the Recipe at index
+ * `recipe`, in place of the Streams it draws from: it stops drawing from them
+ * (`gatherIngredient`), which removes every Process that then leads to no
+ * Target, as `changeConnections` does, and is then made as `expandIngredient`
+ * makes a gathered Ingredient, its new Process's own Ingredients drawing from
+ * their Items' first Streams. `removed` lists the indexes the Processes that
+ * go had, so the player can confirm them first. Nothing changes when the
+ * Recipe doesn't make the Item.
+ */
+export function remakeIngredient(
+	bundle: Bundle,
+	index: number,
+	ingredient: ProcessIngredient,
+	recipe: number,
+): { bundle: Bundle; removed: number[] } {
+	const used = bundle.recipes[recipe];
+	const flowsheet = flowsheetsOf(bundle)[index];
+	if (!used || !makes(used, ingredient.item) || !flowsheet) {
+		return { bundle, removed: [] };
+	}
+	const { flowsheet: gathered, removed } = changeConnections(
+		flowsheet,
+		(flowsheet) => gatherIngredient(flowsheet, ingredient),
+	);
+	// Removing what fed only it never removes its own Process, which still
+	// leads where it led.
+	const process =
+		ingredient.process - removed.filter((i) => i < ingredient.process).length;
+	return {
+		bundle: expandIngredient(
+			changeFlowsheet(bundle, index, () => gathered),
+			index,
+			{ process, item: ingredient.item },
+			recipe,
+			{},
+		),
+		removed,
+	};
 }
 
 /**
@@ -985,6 +1055,23 @@ export function addDraw(flowsheet: Flowsheet, draw: Connection): Flowsheet {
 	return withStreams({ ...flowsheet, draws: [...flowsheet.draws, draw] }, [
 		draw,
 	]);
+}
+
+/**
+ * Makes `ingredient` draw from no Stream, so it is gathered (ADR-0010). A
+ * Stream nothing connects to any more goes, unless it is a Target's. Returns
+ * `flowsheet` itself when the Ingredient is gathered already.
+ */
+export function gatherIngredient(
+	flowsheet: Flowsheet,
+	{ process, item }: ProcessIngredient,
+): Flowsheet {
+	const draws = flowsheet.draws.filter(
+		(draw) => draw.process !== process || draw.item !== item,
+	);
+	return draws.length === flowsheet.draws.length
+		? flowsheet
+		: withoutLooseStreams({ ...flowsheet, draws });
 }
 
 /** Which of a Flowsheet's connections: the Streams Ingredients draw from, or those Outputs go into. */
