@@ -118,8 +118,7 @@ export const en = {
 		name: "Name",
 		delete: "Delete this Flowsheet",
 		confirmDelete: "Delete {{name}}?",
-		chooseMode: "Which mode should the new Flowsheet use?",
-		cancel: "Cancel",
+		create: "Create",
 	},
 	design: {
 		recipe: "{{machine}}: {{ingredients}} → {{outputs}}",
@@ -128,8 +127,6 @@ export const en = {
 		total: "Total",
 		rate: "Rate",
 		rateUnit: "Unit",
-		modeKept:
-			"A Flowsheet keeps its mode. To plan in the other mode, add a new Flowsheet.",
 		per: {
 			second: "per second",
 			minute: "per minute",

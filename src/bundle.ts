@@ -151,7 +151,7 @@ export interface Flowsheet {
 	/** The name the player gave the Flowsheet. Empty shows its place in the Bundle instead, such as "Flowsheet 2". */
 	name: string;
 	mode: Mode;
-	/** The unit of rates in rate mode. Kept in total mode too, for switching back. */
+	/** The unit of rates in rate mode. A Flowsheet in total mode has one too, unused. */
 	rateUnit: RateUnit;
 	targets: Target[];
 	/** In the order they came into the Flowsheet. */
@@ -612,47 +612,33 @@ function withChosenRecipe(item: Item, recipe: number | undefined): Item {
 		: { ...unchosen, chosenRecipe: recipe };
 }
 
-/**
- * The Flowsheets the player designs: the Bundle's, or one empty Flowsheet
- * when it has none, so there is always one to start on.
- */
-export function flowsheetsOf(bundle: Bundle): Flowsheet[] {
-	return bundle.flowsheets.length > 0 ? bundle.flowsheets : [emptyFlowsheet];
+/** What the player sets a new Flowsheet up with. */
+export interface FlowsheetSetup {
+	/** Empty for its place in the Bundle, such as "Flowsheet 2". */
+	name: string;
+	mode: Mode;
+	rateUnit: RateUnit;
+	/** Each Target's Item and amount, in the Flowsheet's mode. */
+	targets: { item: ItemId; amount: Fraction }[];
 }
 
 /**
- * Adds an empty Flowsheet in `mode` after the ones the player designs. It
- * keeps that mode (ADR-0007).
+ * Adds a Flowsheet set up as `setup` after the Bundle's others, with the Items
+ * new to the Bundle that its Targets name (`newItems`). It keeps its mode
+ * (ADR-0007). Each of its Targets is a new Stream of its Item (`addTarget`).
  */
-export function addFlowsheet(bundle: Bundle, mode: Mode): Bundle {
-	return {
-		...bundle,
-		flowsheets: [...flowsheetsOf(bundle), { ...emptyFlowsheet, mode }],
-	};
-}
-
-/**
- * Whether the Flowsheet at `index` can still change its mode: only the first
- * Flowsheet, which a Bundle starts on, while it has no Target and no Process
- * (ADR-0007).
- */
-export function canChangeMode(bundle: Bundle, index: number): boolean {
-	const flowsheet = flowsheetsOf(bundle)[index];
-	return (
-		index === 0 &&
-		!!flowsheet &&
-		flowsheet.targets.length === 0 &&
-		flowsheet.processes.length === 0
+export function addFlowsheet(
+	bundle: Bundle,
+	setup: FlowsheetSetup,
+	newItems: NewItem[] = [],
+): Bundle {
+	const { targets, ...kept } = setup;
+	const flowsheet = targets.reduce(
+		(flowsheet, { item, amount }) => addTarget(flowsheet, item, amount),
+		{ ...emptyFlowsheet, ...kept },
 	);
-}
-
-/** Switches the Flowsheet at `index` to `mode`, when it can still change its mode. */
-export function changeMode(bundle: Bundle, index: number, mode: Mode): Bundle {
-	if (!canChangeMode(bundle, index)) return bundle;
-	return changeFlowsheet(bundle, index, (flowsheet) => ({
-		...flowsheet,
-		mode,
-	}));
+	const added = newItems.reduce(addItem, bundle);
+	return { ...added, flowsheets: [...added.flowsheets, flowsheet] };
 }
 
 /** Changes the name of the Flowsheet at `index`. */
@@ -675,10 +661,7 @@ export function deleteFlowsheet(bundle: Bundle, index: number): Bundle {
 	};
 }
 
-/**
- * Changes the Flowsheet at `index` among the ones the player designs, so a
- * Bundle that has none keeps the empty one it starts on.
- */
+/** Changes the Flowsheet at `index`. Nothing changes when the Bundle has none there. */
 export function changeFlowsheet(
 	bundle: Bundle,
 	index: number,
@@ -686,7 +669,7 @@ export function changeFlowsheet(
 ): Bundle {
 	return {
 		...bundle,
-		flowsheets: flowsheetsOf(bundle).map((flowsheet, i) =>
+		flowsheets: bundle.flowsheets.map((flowsheet, i) =>
 			i === index ? change(flowsheet) : flowsheet,
 		),
 	};
@@ -838,7 +821,7 @@ export function expandIngredient(
 	draws: Record<ItemId, number>,
 ): Bundle {
 	const used = bundle.recipes[recipe];
-	const gathering = flowsheetsOf(bundle)[index];
+	const gathering = bundle.flowsheets[index];
 	if (
 		!used ||
 		!makes(used, ingredient.item) ||
@@ -887,7 +870,7 @@ export function remakeIngredient(
 	recipe: number,
 ): { bundle: Bundle; removed: number[] } {
 	const used = bundle.recipes[recipe];
-	const flowsheet = flowsheetsOf(bundle)[index];
+	const flowsheet = bundle.flowsheets[index];
 	if (!used || !makes(used, ingredient.item) || !flowsheet) {
 		return { bundle, removed: [] };
 	}

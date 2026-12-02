@@ -5,7 +5,6 @@ import {
 	type Item,
 	type ItemId,
 	type Mode,
-	modes,
 	parseTargetAmount,
 	type RateUnit,
 	rateUnits,
@@ -34,9 +33,7 @@ import {
 export function Targets({
 	flowsheet,
 	items,
-	modeCanChange,
 	dragged,
-	onMode,
 	onRateUnit,
 	onAdd,
 	onChange,
@@ -44,11 +41,8 @@ export function Targets({
 }: {
 	flowsheet: Flowsheet;
 	items: Item[];
-	/** Whether the Flowsheet can still change its mode (ADR-0007). */
-	modeCanChange: boolean;
 	/** The Item whose tile the player is dragging, if any. */
 	dragged: ItemId | null;
-	onMode: (mode: Mode) => void;
 	onRateUnit: (unit: RateUnit) => void;
 	onAdd: (item: ItemId, amount: Fraction) => void;
 	onChange: (index: number, target: Target) => void;
@@ -79,13 +73,7 @@ export function Targets({
 				<h2 id="targets-heading" className="text-base font-semibold">
 					{t("design.targets")}
 				</h2>
-				<ModeControl
-					mode={mode}
-					rateUnit={rateUnit}
-					canChange={modeCanChange}
-					onMode={onMode}
-					onRateUnit={onRateUnit}
-				/>
+				<ModeControl mode={mode} rateUnit={rateUnit} onRateUnit={onRateUnit} />
 			</div>
 			{targets.length > 0 && (
 				<ul className="space-y-1.5">
@@ -138,57 +126,30 @@ export function Targets({
 }
 
 /**
- * The Flowsheet's mode beside the heading: a Total | Rate toggle while it can
- * still change it, and a pill once it keeps it. In rate mode the rate unit
- * follows, which can always change.
+ * The Flowsheet's mode beside the heading, which it keeps (ADR-0007): a gray
+ * Total pill, or an indigo Rate pill followed by the rate unit, which can
+ * always change.
  */
 function ModeControl({
 	mode,
 	rateUnit,
-	canChange,
-	onMode,
 	onRateUnit,
 }: {
 	mode: Mode;
 	rateUnit: RateUnit;
-	canChange: boolean;
-	onMode: (mode: Mode) => void;
 	onRateUnit: (unit: RateUnit) => void;
 }) {
 	const { t } = useTranslation();
-	/** The look of the mode `option` when it is the Flowsheet's: gray for Total, indigo for Rate. */
-	const currentClass = (option: Mode) =>
-		option === "rate" ? "bg-runs-soft text-runs" : "bg-hover text-muted";
 
 	return (
 		<div className="flex items-center gap-1.5 text-xs">
-			{canChange ? (
-				<fieldset className="flex rounded-md border border-line-strong bg-surface p-0.5">
-					<legend className="sr-only">{t("design.mode")}</legend>
-					{modes.map((option) => (
-						<button
-							key={option}
-							type="button"
-							aria-pressed={mode === option}
-							onClick={() => onMode(option)}
-							className={`rounded px-2 py-0.5 font-medium ${
-								mode === option
-									? currentClass(option)
-									: "text-muted hover:bg-hover"
-							}`}
-						>
-							{t(`design.${option}`)}
-						</button>
-					))}
-				</fieldset>
-			) : (
-				<span
-					title={t("design.modeKept")}
-					className={`rounded-full px-2 py-0.5 font-medium ${currentClass(mode)}`}
-				>
-					{t(`design.${mode}`)}
-				</span>
-			)}
+			<span
+				className={`rounded-full px-2 py-0.5 font-medium ${
+					mode === "rate" ? "bg-runs-soft text-runs" : "bg-hover text-muted"
+				}`}
+			>
+				{t(`design.${mode}`)}
+			</span>
 			{mode === "rate" && (
 				<select
 					value={rateUnit}

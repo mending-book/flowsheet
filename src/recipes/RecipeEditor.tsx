@@ -20,6 +20,7 @@ import {
 	type RowItem,
 	type RowKind,
 	recipeFromDraft,
+	rowItems,
 	type SavedDraft,
 } from "./recipeDraft";
 
@@ -126,7 +127,7 @@ export function RecipeEditor({
 
 	const saved = recipeFromDraft(items, draft);
 	const problems = showProblems && "problems" in saved ? saved.problems : [];
-	const newItemId = newItemIds(items, draft);
+	const newItemId = newItemIds(items, rowItems(draft));
 
 	const submit = (event: FormEvent) => {
 		event.preventDefault();

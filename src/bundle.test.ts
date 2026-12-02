@@ -5,10 +5,9 @@ import {
 	addRecipe,
 	addTarget,
 	type Bundle,
-	canChangeMode,
 	changeFlowsheet,
 	changeItemId,
-	changeMode,
+	changeRateUnit,
 	defaultRecipe,
 	deleteFlowsheet,
 	deleteItem,
@@ -18,9 +17,9 @@ import {
 	expandIngredient,
 	expandItem,
 	type Flowsheet,
+	type FlowsheetSetup,
 	fixProcess,
 	fixStream,
-	flowsheetsOf,
 	gatherIngredient,
 	type Item,
 	type ItemId,
@@ -119,7 +118,10 @@ function recipe(
 	};
 }
 
-/** Two ways each to make Zinc Ingots, Zinc Nuggets, and Iron Nuggets. */
+/**
+ * Two ways each to make Zinc Ingots, Zinc Nuggets, and Iron Nuggets, and an
+ * empty Flowsheet to make them in.
+ */
 const zinc: Bundle = [
 	recipe("Furnace", [[crushedZinc, 1]], [[zincIngot, 1]]),
 	recipe("Crafting Table", [[zincNugget, 9]], [[zincIngot, 1]]),
@@ -133,7 +135,7 @@ const zinc: Bundle = [
 	),
 	recipe("Crafting Table", [[zincIngot, 1]], [[zincNugget, 9]]),
 	recipe("Crafting Table", [[ironIngot, 1]], [[ironNugget, 9]]),
-].reduce(addRecipe, emptyBundle);
+].reduce(addRecipe, { ...emptyBundle, flowsheets: [emptyFlowsheet] });
 const [smelt, packNuggets, wash, unpackIngot, unpackIronIngot] = [
 	0, 1, 2, 3, 4,
 ];
@@ -574,16 +576,91 @@ describe("the Recipes that make and use an Item", () => {
 });
 
 describe("a Bundle's Flowsheets", () => {
-	it("gain an empty Flowsheet after the others, which keep their own Targets and Processes", () => {
-		expect(
-			addFlowsheet(bundleWith(brassLine, zincLine), "total").flowsheets,
-		).toEqual([brassLine, zincLine, emptyFlowsheet]);
+	it("gain a Flowsheet after the others, with the name, mode, and rate unit it is set up with, and the others keep their own Targets and Processes", () => {
+		const added = addFlowsheet(bundleWith(brassLine, zincLine), {
+			name: "Iron",
+			mode: "rate",
+			rateUnit: "hour",
+			targets: [],
+		});
+
+		expect(added.flowsheets).toEqual([
+			brassLine,
+			zincLine,
+			{ ...emptyFlowsheet, name: "Iron", mode: "rate", rateUnit: "hour" },
+		]);
 	});
 
-	it("of a Bundle that has none are one empty Flowsheet, so adding one makes two", () => {
-		expect(flowsheetsOf(emptyBundle)).toEqual([emptyFlowsheet]);
-		expect(flowsheetsOf(addFlowsheet(emptyBundle, "total"))).toEqual([
-			emptyFlowsheet,
+	it("gain a Flowsheet whose Targets are each a new Stream of its Item, even two of one Item", () => {
+		const tools = woodworking.reduce(addRecipe, emptyBundle);
+		const added = addFlowsheet(tools, {
+			name: "",
+			mode: "total",
+			rateUnit: "minute",
+			targets: [
+				{ item: pickaxe, amount: Fraction.of(1) },
+				{ item: stick, amount: Fraction.of(4) },
+				{ item: stick, amount: Fraction.of(2) },
+			],
+		});
+
+		expect(added.flowsheets).toEqual([
+			{
+				...emptyFlowsheet,
+				targets: [
+					target([pickaxe, 1], 1),
+					target([stick, 1], 4),
+					target([stick, 2], 2),
+				],
+				streams: [
+					{ item: pickaxe, stream: 1 },
+					{ item: stick, stream: 1 },
+					{ item: stick, stream: 2 },
+				],
+			},
+		]);
+	});
+
+	it("gain a Flowsheet with the new Items its Targets name, after the Bundle's Items", () => {
+		const tools = woodworking.reduce(addRecipe, emptyBundle);
+		const brassIngot: Item = {
+			id: "brass_ingot",
+			name: "Brass Ingot",
+			unit: "pieces",
+		};
+		const added = addFlowsheet(
+			tools,
+			{
+				name: "",
+				mode: "total",
+				rateUnit: "minute",
+				targets: [{ item: "brass_ingot", amount: Fraction.of(3) }],
+			},
+			[brassIngot],
+		);
+
+		expect(added.items).toEqual([...tools.items, brassIngot]);
+		expect(added.flowsheets.map(({ targets }) => targets)).toEqual([
+			[target(["brass_ingot", 1], 3)],
+		]);
+	});
+
+	it("of a Bundle that has none stay none: changing or renaming the first changes nothing, and adding one makes one", () => {
+		const total: FlowsheetSetup = {
+			name: "",
+			mode: "total",
+			rateUnit: "minute",
+			targets: [],
+		};
+
+		expect(
+			changeFlowsheet(emptyBundle, 0, (flowsheet) => ({
+				...flowsheet,
+				mode: "rate",
+			})),
+		).toEqual(emptyBundle);
+		expect(renameFlowsheet(emptyBundle, 0, "철 공장")).toEqual(emptyBundle);
+		expect(addFlowsheet(emptyBundle, total).flowsheets).toEqual([
 			emptyFlowsheet,
 		]);
 	});
@@ -596,10 +673,8 @@ describe("a Bundle's Flowsheets", () => {
 		]);
 	});
 
-	it("of a Bundle whose only Flowsheet is deleted are one empty Flowsheet", () => {
-		expect(flowsheetsOf(deleteFlowsheet(bundleWith(brassLine), 0))).toEqual([
-			emptyFlowsheet,
-		]);
+	it("are none once the only one is deleted", () => {
+		expect(deleteFlowsheet(bundleWith(brassLine), 0).flowsheets).toEqual([]);
 	});
 
 	it("keep the name the player gives one", () => {
@@ -609,49 +684,23 @@ describe("a Bundle's Flowsheets", () => {
 			{ ...zincLine, name: "아연 라인" },
 		]);
 	});
-
-	it("keep the name given to the empty Flowsheet of a Bundle that has none", () => {
-		expect(renameFlowsheet(emptyBundle, 0, "철 공장").flowsheets).toEqual([
-			{ ...emptyFlowsheet, name: "철 공장" },
-		]);
-	});
 });
 
 describe("a Flowsheet's mode", () => {
-	it("is chosen when the Flowsheet is added", () => {
-		expect(addFlowsheet(bundleWith(brassLine), "rate").flowsheets).toEqual([
-			brassLine,
-			{ ...emptyFlowsheet, mode: "rate" },
-		]);
-	});
-
-	it("can change on the first Flowsheet, which a Bundle starts on, while it has no Target and no Process", () => {
-		const rate = changeMode(emptyBundle, 0, "rate");
-
-		expect(canChangeMode(emptyBundle, 0)).toBe(true);
-		expect(rate.flowsheets).toEqual([{ ...emptyFlowsheet, mode: "rate" }]);
-		expect(canChangeMode(rate, 0)).toBe(true);
-		expect(changeMode(rate, 0, "total").flowsheets).toEqual([emptyFlowsheet]);
-	});
-
-	it("stays once the first Flowsheet has a Target or a Process", () => {
-		const targeted = bundleWith(brassLine);
-		// Removing the Target leaves its Processes.
-		const processed = changeFlowsheet(targeted, 0, (flowsheet) =>
-			removeTarget(flowsheet, 0),
+	it("is the one chosen when the Flowsheet is added, the first one too, and stays when its rate unit changes", () => {
+		const rate = addFlowsheet(emptyBundle, {
+			name: "",
+			mode: "rate",
+			rateUnit: "minute",
+			targets: [],
+		});
+		const perHour = changeFlowsheet(rate, 0, (flowsheet) =>
+			changeRateUnit(flowsheet, "hour"),
 		);
 
-		for (const bundle of [targeted, processed]) {
-			expect(canChangeMode(bundle, 0)).toBe(false);
-			expect(changeMode(bundle, 0, "rate")).toEqual(bundle);
-		}
-	});
-
-	it("stays on every other Flowsheet, even an empty one", () => {
-		const bundle = addFlowsheet(emptyBundle, "rate");
-
-		expect(canChangeMode(bundle, 1)).toBe(false);
-		expect(changeMode(bundle, 1, "total")).toEqual(bundle);
+		expect(perHour.flowsheets).toEqual([
+			{ ...emptyFlowsheet, mode: "rate", rateUnit: "hour" },
+		]);
 	});
 });
 
