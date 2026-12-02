@@ -12,9 +12,6 @@ export const ko: PartialMessages = {
 	},
 	recent: {
 		heading: "최근 번들",
-		hint: "이 브라우저에만, 최근에 편집한 번들 {{max}}개까지 남습니다. 누르면 그 번들이 열립니다.",
-		empty:
-			"아직 최근 번들이 없습니다. 열거나 편집한 번들이 여기에 남아, 탭을 닫아도 다시 열 수 있습니다.",
 		isOpen: "지금 열림",
 		remove: "빼기",
 		removeOf: "'{{bundle}}': 목록에서 빼기",
@@ -92,7 +89,6 @@ export const ko: PartialMessages = {
 			hour: "시간당",
 		},
 		needsRate: "0보다 큰 수를 입력하세요.",
-		noTargets: "아직 목표가 없습니다.",
 		needsItem: "아이템을 고르세요.",
 		amount: "수량",
 		addTarget: "목표 추가",
@@ -107,11 +103,9 @@ export const ko: PartialMessages = {
 		confirmCutOff:
 			"더 이상 목표로 이어지지 않는 공정이 있어, 이 변경으로 함께 빠집니다: {{processes}}. 계속할까요?",
 		leftovers: "남는 것",
-		noLeftovers: "남는 것이 없습니다.",
 	},
 	graph: {
 		heading: "그래프",
-		// hint names Stream, so it is left in English until the Korean word for Stream is decided.
 		input: "투입",
 		// stream is left in English until the Korean word for Stream is decided.
 		process: "공정",
