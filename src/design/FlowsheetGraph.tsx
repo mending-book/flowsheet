@@ -32,7 +32,6 @@ import {
 	disconnect,
 	type Flowsheet,
 	gatherIngredient,
-	type ItemId,
 	type MakingPlace,
 	newStream,
 	outputItems,
@@ -58,21 +57,20 @@ import {
 	EditingContext,
 	type FlowNode,
 	faded,
-	type Hover,
-	HoverContext,
+	LightingContext,
 	NodeBox,
 	type NodeOf,
-	nothingHovered,
 	RemoveMark,
-	shownFor,
 } from "./GraphNodes";
 import {
 	dropOn,
 	type Graph,
 	type GraphEdge,
 	type GraphNode,
+	nodeAfterEdit,
 	type Port,
 	placeOf,
+	whatMakes,
 } from "./graph";
 import {
 	fitPadding,
@@ -95,7 +93,6 @@ import { type ResultActions, recipeAt, useResultText } from "./ResultControls";
 type FlowEdge = Edge<
 	{
 		route: Point[];
-		item: ItemId;
 		color: string;
 		/** The kind of tag the line joins, if it joins one. */
 		tag: "gather" | "leftover" | null;
@@ -142,7 +139,7 @@ const fitViewOptions: FitViewOptions = { padding: fitPadding, maxZoom: 1 };
 /** How round a line's bends are at most, in pixels. */
 const bendRadius = 14;
 
-/** How thick a line is while its Item is highlighted, a GATHER tag's too, in pixels. */
+/** How thick a line is while it lights up, a tag's too, in pixels. */
 const highlightedWidth = 3.5;
 
 /**
@@ -152,8 +149,9 @@ const highlightedWidth = 3.5;
  * automatic. The player pans by dragging empty space and zooms
  * with the wheel, a pinch, or the buttons in the corner; the graph opens
  * showing all of it, except read-only on a phone, where one too big to read
- * whole opens at 100% on the Targets' end. Pointing at a Stream or a line
- * highlights its Item.
+ * whole opens at 100% on the Targets' end. Pointing at a card, a Stream, or a
+ * Target lights it up with what makes it, and everything else fades; clicking
+ * or tapping one pins that until empty space, Escape, or a line is clicked.
  *
  * The player edits the Flowsheet in it: selects a card, a Target, or a line
  * and removes it; drags lines between ports and Streams; makes what a GATHER
@@ -176,7 +174,10 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	const { processName } = useResultText(bundle, flowsheet);
 	const { sizes, onNodesChange } = useMeasuredSizes();
 	const { layout, fits } = useLayout(graph, sizes);
-	const [hover, setHover] = useState<Hover>(nothingHovered);
+	/** The card or pill the pointer is on. */
+	const [hovered, setHovered] = useState<string | null>(null);
+	/** The card or pill the player pinned, in the Flowsheet as it was then. */
+	const [pin, setPin] = useState<{ id: string; of: Flowsheet } | null>(null);
 	const frame = useRef<HTMLDivElement>(null);
 	/** What the player selected, while the Flowsheet stays as it was then. */
 	const [selection, setSelection] = useState<{
@@ -216,6 +217,30 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 
 	const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
 	const edgeById = new Map(graph.edges.map((edge) => [edge.id, edge]));
+
+	// The pin follows its node through the player's edits, and goes with it.
+	if (pin && pin.of !== flowsheet) {
+		const id = nodeAfterEdit(pin.id, pin.of, flowsheet);
+		setPin(id !== null && nodeById.has(id) ? { id, of: flowsheet } : null);
+	}
+	const pinned = pin?.of === flowsheet ? pin.id : null;
+	const pinNode = (id: string | null) =>
+		setPin(id === null ? null : { id, of: flowsheet });
+	/** Lets go of what is selected and what is pinned. */
+	const letGo = () => {
+		select(null);
+		pinNode(null);
+	};
+	/**
+	 * The node that lights up with what makes it: the pinned one, or with none
+	 * pinned, the one pointed at. None does while a line is dragged, which
+	 * fades the graph its own way.
+	 */
+	const lightsFrom = drag ? null : (pinned ?? hovered);
+	const highlight =
+		lightsFrom !== null && nodeById.has(lightsFrom)
+			? whatMakes(graph, lightsFrom)
+			: null;
 
 	/**
 	 * What a line is called for a screen reader: its Item, and the Process it
@@ -265,20 +290,26 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 		} else {
 			return;
 		}
-		select(null);
+		letGo();
 		// What the pointer was on may be gone, and wouldn't say it left.
-		setHover(nothingHovered);
+		setHovered(null);
 	};
 
-	// Delete or Backspace removes what is selected, and Escape lets it go,
-	// unless the player is typing or a popup is open.
+	// Delete or Backspace removes what is selected, and Escape lets it and the
+	// pin go, unless the player is typing or a popup is open.
 	const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-		if (selected === null || isMeantElsewhere(event.target)) return;
-		if (event.key === "Delete" || event.key === "Backspace") {
+		if (isMeantElsewhere(event.target)) return;
+		if (
+			selected !== null &&
+			(event.key === "Delete" || event.key === "Backspace")
+		) {
 			event.preventDefault();
 			removeSelected();
-		} else if (event.key === "Escape") {
-			select(null);
+		} else if (
+			(selected !== null || pinned !== null) &&
+			event.key === "Escape"
+		) {
+			letGo();
 		}
 	});
 	useEffect(() => {
@@ -316,7 +347,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 		dragFrom.current = from;
 		setMenu(null);
 		select(null);
-		setHover(nothingHovered);
+		setHovered(null);
 		setDrag({
 			from,
 			takes: new Map(
@@ -438,7 +469,6 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 			ariaLabel: lineName(edge),
 			data: {
 				route,
-				item,
 				color: iconOf(item).color,
 				tag: tags.get(from.node) ?? tags.get(to.node) ?? null,
 				invalid,
@@ -474,7 +504,10 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 				openMake,
 			}}
 		>
-			<HoverContext value={hover}>
+			<LightingContext
+				// While a node is pinned, pointing at another changes nothing.
+				value={{ highlight, hovered: pinned === null ? hovered : null }}
+			>
 				<div ref={frame} className={`relative ${graphFrameClass}`}>
 					<ReactFlow
 						nodes={nodes}
@@ -500,6 +533,8 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 						minZoom={0.1}
 						onNodeClick={(_, { data: { node } }) => {
 							setMenu(null);
+							// A tag lights up only with a card or pill, so clicking it changes neither.
+							if (!lightsUp(node)) return;
 							select(
 								editable &&
 									(node.kind === "process" ||
@@ -507,6 +542,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 									? node.id
 									: null,
 							);
+							pinNode(node.id);
 						}}
 						onNodeDoubleClick={(_, { data: { node } }) => {
 							if (
@@ -519,27 +555,22 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 						onEdgeClick={(_, { id, data }) => {
 							setMenu(null);
 							select(data?.removable ? id : null);
+							pinNode(null);
 						}}
 						onPaneClick={() => {
 							setMenu(null);
-							select(null);
+							letGo();
+							// A tap on a phone may leave the node it tapped before hovered.
+							setHovered(null);
 						}}
 						onMoveStart={(event) => {
 							// The line a menu shows would no longer meet its port.
 							if (event) setMenu(null);
 						}}
 						onNodeMouseEnter={(_, { data: { node } }) => {
-							if (node.kind === "stream" && !dragFrom.current) {
-								setHover({ item: node.item, pill: node.id });
-							}
+							if (lightsUp(node) && !dragFrom.current) setHovered(node.id);
 						}}
-						onNodeMouseLeave={() => setHover(nothingHovered)}
-						onEdgeMouseEnter={(_, { data }) => {
-							if (data && !dragFrom.current) {
-								setHover({ item: data.item, pill: null });
-							}
-						}}
-						onEdgeMouseLeave={() => setHover(nothingHovered)}
+						onNodeMouseLeave={() => setHovered(null)}
 					>
 						{/* The same dots as `dot-grid` in index.css, where there is no graph yet: 1 pixel across, 20 apart. */}
 						<Background
@@ -665,7 +696,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 						</>
 					)}
 				</div>
-			</HoverContext>
+			</LightingContext>
 		</EditingContext>
 	);
 }
@@ -691,6 +722,11 @@ function isEmptySpace(element: Element | null): boolean {
 			".react-flow__node, .react-flow__edge, .react-flow__panel, .react-flow__edgelabel-renderer",
 		)
 	);
+}
+
+/** Whether `node` lights up with what makes it when pointed at or clicked: a card or a pill. */
+function lightsUp(node: GraphNode): boolean {
+	return node.kind === "process" || node.kind === "stream";
 }
 
 /** What a node is called for a screen reader. */
@@ -800,19 +836,19 @@ function useMeasuredSizes() {
 /**
  * A line, drawn along the route the layout gave it, with its bends rounded.
  * ELK routes it around the nodes in between, also when it points back left.
- * While its Item is highlighted it is thicker; while another is, or a line
- * is dragged, it fades. Selected, it is blue and thicker, with a red × at its
+ * While it lights up it is thicker; while something else does, or a line is
+ * dragged, it fades. Selected, it is blue and thicker, with a red × at its
  * middle that removes it. A wider, unseen stroke along it catches the
  * pointer: React Flow turns pointer events off on lines that can't be
  * selected.
  */
 function Line({ id, data }: EdgeProps<FlowEdge>) {
 	const { t } = useTranslation();
-	const { item: hovered } = useContext(HoverContext);
+	const { highlight } = useContext(LightingContext);
 	const { selected, drag, removeSelected } = useContext(EditingContext);
 	if (!data) return null;
-	const { route, item, color, tag, invalid, removable } = data;
-	const on = hovered === item;
+	const { route, color, tag, invalid, removable } = data;
+	const on = highlight?.edges.has(id) ?? false;
 	const isSelected = selected === id;
 	const look = isSelected
 		? { stroke: "var(--color-accent)", strokeWidth: 4 }
@@ -840,7 +876,7 @@ function Line({ id, data }: EdgeProps<FlowEdge>) {
 				strokeLinecap="round"
 				style={{
 					...look,
-					opacity: drag ? faded : isSelected ? 1 : shownFor(hovered, item),
+					opacity: drag ? faded : isSelected || !highlight || on ? 1 : faded,
 					transition: "opacity 150ms, stroke-width 150ms",
 				}}
 			/>

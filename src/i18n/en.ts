@@ -115,7 +115,7 @@ export const en = {
 		menuOf: "Flowsheet: {{name}}",
 		add: "New Flowsheet",
 		name: "Name",
-		delete: "Delete this Flowsheet",
+		deleteOf: "Delete {{name}}",
 		create: "Create",
 	},
 	design: {

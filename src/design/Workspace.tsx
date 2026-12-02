@@ -8,8 +8,10 @@ import {
 	type Flowsheet,
 	type ItemId,
 	removeTarget,
+	renameFlowsheet,
 	replaceTarget,
 } from "../bundle";
+import { FlowsheetTitle } from "../flowsheets/FlowsheetTitle";
 import { ItemsGrid } from "../items/ItemsGrid";
 import { type Solution, solve } from "../solver/solve";
 import { graphFrameClass } from "../styles";
@@ -17,6 +19,7 @@ import { GatherAndLeftovers } from "../summary/GatherAndLeftovers";
 import { type Summary, summarize } from "../summary/summary";
 import { Targets } from "../summary/Targets";
 import type { Edit } from "../url/useBundleInUrl";
+import { useFlowsheetNames } from "../useFlowsheetNames";
 import { flowsheetGraph } from "./graph";
 import { LazyFlowsheetGraph } from "./LazyFlowsheetGraph";
 import { PhoneWorkspace } from "./PhoneWorkspace";
@@ -73,8 +76,11 @@ export function Workspace({
 		? summarize(solution, bundle.items)
 		: { inputs: [], leftovers: [] };
 
+	// Each time a Flowsheet is opened, the workspace starts afresh, on a phone
+	// too, so nothing pinned or selected in one carries over into another.
 	return phone ? (
 		<PhoneWorkspace
+			key={timesOpened}
 			bundle={bundle}
 			flowsheet={flowsheet}
 			solution={solution}
@@ -132,9 +138,10 @@ function WorkspaceLayout({
 }
 
 /**
- * One Flowsheet: its summary in the left panel, with its Targets and, per
- * Item, what to gather and what is left over, above the Bundle's Items; and
- * its graph beside them, where the player edits its Processes and Streams.
+ * One Flowsheet: its summary in the left panel, with its name and mode, its
+ * Targets, and, per Item, what to gather and what is left over, above the
+ * Bundle's Items; and its graph beside them, where the player edits its
+ * Processes and Streams.
  */
 function FlowsheetDesign({
 	bundle,
@@ -161,19 +168,27 @@ function FlowsheetDesign({
 	const actions = resultActions(at, edit);
 	/** The Item whose tile the player is dragging out of the Items grid. */
 	const [dragged, setDragged] = useState<ItemId | null>(null);
+	const { numberedName } = useFlowsheetNames();
 
 	return (
 		<WorkspaceLayout
 			graphAreaRef={graphAreaRef}
 			panel={
 				<>
+					<FlowsheetTitle
+						flowsheet={flowsheet}
+						numberedName={numberedName(at)}
+						onRename={(name) =>
+							edit((bundle) => renameFlowsheet(bundle, at, name))
+						}
+						onRateUnit={(unit) =>
+							change((flowsheet) => changeRateUnit(flowsheet, unit))
+						}
+					/>
 					<Targets
 						flowsheet={flowsheet}
 						items={bundle.items}
 						dragged={dragged}
-						onRateUnit={(unit) =>
-							change((flowsheet) => changeRateUnit(flowsheet, unit))
-						}
 						onAdd={(item, amount) =>
 							change((flowsheet) => addTarget(flowsheet, item, amount))
 						}
