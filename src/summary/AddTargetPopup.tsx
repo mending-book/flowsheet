@@ -135,7 +135,7 @@ export function AddTargetPopup({
 							spellCheck={false}
 							className={`${fieldClass(itemProblem)} w-full`}
 						/>
-						<ItemList items={items} found={found} onPick={(id) => pick(id)} />
+						<ItemList found={found} onPick={(id) => pick(id)} />
 						{itemProblem && (
 							<p className={problemClass}>{t("design.needsItem")}</p>
 						)}
@@ -198,23 +198,15 @@ export function AddTargetPopup({
 
 /** The Bundle's Items to pick a Target's from, as many as `found` has: icon, name, and ID. */
 function ItemList({
-	items,
 	found,
 	onPick,
 }: {
-	items: Item[];
 	found: Item[];
 	onPick: (id: ItemId) => void;
 }) {
-	const { t } = useTranslation();
-
 	return (
 		<div className="mt-2 h-[220px] overflow-y-auto rounded-lg border border-line p-1">
-			{found.length === 0 ? (
-				<p className="px-2 py-1 text-sm text-muted">
-					{items.length === 0 ? t("summary.noItems") : t("items.noMatch")}
-				</p>
-			) : (
+			{found.length > 0 && (
 				<ul>
 					{found.map((item) => {
 						const shown = displayName(item);
