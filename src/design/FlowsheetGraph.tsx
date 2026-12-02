@@ -33,6 +33,7 @@ import {
 	type Flowsheet,
 	gatherIngredient,
 	type ItemId,
+	type MakingPlace,
 	newStream,
 	outputItems,
 	type ProcessIngredient,
@@ -40,6 +41,8 @@ import {
 	setOutputStream,
 } from "../bundle";
 import { FitGlyph, MinusGlyph, PlusGlyph } from "../glyphs";
+import { Popup } from "../Popup";
+import { RecipeEditor } from "../recipes/RecipeEditor";
 import { graphFrameClass } from "../styles";
 import { useItemText } from "../useItemText";
 import { elkInWorker } from "./elk";
@@ -151,9 +154,9 @@ const highlightedWidth = 3.5;
  *
  * The player edits the Flowsheet in it: selects a card, a Target, or a line
  * and removes it; drags lines between ports and Streams; makes what a GATHER
- * tag gathers with a Recipe; and fixes a Process's Runs or a Stream's amount
- * in a popup opened by double-clicking it. A read-only graph only pans and
- * zooms.
+ * tag gathers with a Recipe, or with a new Recipe written for it in a popup
+ * when none makes it; and fixes a Process's Runs or a Stream's amount in a
+ * popup opened by double-clicking it. A read-only graph only pans and zooms.
  */
 export function FlowsheetGraph(props: GraphProps) {
 	return (
@@ -182,6 +185,11 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	const [menu, setMenu] = useState<Menu | null>(null);
 	/** The ID of the node whose popup is open. */
 	const [popup, setPopup] = useState<string | null>(null);
+	/**
+	 * Where the Item is made that the player is writing a new Recipe for, from
+	 * a menu where no Recipe made it: a Stream, or an Ingredient.
+	 */
+	const [newRecipeFor, setNewRecipeFor] = useState<MakingPlace | null>(null);
 
 	// Laid out anew with other nodes or lines, the graph is shown whole again,
 	// or, read-only on a phone, at 100% on the Targets' end when all of it
@@ -411,8 +419,14 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	);
 
 	const closeMenu = () => setMenu(null);
+	/** Closes the menu and opens the Recipe editor for a new Recipe that makes the Item at `place`. */
+	const startNewRecipe = (place: MakingPlace) => {
+		closeMenu();
+		setNewRecipeFor(place);
+	};
 	const popupNode = popup === null ? undefined : nodeById.get(popup);
 	const closePopup = () => setPopup(null);
+	const closeNewRecipe = () => setNewRecipeFor(null);
 	/** The Recipe of the Process a line was dragged from onto empty space, which names the menu it opened. */
 	const draggedFrom =
 		menu && "place" in menu
@@ -520,6 +534,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 											closeMenu();
 											actions.expand(menu.tag.at, recipe, {});
 										}}
+										onNew={() => startNewRecipe(menu.tag.at)}
 									/>
 								</GraphMenu>
 							)}
@@ -551,6 +566,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 											closeMenu();
 											actions.remake(menu.place, recipe);
 										}}
+										onNew={() => startNewRecipe(menu.place)}
 									/>
 								</GraphMenu>
 							)}
@@ -595,6 +611,21 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 									onFix={actions.fixStream}
 									onClose={closePopup}
 								/>
+							)}
+							{/* Saving, cancelling, or × all close it, back to the graph. */}
+							{newRecipeFor && (
+								<Popup title={t("recipes.newTitle")} onClose={closeNewRecipe}>
+									<RecipeEditor
+										recipe={null}
+										starts={{ makes: newRecipeFor.item }}
+										items={bundle.items}
+										onSave={(saved) => {
+											closeNewRecipe();
+											actions.makeWithNewRecipe(newRecipeFor, saved);
+										}}
+										onCancel={closeNewRecipe}
+									/>
+								</Popup>
 							)}
 						</>
 					)}
