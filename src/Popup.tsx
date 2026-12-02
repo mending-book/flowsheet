@@ -10,11 +10,17 @@ import { iconButtonClass } from "./styles";
  */
 export function Popup({
 	title,
+	icon,
+	subtitle,
 	actions,
 	onClose,
 	children,
 }: {
 	title: string;
+	/** An icon before the title, such as an Item's. */
+	icon?: ReactNode;
+	/** A line under the title, such as an Item's ID. */
+	subtitle?: ReactNode;
 	/** Buttons beside the title, such as "+ New Bundle". */
 	actions?: ReactNode;
 	onClose: () => void;
@@ -40,13 +46,17 @@ export function Popup({
 			onClick={(event) => {
 				if (event.target === event.currentTarget) onClose();
 			}}
-			className="m-auto max-h-[calc(100dvh-3rem)] w-xl max-w-[calc(100vw-2rem)] rounded-xl bg-surface p-0 text-ink shadow-popup backdrop:bg-ink/40"
+			className="m-auto max-h-[calc(100dvh-3rem)] w-xl max-w-[calc(100vw-2rem)] rounded-xl bg-surface p-0 text-base text-ink shadow-popup backdrop:bg-ink/40"
 		>
 			<div className="space-y-4 p-5">
-				<div className="flex items-center gap-2">
-					<h2 id={titleId} className="flex-1 text-lg font-semibold">
-						{title}
-					</h2>
+				<div className="flex items-center gap-3">
+					{icon}
+					<div className="min-w-0 flex-1">
+						<h2 id={titleId} className="text-lg font-semibold">
+							{title}
+						</h2>
+						{subtitle}
+					</div>
 					{actions}
 					<button
 						type="button"

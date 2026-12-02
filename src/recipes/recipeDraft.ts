@@ -11,6 +11,7 @@ import {
 	parseAmount,
 	parseChance,
 	type Recipe,
+	searchItems,
 } from "../bundle";
 
 /**
@@ -203,24 +204,21 @@ function chanceOf(text: string): number | "always" | null {
 }
 
 /**
- * What the Item dropdown lists for `search`: the Items whose display name or
- * ID has it in it, ignoring case, first those whose name or ID is the search;
- * and whether it offers to add a new Item by that name, which it does unless
- * an Item's name or ID is the search.
+ * What the Item dropdown lists for `search`: the Items it finds
+ * (`searchItems`), and whether it offers to add a new Item by that name, which
+ * it does unless an Item's name or ID is the search, ignoring case.
  */
 export function itemChoices(
 	items: Item[],
 	search: string,
 ): { items: Item[]; offersNewItem: boolean } {
 	const searched = search.trim().toLowerCase();
-	if (searched === "") return { items, offersNewItem: false };
-	const texts = (item: Item) =>
-		[displayName(item), item.id].map((text) => text.toLowerCase());
-	const isSearched = (item: Item) => texts(item).includes(searched);
-	const others = items.filter(
-		(item) =>
-			!isSearched(item) && texts(item).some((text) => text.includes(searched)),
-	);
-	const exact = items.filter(isSearched);
-	return { items: [...exact, ...others], offersNewItem: exact.length === 0 };
+	const found = searchItems(items, search);
+	const [first] = found;
+	const isSearched =
+		first !== undefined &&
+		[displayName(first), first.id].some(
+			(text) => text.toLowerCase() === searched,
+		);
+	return { items: found, offersNewItem: searched !== "" && !isSearched };
 }

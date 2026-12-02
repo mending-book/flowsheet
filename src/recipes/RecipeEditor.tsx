@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AskBeforeDelete } from "../AskBeforeDelete";
 import type { Item, ItemId, Recipe } from "../bundle";
 import {
 	buttonClass,
@@ -31,6 +32,9 @@ type Draft = {
 	outputs: Keyed<OutputRow>[];
 };
 
+/** What a new Recipe starts with: the Item it makes, or the Item it uses. */
+export type NewRecipeStart = { makes: ItemId } | { uses: ItemId };
+
 let nextRowKey = 0;
 function ingredientRow(
 	item: RowItem = null,
@@ -46,13 +50,23 @@ function outputRow(
 	return { key: nextRowKey++, item, amount, chance };
 }
 
-/** The draft of `recipe`, or of a new Recipe that makes `makes`, if given. */
-function draftOf(recipe: Recipe | null, makes: ItemId | undefined): Draft {
+/**
+ * The draft of `recipe`, or of a new Recipe that starts as `starts` says:
+ * with its Item as an Output or an Ingredient, if given.
+ */
+function draftOf(
+	recipe: Recipe | null,
+	starts: NewRecipeStart | undefined,
+): Draft {
 	if (!recipe) {
 		return {
 			machine: "",
-			ingredients: [ingredientRow()],
-			outputs: [outputRow(makes === undefined ? null : { id: makes })],
+			ingredients: [
+				ingredientRow(starts && "uses" in starts ? { id: starts.uses } : null),
+			],
+			outputs: [
+				outputRow(starts && "makes" in starts ? { id: starts.makes } : null),
+			],
 		};
 	}
 	const ingredients = recipe.ingredients.map(({ item, amount }) =>
@@ -76,34 +90,38 @@ function draftOf(recipe: Recipe | null, makes: ItemId | undefined): Draft {
  * A form that adds a Recipe or edits one. It saves whatever makes sense
  * (`recipeFromDraft`): rows with no Item, an amount of 0, or a chance of 0%
  * are left out, and Items new to the Bundle are added with it. Nothing changes
- * until the player saves.
+ * until the player saves. An existing Recipe can be deleted from it, after one
+ * warning.
  */
 export function RecipeEditor({
 	recipe,
-	makes,
+	starts,
 	items,
 	onSave,
 	onCancel,
+	onDelete,
 }: {
 	/** The Recipe to edit, or null to add a new one. */
 	recipe: Recipe | null;
-	/** The Item a new Recipe starts with as its Output, if any. */
-	makes?: ItemId | undefined;
+	/** What a new Recipe starts with, if anything. */
+	starts?: NewRecipeStart | undefined;
 	/** The Bundle's Items, to choose from. */
 	items: Item[];
 	onSave: (saved: SavedDraft) => void;
 	onCancel: () => void;
+	/** Deletes the Recipe being edited. Missing for a new one. */
+	onDelete?: (() => void) | undefined;
 }) {
 	const { t } = useTranslation();
 	const id = useId();
 	const machineRef = useRef<HTMLInputElement>(null);
-	const [draft, setDraft] = useState(() => draftOf(recipe, makes));
+	const [draft, setDraft] = useState(() => draftOf(recipe, starts));
 	const [showProblems, setShowProblems] = useState(false);
 	/** The key of the row whose Item dropdown is open: one at a time. */
 	const [openRow, setOpenRow] = useState<number | null>(null);
 	const { nameOf } = useItemText(items);
 
-	// Brings the editor into view, also when it opens from the Item list.
+	// Puts the cursor in the Machine field, where a new Recipe starts.
 	useEffect(() => machineRef.current?.focus(), []);
 
 	const saved = recipeFromDraft(items, draft);
@@ -151,11 +169,7 @@ export function RecipeEditor({
 	};
 
 	return (
-		<form
-			onSubmit={submit}
-			noValidate
-			className="space-y-4 rounded-lg border border-accent-line bg-accent-soft/40 p-4"
-		>
+		<form onSubmit={submit} noValidate className="space-y-4">
 			<div>
 				<label htmlFor={`${id}-machine`} className="block text-sm font-medium">
 					{t("recipe.machine")}
@@ -169,7 +183,7 @@ export function RecipeEditor({
 					}
 					placeholder={t("recipe.machineExample")}
 					aria-invalid={machineProblem}
-					className={`${fieldClass(machineProblem)} mt-1 w-full max-w-sm`}
+					className={`${fieldClass(machineProblem)} mt-1 w-full`}
 				/>
 			</div>
 
@@ -202,12 +216,21 @@ export function RecipeEditor({
 				</ul>
 			)}
 
-			<div className="flex gap-2">
-				<button type="submit" className={primaryButtonClass}>
-					{t("recipe.save")}
-				</button>
+			<div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
+				{onDelete && (
+					<AskBeforeDelete
+						label={t("recipes.deleteRecipe")}
+						question={t("recipes.deleteQuestion")}
+						consequence={t("recipes.deleteConsequence")}
+						onDelete={onDelete}
+					/>
+				)}
+				<span className="flex-1" />
 				<button type="button" onClick={onCancel} className={buttonClass}>
 					{t("recipe.cancel")}
+				</button>
+				<button type="submit" className={primaryButtonClass}>
+					{t("recipe.save")}
 				</button>
 			</div>
 		</form>
@@ -299,7 +322,7 @@ function Rows<Row extends Keyed<IngredientRow | OutputRow>>({
 										placeholder="1"
 										aria-label={t("recipe.amount")}
 										aria-invalid={amountProblem}
-										className={`${fieldClass(amountProblem)} w-20`}
+										className={`${fieldClass(amountProblem)} w-18`}
 									/>
 									<UnitSuffix
 										unit={

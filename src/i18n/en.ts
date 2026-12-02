@@ -1,13 +1,14 @@
 export const en = {
 	app: {
 		title: "Flowsheet",
-		recipes: "Recipes",
 		recent: "Recent Bundles",
 		copyLink: "Copy link",
 		linkCopied: "Link copied",
 		copyFailed: "Couldn't copy the link. Copy it from the address bar.",
 		close: "Close",
-		panel: "Targets and results",
+		delete: "Delete",
+		cancel: "Cancel",
+		panel: "Targets, results, and Items",
 	},
 	url: {
 		undecodable:
@@ -37,16 +38,15 @@ export const en = {
 		itemCount_other: "{{count}} Items",
 	},
 	recipes: {
-		heading: "Recipes",
-		empty: "No Recipes yet. Add the Recipes you use, from any mod.",
-		add: "Add Recipe",
+		newTitle: "New Recipe",
+		editTitle: "Edit Recipe",
 		edit: "Edit",
-		delete: "Delete",
-		confirmDelete:
-			"Delete this Recipe? The Processes that use it are removed from Flowsheets too.",
+		default: "Default",
 		setAsDefault: "Set as default",
-		chooseDefaultFor: "Which Item should this be the Default Recipe for?",
-		defaultFor: "The Default Recipe for {{items, list}}.",
+		deleteRecipe: "Delete Recipe",
+		deleteQuestion: "Delete this Recipe?",
+		deleteConsequence:
+			"The Processes that use it are removed from Flowsheets too.",
 	},
 	recipe: {
 		machine: "Machine",
@@ -90,28 +90,35 @@ export const en = {
 	},
 	items: {
 		heading: "Items",
+		search: "Search by name or ID",
+		noMatch: "No Items match.",
 		empty:
-			"No Items yet. The Items your Recipes use are listed here, and you can add more.",
-		hint: "Count fluids in mB.",
-		idHint: "Changing an ID changes it in every Recipe and Flowsheet.",
+			"No Items yet. Add one with the + button, or write new names into a Recipe.",
+		newItem: "New Item",
+		name: "Name",
+		nameExample: "Iron Ingot",
 		id: "ID",
-		idOf: "ID of {{id}}",
-		optionalId: "ID (optional)",
+		idFromName: "Leave it empty to make one from the name.",
+		unit: "Unit",
+		add: "Add Item",
+		cancel: "Cancel",
+		enterName: "Enter a name.",
+		sameName:
+			"There is already an Item with this name: {{item}}. <open>Open it</open> or give this one another ID.",
+		hereItIs: "{{item}} already has this ID, so here it is.",
+		needsName: "An Item needs a name.",
 		needsId: "An Item needs an ID.",
 		idTaken: "{{item}} already has this ID.",
-		name: "Display name",
-		nameExample: "Raw Iron",
-		needsName: "An Item needs a name.",
-		nameOf: "Display name of {{id}}",
-		unit: "Unit",
-		unitOf: "Unit of {{id}}",
-		add: "Add Item",
-		newRecipe: "New Recipe",
-		newRecipeFor: "New Recipe that makes {{item}}",
-		delete: "Delete",
-		deleteOf: "Delete {{id}}",
-		confirmDelete:
-			"Delete {{item}}? The Recipes and the Flowsheet parts that use it are deleted too.",
+		madeBy: "Made by · {{count}}",
+		usedIn: "Used in · {{count}}",
+		noneMakes: "No Recipe makes {{item}} yet.",
+		noneUses: "No Recipe uses {{item}} yet.",
+		newRecipeMaking: "New Recipe that makes {{item}}",
+		newRecipeUsing: "New Recipe that uses {{item}}",
+		delete: "Delete Item",
+		deleteQuestion: "Delete {{item}}?",
+		deleteConsequence:
+			"The Recipes and the Flowsheet parts that use it are deleted too.",
 	},
 	flowsheets: {
 		list: "Flowsheets",
@@ -125,8 +132,6 @@ export const en = {
 		cancel: "Cancel",
 	},
 	design: {
-		noItems:
-			"No Items yet. Add the Recipes you use on the Recipe screen first.",
 		recipe: "{{machine}}: {{ingredients}} → {{outputs}}",
 		targets: "Targets",
 		targetsHint: "What the Flowsheet is meant to make, in total.",
