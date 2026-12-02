@@ -138,6 +138,9 @@ const fitViewOptions: FitViewOptions = { padding: 32, maxZoom: 1 };
 /** How round a line's bends are at most, in pixels. */
 const bendRadius = 14;
 
+/** How thick a line is while its Item is highlighted, a GATHER tag's too, in pixels. */
+const highlightedWidth = 3.5;
+
 /**
  * The Flowsheet drawn as a graph that flows from left to right: Process
  * cards, Stream pills in their Items' colors, green Targets, and GATHER tags.
@@ -439,6 +442,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 						elementsSelectable={false}
 						connectOnClick={false}
 						zoomOnDoubleClick={false}
+						proOptions={{ hideAttribution: true }}
 						connectionLineComponent={DragLine}
 						isValidConnection={isValidConnection}
 						onConnectStart={onConnectStart}
@@ -485,11 +489,11 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 						}}
 						onEdgeMouseLeave={() => setHover(nothingHovered)}
 					>
-						{/* The same dots as `dot-grid` in index.css, where there is no graph yet. */}
+						{/* The same dots as `dot-grid` in index.css, where there is no graph yet: 1 pixel across, 20 apart. */}
 						<Background
 							variant={BackgroundVariant.Dots}
 							gap={20}
-							size={1.5}
+							size={1}
 							color="var(--color-dot)"
 						/>
 						<ZoomButtons />
@@ -761,12 +765,12 @@ function Line({ id, data }: EdgeProps<FlowEdge>) {
 		: gathers
 			? {
 					stroke: "var(--color-gather-line)",
-					strokeWidth: on ? 2.5 : 1.5,
+					strokeWidth: on ? highlightedWidth : 1.5,
 					strokeDasharray: "3 3",
 				}
 			: {
 					stroke: invalid ? "var(--color-danger-line)" : color,
-					strokeWidth: on ? 3.5 : 2,
+					strokeWidth: on ? highlightedWidth : 2,
 					...(invalid && { strokeDasharray: "6 4" }),
 				};
 	const path = routePath(route);
@@ -907,7 +911,7 @@ function DroppedLine({ from, to }: { from: Point; to: Point }) {
 	);
 }
 
-/** +, −, and fit, stacked in the bottom-left corner. */
+/** +, −, and fit, stacked 16 pixels in from the bottom-left corner. */
 function ZoomButtons() {
 	const { t } = useTranslation();
 	const { zoomIn, zoomOut, fitView } = useReactFlow();
@@ -915,7 +919,6 @@ function ZoomButtons() {
 		<button
 			type="button"
 			aria-label={label}
-			title={label}
 			onClick={onClick}
 			className="flex size-8 items-center justify-center rounded-lg border border-line-strong bg-surface text-ink-soft shadow-card hover:bg-hover"
 		>
@@ -928,6 +931,8 @@ function ZoomButtons() {
 			role="group"
 			aria-label={t("graph.zoom")}
 			className="flex flex-col gap-1"
+			// React Flow's own margin is 15 pixels, in a layer that outranks Tailwind's.
+			style={{ margin: 16 }}
 		>
 			{button(t("graph.zoomIn"), () => void zoomIn(), <PlusGlyph />)}
 			{button(t("graph.zoomOut"), () => void zoomOut(), <MinusGlyph />)}
