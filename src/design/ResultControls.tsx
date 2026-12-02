@@ -39,6 +39,8 @@ export interface ResultActions {
 	/**
 	 * Expands the Input at `input` into a Process with the Recipe at index
 	 * `recipe`, whose Ingredients draw from the Streams numbered in `draws`.
+	 * Into a Stream, it adds the Process whether or not something puts into the
+	 * Stream already.
 	 */
 	expand: (
 		input: InputPlace,
