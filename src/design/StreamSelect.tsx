@@ -25,11 +25,13 @@ export function chosenStream(
 
 /**
  * Picks one of the Streams of `item` in `streams`, or a new Stream of it.
- * Named by a label for `id`, or else by `label`.
+ * Named by a label for `id`. A Stream shows as its Item's name, as the
+ * player doesn't see Stream numbers; only when the Item has several does each
+ * show its number too, Stick 2, as a list can't show where each sits in the
+ * graph.
  */
 export function StreamSelect({
 	id,
-	label,
 	item,
 	items,
 	streams,
@@ -38,7 +40,6 @@ export function StreamSelect({
 	className,
 }: {
 	id: string;
-	label?: string;
 	item: ItemId;
 	items: Item[];
 	streams: Stream[];
@@ -47,21 +48,23 @@ export function StreamSelect({
 	className: string;
 }) {
 	const { t } = useTranslation();
-	const { streamName } = useItemText(items);
+	const { nameOf, streamName } = useItemText(items);
+	const ofItem = streamsOfItem(streams, item);
+	const nameStream = (stream: Stream) =>
+		ofItem.length > 1 ? streamName(stream) : nameOf(stream.item);
 
 	return (
 		<select
 			id={id}
-			aria-label={label}
 			value={String(value)}
 			onChange={({ target }) =>
 				onChange(target.value === "new" ? "new" : Number(target.value))
 			}
 			className={className}
 		>
-			{streamsOfItem(streams, item).map((stream) => (
+			{ofItem.map((stream) => (
 				<option key={stream.stream} value={stream.stream}>
-					{streamName(stream)}
+					{nameStream(stream)}
 				</option>
 			))}
 			<option value="new">{t("design.newStream")}</option>
