@@ -55,7 +55,7 @@ export function Workspace({
 	 * Gets the graph area, where notes such as "Link copied" show. A phone has
 	 * none.
 	 */
-	graphAreaRef?: Ref<HTMLElement>;
+	graphAreaRef?: Ref<HTMLDivElement>;
 }) {
 	const flowsheet = flowsheetsOf(bundle)[at] ?? emptyFlowsheet;
 	// A Flowsheet with no Target and no Process has nothing to solve.
@@ -99,7 +99,7 @@ function WorkspaceLayout({
 }: {
 	panel: ReactNode;
 	graph: ReactNode;
-	graphAreaRef: Ref<HTMLElement> | undefined;
+	graphAreaRef: Ref<HTMLDivElement> | undefined;
 }) {
 	const { t } = useTranslation();
 	return (
@@ -111,11 +111,15 @@ function WorkspaceLayout({
 				{panel}
 			</aside>
 			<section
-				ref={graphAreaRef}
 				aria-label={t("graph.heading")}
 				className="relative flex min-h-60 min-w-0 flex-1 flex-col"
 			>
 				{graph}
+				{/* Where notes show over the graph: inside its frame, 24 pixels in. */}
+				<div
+					ref={graphAreaRef}
+					className="pointer-events-none absolute inset-6"
+				/>
 			</section>
 		</div>
 	);
@@ -188,7 +192,7 @@ function FlowsheetDesign({
 	/** The index of `flowsheet` among the Flowsheets the player designs. */
 	at: number;
 	edit: Edit;
-	graphAreaRef: Ref<HTMLElement> | undefined;
+	graphAreaRef: Ref<HTMLDivElement> | undefined;
 }) {
 	const change = (change: (flowsheet: Flowsheet) => Flowsheet) =>
 		edit((bundle) => changeFlowsheet(bundle, at, change));
