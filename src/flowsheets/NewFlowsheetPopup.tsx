@@ -49,22 +49,26 @@ const labelClass = "mb-1.5 block text-[13px] font-semibold text-ink-soft";
  * Sets up a new Flowsheet: its name, its mode, which it keeps (ADR-0007), and
  * its Targets, if any. A Target's Item is one of the Bundle's, or a new Item
  * by the name the player searched for, added on Create. Create stays off while
- * a Target's amount has a problem. It also sets up a new Bundle's first
- * Flowsheet, under that `title`.
+ * a Target's amount has a problem. It also sets up a new Bundle under that
+ * `title`, whose Name field then names the Bundle and not its first Flowsheet.
  */
 export function NewFlowsheetPopup({
 	title,
 	items,
-	numberedName,
+	placeholder,
 	onCreate,
 	onClose,
 }: {
-	/** "New Flowsheet", or "New Bundle" for a new Bundle's first Flowsheet. */
+	/** "New Flowsheet", or "New Bundle" for a new Bundle and its first Flowsheet. */
 	title: string;
 	/** The Bundle's Items, to pick Targets from. */
 	items: Item[];
-	/** What the Flowsheet is called when the player gives it no name, such as "Flowsheet 2". */
-	numberedName: string;
+	/**
+	 * What the Name field shows while it is empty: what the Flowsheet is called
+	 * while it has no name, such as "Flowsheet 2", or "Untitled Bundle" for a
+	 * new Bundle.
+	 */
+	placeholder: string;
 	onCreate: (created: CreatedFlowsheet) => void;
 	onClose: () => void;
 }) {
@@ -127,7 +131,7 @@ export function NewFlowsheetPopup({
 						id={`${id}-name`}
 						value={draft.name}
 						onChange={(event) => change({ name: event.target.value })}
-						placeholder={numberedName}
+						placeholder={placeholder}
 						className={`${fieldClass()} w-full`}
 					/>
 				</div>

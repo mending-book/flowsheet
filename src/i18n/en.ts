@@ -9,6 +9,7 @@ export const en = {
 		delete: "Delete",
 		cancel: "Cancel",
 		panel: "Targets, results, and Items",
+		untitledBundle: "Untitled Bundle",
 	},
 	url: {
 		undecodable:
