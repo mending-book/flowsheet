@@ -69,6 +69,7 @@ import {
 import {
 	dropOn,
 	type Graph,
+	type GraphEdge,
 	type GraphNode,
 	type Port,
 	placeOf,
@@ -84,7 +85,7 @@ import {
 	targetsEndView,
 } from "./layout";
 import { ProcessPopup, StreamPopup } from "./NodePopup";
-import { type ResultActions, recipeAt } from "./ResultControls";
+import { type ResultActions, recipeAt, useResultText } from "./ResultControls";
 
 /**
  * A line as React Flow draws it: along the route the layout gave it, in its
@@ -170,6 +171,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	const editable = actions !== null;
 	const { t } = useTranslation();
 	const { iconOf, nameOf } = useItemText(bundle.items);
+	const { processName } = useResultText(bundle, flowsheet);
 	const { sizes, onNodesChange } = useMeasuredSizes();
 	const { layout, fits } = useLayout(graph, sizes);
 	const [hover, setHover] = useState<Hover>(nothingHovered);
@@ -212,6 +214,31 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 
 	const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
 	const edgeById = new Map(graph.edges.map((edge) => [edge.id, edge]));
+
+	/**
+	 * What a line is called for a screen reader: its Item, and the Process it
+	 * comes out of or goes into, or that it is gathered. A line's other end is
+	 * a Stream of that Item, which it doesn't name, as the player never sees a
+	 * Stream's number.
+	 */
+	const lineName = ({ from, to, item }: GraphEdge) => {
+		const source = nodeById.get(from.node);
+		const target = nodeById.get(to.node);
+		const named = { item: nameOf(item) };
+		if (source?.kind === "process") {
+			return t("graph.lineFrom", {
+				...named,
+				process: processName(source.index),
+			});
+		}
+		if (target?.kind === "process") {
+			return t(
+				source?.kind === "gather" ? "graph.lineGatheredFor" : "graph.lineInto",
+				{ ...named, process: processName(target.index) },
+			);
+		}
+		return t("graph.lineGathered", named);
+	};
 	const selected =
 		selection?.of === flowsheet &&
 		(nodeById.has(selection.id) || edgeById.has(selection.id))
@@ -392,28 +419,29 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 			domAttributes: { "aria-roledescription": t(roleOf(node)) },
 		};
 	});
-	const edges = graph.edges.map(
-		({ id, from, to, item, invalid, connection }): FlowEdge => {
-			const route = layout?.edges.get(id) ?? [];
-			return {
-				id,
-				type: "line",
-				source: from.node,
-				sourceHandle: from.port,
-				target: to.node,
-				targetHandle: to.port,
-				data: {
-					route,
-					item,
-					color: iconOf(item).color,
-					gathers: tags.has(from.node),
-					invalid,
-					removable: editable && connection !== null,
-				},
-				hidden: route.length < 2,
-			};
-		},
-	);
+	const edges = graph.edges.map((edge): FlowEdge => {
+		const { id, from, to, item, invalid, connection } = edge;
+		const route = layout?.edges.get(id) ?? [];
+		return {
+			id,
+			type: "line",
+			source: from.node,
+			sourceHandle: from.port,
+			target: to.node,
+			targetHandle: to.port,
+			// In place of React Flow's own, which reads out the nodes' IDs.
+			ariaLabel: lineName(edge),
+			data: {
+				route,
+				item,
+				color: iconOf(item).color,
+				gathers: tags.has(from.node),
+				invalid,
+				removable: editable && connection !== null,
+			},
+			hidden: route.length < 2,
+		};
+	});
 
 	const closeMenu = () => setMenu(null);
 	/** Closes the menu and opens the Recipe editor for a new Recipe that makes the Item at `place`. */

@@ -46,10 +46,10 @@ export interface Recipe {
 
 /**
  * A flow of one Item in a Flowsheet, a node of its graph. An Item can have
- * several Streams, told apart by their numbers, from 1. The player sees a
- * Stream named by its Item's display name and its number: Iron Ingot 1, Iron
- * Ingot 2. A number never changes, so when a Stream goes, the numbers of the
- * others stay.
+ * several Streams, told apart by their numbers, from 1. The player never sees
+ * a number: a Stream shows only its Item's display name, and two Streams of
+ * one Item are told apart by where they sit in the graph. A number never
+ * changes, so when a Stream goes, the numbers of the others stay.
  */
 export interface Stream {
 	item: ItemId;
@@ -692,8 +692,17 @@ export function changeFlowsheet(
 	};
 }
 
-/** Adds `target`, and the Stream it takes from when the Flowsheet lacks it. */
-export function addTarget(flowsheet: Flowsheet, target: Target): Flowsheet {
+/**
+ * Adds a new Stream of `item` as a Target of `amount`. It never makes one of
+ * the Item's existing Streams wanted, so those and their connections stay as
+ * they are.
+ */
+export function addTarget(
+	flowsheet: Flowsheet,
+	item: ItemId,
+	amount: Fraction,
+): Flowsheet {
+	const target = { item, stream: newStream(flowsheet.streams, item), amount };
 	return withStreams(
 		{ ...flowsheet, targets: [...flowsheet.targets, target] },
 		[target],
@@ -1311,15 +1320,6 @@ export function streamsOfItem(streams: Stream[], item: ItemId): Stream[] {
 	return streams
 		.filter((stream) => stream.item === item)
 		.sort((a, b) => a.stream - b.stream);
-}
-
-/**
- * The number of the first of the Streams of `item` in `streams`, or 1 when
- * there are none: the Stream a new use of the Item draws from, unless the
- * player starts a new one.
- */
-export function firstStream(streams: Stream[], item: ItemId): number {
-	return streamsOfItem(streams, item)[0]?.stream ?? 1;
 }
 
 /** The number a new Stream of `item` gets: one above every number its Streams have. */
