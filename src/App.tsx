@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { addFlowsheet } from "./bundle";
+import { addFlowsheet, deleteFlowsheet } from "./bundle";
 import { Workspace } from "./design/Workspace";
 import { NewFlowsheetPopup } from "./flowsheets/NewFlowsheetPopup";
 import { CopyLink } from "./header/CopyLink";
@@ -95,6 +95,18 @@ export function App({
 			? Math.max(0, Math.min(opened.index, state.bundle.flowsheets.length - 1))
 			: 0;
 
+	/**
+	 * Deletes the Flowsheet at `index`. Deleting the open one opens the one before
+	 * it, or the new first one; deleting another keeps the open one open, forms
+	 * and all.
+	 */
+	const deleteFlowsheetAt = (index: number) => {
+		edit((bundle) => deleteFlowsheet(bundle, index));
+		if (index === flowsheetIndex) openFlowsheet(Math.max(0, index - 1));
+		else if (index < flowsheetIndex)
+			setOpened((opened) => ({ ...opened, index: flowsheetIndex - 1 }));
+	};
+
 	return (
 		<div className="flex h-dvh flex-col overflow-hidden break-keep">
 			<header
@@ -108,9 +120,9 @@ export function App({
 				{state.status === "open" && (
 					<FlowsheetMenu
 						bundle={state.bundle}
-						edit={edit}
 						current={flowsheetIndex}
 						onOpen={openFlowsheet}
+						onDelete={deleteFlowsheetAt}
 						onNew={() => setSettingUp(true)}
 						switchOnly={phone}
 					/>
