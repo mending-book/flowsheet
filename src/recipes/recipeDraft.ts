@@ -15,10 +15,13 @@ import {
 } from "../bundle";
 
 /**
- * The Item a row of the Recipe editor names: one of the Bundle's Items, a new
- * Item the player named, which is added when the Recipe is saved, or none yet.
+ * An Item the player names in a form: one of the Bundle's Items, or a new Item
+ * by the name they typed, which is added when the form is saved.
  */
-export type RowItem = { id: ItemId } | { newName: string } | null;
+export type NamedItem = { id: ItemId } | { newName: string };
+
+/** The Item a row of the Recipe editor names, or none yet. */
+export type RowItem = NamedItem | null;
 
 /** An Ingredient as the player is typing it. */
 export interface IngredientRow {
@@ -83,7 +86,7 @@ export function recipeFromDraft(
 	const machine = draft.machine.trim();
 	if (!machine) problems.push({ problem: "machine" });
 
-	const idOf = newItemIds(items, draft);
+	const idOf = newItemIds(items, rowItems(draft));
 	const newItems = new Map<ItemId, Item>();
 	const read = (rows: RowKind, drafted: (IngredientRow | OutputRow)[]) =>
 		drafted.flatMap((row, index): Output[] => {
@@ -121,21 +124,21 @@ export function recipeFromDraft(
 }
 
 /**
- * The ID of each new Item the rows of `draft` name, made from its name
+ * The ID of each new Item that `named` names, made from its name
  * (`idFromName`) so that it is unique among `items` and the other new Items.
  * Names that make the same ID before any `_2`, such as "Bamboo" and "bamboo",
- * name one new Item. A name no row has yet gets the ID it would get if a row
- * named it next.
+ * name one new Item. A name `named` doesn't have yet gets the ID it would get
+ * if it came next.
  */
 export function newItemIds(
 	items: Item[],
-	draft: RecipeDraft,
+	named: RowItem[],
 ): (name: string) => ItemId {
 	const made = new Map<ItemId, ItemId>();
 	const taken = [...items];
 	const idOf = (name: string) =>
 		made.get(idFromName([], name)) ?? idFromName(taken, name);
-	for (const { item } of [...draft.ingredients, ...draft.outputs]) {
+	for (const item of named) {
 		const key = item && "newName" in item ? idFromName([], item.newName) : "";
 		if (item && "newName" in item && key && !made.has(key)) {
 			const id = idFromName(taken, item.newName);
@@ -144,6 +147,11 @@ export function newItemIds(
 		}
 	}
 	return idOf;
+}
+
+/** The Items the rows of `draft` name, Ingredients first. */
+export function rowItems(draft: RecipeDraft): RowItem[] {
+	return [...draft.ingredients, ...draft.outputs].map(({ item }) => item);
 }
 
 /**

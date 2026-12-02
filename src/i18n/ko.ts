@@ -68,8 +68,6 @@ export const ko: PartialMessages = {
 		add: "새 설계",
 		name: "이름",
 		delete: "이 설계 삭제",
-		chooseMode: "새 설계를 어떤 방식으로 만들까요?",
-		cancel: "취소",
 	},
 	design: {
 		recipe: "{{machine}}: {{ingredients}} → {{outputs}}",
@@ -78,8 +76,6 @@ export const ko: PartialMessages = {
 		total: "총량",
 		rate: "속도",
 		rateUnit: "단위",
-		modeKept:
-			"설계의 방식은 바꿀 수 없습니다. 다른 방식으로 계획하려면 새 설계를 추가하세요.",
 		per: {
 			second: "초당",
 			minute: "분당",

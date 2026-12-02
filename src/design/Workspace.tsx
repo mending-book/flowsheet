@@ -3,13 +3,9 @@ import { useTranslation } from "react-i18next";
 import {
 	addTarget,
 	type Bundle,
-	canChangeMode,
 	changeFlowsheet,
-	changeMode,
 	changeRateUnit,
-	emptyFlowsheet,
 	type Flowsheet,
-	flowsheetsOf,
 	type ItemId,
 	removeTarget,
 	replaceTarget,
@@ -30,7 +26,9 @@ import { resultActions } from "./ResultControls";
 /**
  * The workspace under the header: the open Flowsheet's left panel, with its
  * Targets and results and the Bundle's Items, beside its graph, which fills
- * the rest of the window. On a phone, the open Flowsheet only to read.
+ * the rest of the window. On a phone, the open Flowsheet only to read. Until
+ * the Bundle has a Flowsheet, the left panel holds only its Items, and the
+ * graph's place is empty; a phone shows nothing.
  */
 export function Workspace({
 	bundle,
@@ -57,7 +55,16 @@ export function Workspace({
 	 */
 	graphAreaRef?: Ref<HTMLDivElement>;
 }) {
-	const flowsheet = flowsheetsOf(bundle)[at] ?? emptyFlowsheet;
+	const flowsheet = bundle.flowsheets[at];
+	if (!flowsheet) {
+		return phone ? null : (
+			<WorkspaceLayout
+				panel={<ItemsGrid bundle={bundle} edit={edit} onDragItem={() => {}} />}
+				graph={null}
+				graphAreaRef={graphAreaRef}
+			/>
+		);
+	}
 	// A Flowsheet with no Target and no Process has nothing to solve.
 	const solution =
 		flowsheet.targets.length > 0 || flowsheet.processes.length > 0
@@ -208,9 +215,7 @@ function FlowsheetDesign({
 					<Targets
 						flowsheet={flowsheet}
 						items={bundle.items}
-						modeCanChange={canChangeMode(bundle, at)}
 						dragged={dragged}
-						onMode={(mode) => edit((bundle) => changeMode(bundle, at, mode))}
 						onRateUnit={(unit) =>
 							change((flowsheet) => changeRateUnit(flowsheet, unit))
 						}
