@@ -46,6 +46,7 @@ const mixing: Recipe = {
 };
 
 const brass: Bundle = {
+	name: "",
 	items: [
 		{ id: "minecraft:copper_ingot", name: "Copper Ingot", unit: "pieces" },
 		{ id: "create:zinc_ingot", name: "", unit: "pieces" },
@@ -68,7 +69,7 @@ async function roundTrip(bundle: Bundle): Promise<Bundle> {
 
 /** A Bundle of `count` smelting Recipes, `ore_0` → `ingot_0` and so on. */
 function smeltery(count: number): Bundle {
-	const bundle: Bundle = { items: [], recipes: [], flowsheets: [] };
+	const bundle: Bundle = { name: "", items: [], recipes: [], flowsheets: [] };
 	for (let i = 0; i < count; i++) {
 		bundle.items.push(
 			{ id: `test:ore_${i}`, name: `Ore ${i}`, unit: "pieces" },
@@ -97,8 +98,27 @@ describe("URL fragment", () => {
 		expect(await roundTrip(gathering)).toEqual(gathering);
 	});
 
+	it("keeps the Bundle's name", async () => {
+		const named: Bundle = { ...brass, name: "Wooden tools" };
+		expect(await roundTrip(named)).toEqual(named);
+	});
+
+	it("keeps a Bundle's name in Korean", async () => {
+		const named: Bundle = { ...brass, name: "황동 공장 🔶" };
+		expect(await roundTrip(named)).toEqual(named);
+	});
+
+	it("writes a Bundle's name, and leaves it off while the Bundle is unnamed", async () => {
+		const named = await readVersion1(
+			await encodeBundle({ ...brass, name: "Wooden tools" }),
+		);
+		const unnamed = await readVersion1(await encodeBundle(brass));
+		expect(JSON.parse(named).name).toBe("Wooden tools");
+		expect(JSON.parse(unnamed)).not.toHaveProperty("name");
+	});
+
 	it("keeps an empty Bundle", async () => {
-		const empty: Bundle = { items: [], recipes: [], flowsheets: [] };
+		const empty: Bundle = { name: "", items: [], recipes: [], flowsheets: [] };
 		expect(await roundTrip(empty)).toEqual(empty);
 	});
 
@@ -121,6 +141,7 @@ describe("URL fragment", () => {
 
 	it("keeps Item IDs that aren't Minecraft IDs", async () => {
 		const smelting: Bundle = {
+			name: "",
 			items: [
 				{ id: "raw_iron", name: "Raw Iron", unit: "pieces" },
 				{ id: "Iron Ingot", name: "", unit: "pieces" },
@@ -147,6 +168,7 @@ describe("URL fragment", () => {
 
 	it("keeps Items no Recipe uses", async () => {
 		const unused: Bundle = {
+			name: "",
 			items: [
 				...brass.items,
 				{ id: "create:andesite_alloy", name: "안산암 합금", unit: "pieces" },
@@ -323,6 +345,7 @@ describe("URL fragment", () => {
 			},
 		];
 		const graph: Bundle = {
+			name: "",
 			items: [water, hydrogen, oxygen, brine, chlorine].map((id) => ({
 				id,
 				name: "",
@@ -407,6 +430,7 @@ describe("URL fragment", () => {
 			},
 		];
 		const looping: Bundle = {
+			name: "",
 			items: [sapling, log, seeds, boneMeal, ingot, block].map((id) => ({
 				id,
 				name: "",
@@ -555,6 +579,7 @@ describe("URL fragment", () => {
 
 	it("keeps Chance Outputs and the Items counted in mB", async () => {
 		const washing: Bundle = {
+			name: "",
 			items: [
 				{ id: "minecraft:gravel", name: "자갈", unit: "pieces" },
 				{ id: "minecraft:flint", name: "", unit: "pieces" },
@@ -676,9 +701,10 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		flowsheets: [],
 	});
 
-	it("opens a well-formed version-1 Bundle", async () => {
+	it("opens a well-formed version-1 Bundle, unnamed when it has no name, as a link made before Bundles had names", async () => {
 		const fragment = await version1(recipe([[0, 1]], [[1, 4]]));
 		expect(await decodeBundle(fragment)).toEqual({
+			name: "",
 			items: [
 				{ id: "minecraft:log", name: "", unit: "pieces" },
 				{ id: "minecraft:planks", name: "", unit: "pieces" },
@@ -902,6 +928,7 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 		["a Default Recipe not listed", chosen(1, 1)],
 		["a Default Recipe that isn't an index", chosen(1, "0")],
 		["a Bundle without Flowsheets", { items, recipes: [] }],
+		["a Bundle name that isn't text", { ...flowsheet(), name: 7 }],
 		["a Flowsheet name that isn't text", flowsheet({ name: 7 })],
 		[
 			"a Flowsheet in the format before Flowsheets were graphs",

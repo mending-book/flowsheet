@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { addFlowsheet, deleteFlowsheet, emptyBundle } from "./bundle";
+import {
+	addFlowsheet,
+	deleteFlowsheet,
+	emptyBundle,
+	renameBundle,
+} from "./bundle";
 import { Workspace } from "./design/Workspace";
 import type { CreatedFlowsheet } from "./flowsheets/flowsheetDraft";
 import { NewFlowsheetPopup } from "./flowsheets/NewFlowsheetPopup";
@@ -99,11 +104,17 @@ export function App({
 		showRecentBundles(false);
 	};
 
-	/** Opens a new Bundle that holds the Flowsheet set up in the New Bundle popup. */
+	/**
+	 * Opens a new Bundle set up in the New Bundle popup: named by its Name, and
+	 * holding an unnamed Flowsheet with the mode and Targets set up there.
+	 */
 	const createBundle = async ({ setup, newItems }: CreatedFlowsheet) => {
 		try {
+			const named = renameBundle(emptyBundle, setup.name);
 			openBundle(
-				await encodeBundle(addFlowsheet(emptyBundle, setup, newItems)),
+				await encodeBundle(
+					addFlowsheet(named, { ...setup, name: "" }, newItems),
+				),
 			);
 			setSettingUpBundle(false);
 		} catch (error) {
@@ -207,7 +218,7 @@ export function App({
 				<NewFlowsheetPopup
 					title={t("recent.newBundle")}
 					items={emptyBundle.items}
-					numberedName={numberedName(0)}
+					placeholder={t("app.untitledBundle")}
 					onCreate={createBundle}
 					onClose={() => setSettingUpBundle(false)}
 				/>
@@ -220,7 +231,7 @@ export function App({
 					<NewFlowsheetPopup
 						title={t("flowsheets.add")}
 						items={state.bundle.items}
-						numberedName={numberedName(state.bundle.flowsheets.length)}
+						placeholder={numberedName(state.bundle.flowsheets.length)}
 						onCreate={({ setup, newItems }) => {
 							edit((bundle) => addFlowsheet(bundle, setup, newItems));
 							openFlowsheet(state.bundle.flowsheets.length);

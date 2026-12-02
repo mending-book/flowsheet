@@ -3,6 +3,7 @@ import { type Bundle, emptyBundle, emptyFlowsheet } from "../bundle";
 import { createRecentStore } from "./recentBundles";
 
 const brass: Bundle = {
+	name: "",
 	items: [
 		{ id: "create:zinc_ingot", name: "아연 주괴", unit: "pieces" },
 		{ id: "create:brass_ingot", name: "황동 주괴", unit: "pieces" },

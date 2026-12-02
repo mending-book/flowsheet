@@ -37,6 +37,7 @@ import {
 	removeProcess,
 	removeTarget,
 	removeTargetsOf,
+	renameBundle,
 	renameFlowsheet,
 	renameItem,
 	replaceRecipe,
@@ -560,6 +561,25 @@ describe("the Recipes that make and use an Item", () => {
 		expect(
 			defaultRecipe(setDefaultRecipe(withSawmill, planks, sawmillAt), planks),
 		).toBe(sawmillAt);
+	});
+});
+
+describe("a Bundle's name", () => {
+	it("is empty while the player hasn't named it", () => {
+		expect(emptyBundle.name).toBe("");
+	});
+
+	it("is what the player names it, without the spaces around it, and the rest of the Bundle stays as it was", () => {
+		const bundle = bundleWith(brassLine, zincLine);
+		expect(renameBundle(bundle, "  Wooden tools ")).toEqual({
+			...bundle,
+			name: "Wooden tools",
+		});
+	});
+
+	it("is empty again when the player renames it to nothing but spaces, which leaves it unnamed", () => {
+		const named = renameBundle(emptyBundle, "황동 공장");
+		expect(renameBundle(named, "   ")).toEqual(emptyBundle);
 	});
 });
 

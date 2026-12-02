@@ -35,6 +35,11 @@ import { deflateRaw, fromBase64Url, inflateRaw, toBase64Url } from "./bytes";
  */
 type Compact = {
 	/**
+	 * The name the player gave the Bundle, left off while it is unnamed. A
+	 * link made before Bundles had names has none, and opens unnamed.
+	 */
+	name?: string;
+	/**
 	 * [Item ID, display name, unit, chosen Recipe]: the unit "mB" for an Item
 	 * counted in mB, and the index of the Recipe the player chose most recently
 	 * to make the Item. Entries at the end that the Item lacks are left off, and
@@ -89,6 +94,7 @@ export async function encodeV1(bundle: Bundle): Promise<string> {
 		return index;
 	};
 	const compact: Compact = {
+		...(bundle.name === "" ? {} : { name: bundle.name }),
 		items: bundle.items.map(
 			({ id, name, unit, chosenRecipe }): Compact["items"][number] => {
 				const mB = unit === "mB" ? "mB" : null;
@@ -164,6 +170,7 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 	const compact = asRecord(
 		JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
 	);
+	const bundleName = compact.name === undefined ? "" : asText(compact.name);
 
 	const listed = asList(compact.items).map((entry) => {
 		const [id, name, unit, chosenRecipe] = asList(entry);
@@ -328,7 +335,7 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 		return flowsheet;
 	});
 
-	return { items, recipes, flowsheets };
+	return { name: bundleName, items, recipes, flowsheets };
 }
 
 function fail(reason: string): never {

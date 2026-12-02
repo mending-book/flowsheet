@@ -182,12 +182,27 @@ export const emptyFlowsheet: Flowsheet = {
  * uses it any more, until the player deletes it.
  */
 export interface Bundle {
+	/** The name the player gave the Bundle. Empty while the player hasn't named it. */
+	name: string;
 	items: Item[];
 	recipes: Recipe[];
 	flowsheets: Flowsheet[];
 }
 
-export const emptyBundle: Bundle = { items: [], recipes: [], flowsheets: [] };
+export const emptyBundle: Bundle = {
+	name: "",
+	items: [],
+	recipes: [],
+	flowsheets: [],
+};
+
+/**
+ * Names the Bundle `name`, without the spaces around it. A name of nothing
+ * but spaces leaves it unnamed.
+ */
+export function renameBundle(bundle: Bundle, name: string): Bundle {
+	return { ...bundle, name: name.trim() };
+}
 
 /**
  * Whether `id` can be an Item's ID: any text with more than spaces in it
