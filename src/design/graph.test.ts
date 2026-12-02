@@ -587,7 +587,7 @@ describe("dragging a line", () => {
 		});
 	});
 
-	it("from an Output lights up the other Streams and Targets of its Item, and the Output then goes into the one it is dropped on", () => {
+	it("from an Output lights up the other Streams and Targets of its Item, as well as cards, and the Output then goes into the pill it is dropped on", () => {
 		const bundle = bundleOf(woodworking, {
 			...separateSticks,
 			targets: [...(separateSticks.targets ?? []), target([stick, 3], 2)],
@@ -596,6 +596,7 @@ describe("dragging a line", () => {
 		const from = rowOf(graph, 3, "outputs", stick);
 
 		expect(takers(graph, from)).toEqual([
+			`card ${pickaxe}[${stick}]`,
 			`pill ${stick} 1 (in)`,
 			`target ${stick} 3 (in)`,
 		]);
@@ -615,12 +616,15 @@ describe("dragging a line", () => {
 		});
 	});
 
-	it("from an Ingredient lights up only the Streams of its Item it doesn't draw from, which it then draws from too", () => {
+	it("from an Ingredient lights up the Streams of its Item it doesn't draw from, as well as cards, and then draws from the pill it is dropped on too", () => {
 		const bundle = bundleOf(woodworking, separateSticks);
 		const graph = graphFor(bundle);
 		const from = rowOf(graph, 1, "ingredients", stick);
 
-		expect(takers(graph, from)).toEqual([`pill ${stick} 1 (out)`]);
+		expect(takers(graph, from)).toEqual([
+			`card ${stick}[${stick}]`,
+			`pill ${stick} 1 (out)`,
+		]);
 
 		const drop = dropOn(graph, from, pillOf(graph, stick, 1));
 		if (!drop) throw new Error("Stick 1 doesn't take the line");
@@ -631,6 +635,128 @@ describe("dragging a line", () => {
 				`pill ${stick} 2 → card ${sword}[${stick}]`,
 			]),
 		);
+	});
+
+	it("from an Output lights up the cards with an Ingredient of its Item that doesn't draw from the Output's Stream, which then draws from it too", () => {
+		const graph = graphFor(sticksMade);
+		const from = rowOf(graph, 2, "outputs", stick);
+		const swordSticks = rowOf(graph, 1, "ingredients", stick);
+
+		expect(takers(graph, from)).toEqual([`card ${sword}[${stick}]`]);
+
+		const drop = dropOn(graph, from, swordSticks.node);
+		if (!drop) throw new Error("The sword doesn't take the line");
+		expect(drop.port).toBe(swordSticks.port);
+		const drawing = drawingOf(changeFlowsheet(sticksMade, 0, drop.change));
+		expect(drawing.lines).toContain(
+			`pill ${stick} 1 → card ${sword}[${stick}]`,
+		);
+		expect(drawing.lines).not.toContain(
+			`gather ${stick} → card ${sword}[${stick}]`,
+		);
+		expect(
+			drawing.nodes.filter(
+				(node) => /^(pill|gather) /.test(node) && node.includes(stick),
+			),
+		).toEqual([`pill ${stick} 1: 4 put in, 1 left over`]);
+	});
+
+	it("from an Ingredient onto a card whose Output of its Item is left over adds a new Stream between them, which the Output goes into and the Ingredient draws from", () => {
+		// The sword gathers its Stick, and a Stick card fixed at 1 Run leaves all 4 over.
+		const leftOver = changeFlowsheet(
+			bundleOf(woodworking, {
+				targets: [target([sword, 1], 1)],
+				processes: [
+					fills(makeSword, [sword, 1], []),
+					process(makeSticks, [], []),
+				],
+			}),
+			0,
+			(flowsheet) =>
+				fixProcess(flowsheet, 1, { runs: Fraction.of(1) }, woodworking),
+		);
+		expect(drawingOf(leftOver).nodes).toEqual(
+			expect.arrayContaining([`leftover ${stick}: 4`, `gather ${stick}: 1`]),
+		);
+		const graph = graphFor(leftOver);
+		const from = rowOf(graph, 0, "ingredients", stick);
+		const stickOutput = rowOf(graph, 1, "outputs", stick);
+
+		expect(takers(graph, from)).toEqual([`card ${stick}[${stick}]`]);
+
+		const drop = dropOn(graph, from, stickOutput.node);
+		if (!drop) throw new Error("The Stick card doesn't take the line");
+		expect(drop.port).toBe(stickOutput.port);
+		const drawing = drawingOf(changeFlowsheet(leftOver, 0, drop.change));
+		expect(drawing.lines).toEqual(
+			expect.arrayContaining([
+				`card ${stick}[${stick}] → pill ${stick} 1`,
+				`pill ${stick} 1 → card ${sword}[${stick}]`,
+			]),
+		);
+		expect(
+			drawing.nodes.filter(
+				(node) => /^(pill|gather|leftover) /.test(node) && node.includes(stick),
+			),
+		).toEqual([`pill ${stick} 1: 4 put in, 3 left over`]);
+	});
+
+	it("from an Output onto its own card's Ingredient of its Item, or the other way round, makes a Loop", () => {
+		const sapling = "minecraft:oak_sapling";
+		/** A tree farm, which grows a Sapling into 4 Logs and 2 Saplings. */
+		const treeFarm = crafting(
+			[[sapling, 1]],
+			[
+				[log, 4],
+				[sapling, 2],
+			],
+		);
+		const farm = bundleOf([treeFarm], {
+			targets: [target([log, 1], 4)],
+			processes: [fills(0, [log, 1], [])],
+		});
+		const card = `card ${log} + ${sapling}`;
+		const graph = graphFor(farm);
+		const from = rowOf(graph, 0, "outputs", sapling);
+
+		expect(takers(graph, from)).toEqual([`${card}[${sapling}]`]);
+
+		const drop = dropOn(graph, from, from.node);
+		if (!drop) throw new Error("The farm's card doesn't take the line");
+		const drawing = drawingOf(changeFlowsheet(farm, 0, drop.change));
+		expect(drawing.lines).toEqual(
+			expect.arrayContaining([
+				`${card}[${sapling}] → pill ${sapling} 1`,
+				`pill ${sapling} 1 → ${card}[${sapling}]`,
+			]),
+		);
+		expect(drawing.nodes).toContain(`pill ${sapling} 1: 2 put in, 1 left over`);
+
+		const back = rowOf(graph, 0, "ingredients", sapling);
+		expect(takers(graph, back)).toEqual([`${card}[${sapling}]`]);
+		const backDrop = dropOn(graph, back, back.node);
+		if (!backDrop)
+			throw new Error("The farm's card doesn't take the line back");
+		expect(drawingOf(changeFlowsheet(farm, 0, backDrop.change))).toEqual(
+			drawing,
+		);
+	});
+
+	it("from an Output lights up no card whose row of its Item the Recipe no longer has", () => {
+		const bundle = replaceRecipe(
+			bundleOf(woodworking, separateSticks),
+			makeSword,
+			crafting([[planks, 2]], [[sword, 1]]),
+		);
+		const graph = graphFor(bundle);
+
+		expect(drawingOf(bundle).lines).toContain(
+			`pill ${stick} 2 → card ${sword}[${stick}] (invalid)`,
+		);
+		// Only Stick 2's pill, which the Output could go into instead.
+		expect(takers(graph, rowOf(graph, 2, "outputs", stick))).toEqual([
+			`pill ${stick} 2 (in)`,
+		]);
 	});
 
 	it("from either dot of a Stream's pill lights up no row the Recipe no longer has", () => {
