@@ -160,7 +160,7 @@ export function StreamPopup({
 					</p>
 				</PopupSection>
 			)}
-			{isPutInto(flowsheet, stream) ? (
+			{isPutInto(flowsheet, stream) && (
 				<>
 					<PopupSection heading={t("graph.madeHeading")}>
 						<WorkedOut
@@ -186,8 +186,6 @@ export function StreamPopup({
 						onUnchanged={onClose}
 					/>
 				</>
-			) : (
-				<p className="text-sm text-muted">{t("graph.nothingToFix")}</p>
 			)}
 		</Popup>
 	);
@@ -211,15 +209,18 @@ function PopupSection({
 	);
 }
 
-/** An amount, and whether it is fixed or worked out from the Targets. */
+/** An amount, marked when it is fixed in place of the worked-out one. */
 function WorkedOut({ amount, fixed }: { amount: string; fixed: boolean }) {
 	const { t } = useTranslation();
 	return (
 		<p>
-			<span className="font-semibold">{amount}</span>{" "}
-			<span className="text-muted">
-				{fixed ? t("graph.fixedNote") : t("graph.workedOut")}
-			</span>
+			<span className="font-semibold">{amount}</span>
+			{fixed && (
+				<>
+					{" "}
+					<span className="text-muted">{t("graph.fixedNote")}</span>
+				</>
+			)}
 		</p>
 	);
 }
@@ -330,7 +331,7 @@ function FixForm({
 							setProblem(false);
 						}}
 						aria-invalid={problem}
-						aria-describedby={problem ? `${id}-problem` : `${id}-hint`}
+						aria-describedby={problem ? `${id}-problem` : undefined}
 						className={`${fieldClass(problem)} w-28`}
 					/>
 					{after}
@@ -344,9 +345,6 @@ function FixForm({
 					{whole ? t("graph.needsWhole") : t("graph.needsNumber")}
 				</p>
 			)}
-			<p id={`${id}-hint`} className="text-xs text-muted">
-				{t("graph.fixHint")}
-			</p>
 		</form>
 	);
 }
