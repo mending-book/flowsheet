@@ -67,10 +67,25 @@ describe("Workspace", () => {
 		expect(graph).toBe("");
 	});
 
-	it("leaves a new Bundle's Targets, Gather, Leftovers, and Items empty under their headings, with the Flowsheet's mode beside its Targets", () => {
+	it("leaves a new Bundle's Targets, Gather, Leftovers, and Items empty under their headings, below the Flowsheet's numbered name and its mode", () => {
 		const { panel } = computerText(newBundle);
 
-		expect(panel).toBe("Targets Total Add Target Gather Leftovers Items");
+		expect(panel).toBe(
+			"Flowsheet 1 Total Targets Add Target Gather Leftovers Items",
+		);
+	});
+
+	it("shows a named Flowsheet's name at the top of the left panel, beside its Rate pill and rate unit", () => {
+		const named: Bundle = {
+			...emptyBundle,
+			flowsheets: [{ ...emptyFlowsheet, name: "Wooden Tools", mode: "rate" }],
+		};
+
+		const { panel } = computerText(named);
+
+		expect(panel).toMatch(
+			/^Wooden Tools Rate per second per minute per hour Targets /,
+		);
 	});
 
 	it("shows a Bundle with no Flowsheet only its Items, and nothing where the graph goes", () => {
