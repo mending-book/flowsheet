@@ -5,7 +5,7 @@ import { IconTile } from "../IconTile";
 import { itemIcon } from "../icon";
 import { fieldClass } from "../styles";
 import { useItemText } from "../useItemText";
-import { itemChoices, type RowItem } from "./recipeDraft";
+import { itemChoices, type NamedItem, type RowItem } from "./recipeDraft";
 
 /**
  * The Item of a row in the Recipe editor: a field showing the chosen Item,
@@ -136,9 +136,10 @@ const entryClass =
  * first when the search isn't an Item's name or ID. Enter in the search box
  * chooses the first Item that matches, or the new Item when none does, so
  * typing part of an ID doesn't add a new Item by mistake. That entry is
- * highlighted. Escape closes the panel.
+ * highlighted. Escape closes the panel. The New Flowsheet popup's + Add Target
+ * opens it too.
  */
-function ItemPanel({
+export function ItemPanel({
 	id,
 	items,
 	chosen,
@@ -148,9 +149,10 @@ function ItemPanel({
 }: {
 	id: string;
 	items: Item[];
+	/** The Item chosen already, which the list marks, if any. */
 	chosen: RowItem;
 	newItemId: (name: string) => ItemId;
-	onChoose: (item: RowItem) => void;
+	onChoose: (item: NamedItem) => void;
 	onClose: () => void;
 }) {
 	const { t } = useTranslation();
@@ -162,7 +164,7 @@ function ItemPanel({
 	// What Enter chooses, once the player has typed something.
 	const enterChoosesItem = name !== "" && first !== undefined;
 	const enterChoosesNew = name !== "" && !first && offersNewItem;
-	const onEnter: RowItem | undefined = enterChoosesItem
+	const onEnter: NamedItem | undefined = enterChoosesItem
 		? { id: first.id }
 		: enterChoosesNew
 			? { newName: name }

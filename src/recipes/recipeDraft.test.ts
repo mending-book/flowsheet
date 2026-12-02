@@ -9,6 +9,7 @@ import {
 	type OutputRow,
 	type RecipeDraft,
 	recipeFromDraft,
+	rowItems,
 } from "./recipeDraft";
 
 const coal = "minecraft:coal";
@@ -264,7 +265,7 @@ describe("newItemIds", () => {
 		});
 		const idOf = newItemIds(
 			[...items, { id: "bamboo", name: "", unit: "pieces" }],
-			draft,
+			rowItems(draft),
 		);
 		expect(idOf("raw iron")).toBe("raw_iron");
 		expect(idOf("Bamboo")).toBe("bamboo_2");

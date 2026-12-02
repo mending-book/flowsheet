@@ -1,20 +1,23 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { flowsheetsOf } from "./bundle";
+import { addFlowsheet } from "./bundle";
 import { Workspace } from "./design/Workspace";
+import { NewFlowsheetPopup } from "./flowsheets/NewFlowsheetPopup";
 import { CopyLink } from "./header/CopyLink";
 import { FlowsheetMenu } from "./header/FlowsheetMenu";
 import { RecentBundles } from "./recent/RecentBundles";
 import type { RecentStore } from "./recent/recentBundles";
 import { columnClass, headerButtonClass } from "./styles";
 import { useBundleInUrl } from "./url/useBundleInUrl";
+import { useFlowsheetNames } from "./useFlowsheetNames";
 import { usePhone } from "./usePhone";
 
 /**
  * The app: a header across the top, and the workspace in the rest of the
  * window. The page itself doesn't scroll; the parts inside it do. On a phone
  * the app is for reading the open Flowsheet: the header only switches
- * Flowsheets and copies the link, and Recent Bundles don't show.
+ * Flowsheets and copies the link, and Recent Bundles and the New Flowsheet
+ * popup don't show.
  */
 export function App({
 	recent,
@@ -25,6 +28,7 @@ export function App({
 	showRecent?: boolean;
 }) {
 	const { t } = useTranslation();
+	const { numberedName } = useFlowsheetNames();
 	const [state, edit] = useBundleInUrl(recent);
 	const phone = usePhone();
 	// A phone doesn't show Recent Bundles, so it doesn't start on them either.
@@ -36,6 +40,8 @@ export function App({
 	 * URL format.
 	 */
 	const [opened, setOpened] = useState({ index: 0, times: 0 });
+	/** Whether the New Flowsheet popup is open. */
+	const [settingUp, setSettingUp] = useState(false);
 	/** The graph area, where Copy link says it copied; null on a phone, which has none. */
 	const [graphArea, setGraphArea] = useState<HTMLElement | null>(null);
 
@@ -44,6 +50,13 @@ export function App({
 		if (state.status === "opening")
 			setOpened((opened) => ({ ...opened, index: 0 }));
 	}, [state.status]);
+
+	// A Bundle with no Flowsheet opens with the New Flowsheet popup, to set one
+	// up. Only a Bundle just opened is unedited.
+	useEffect(() => {
+		if (state.status === "open" && !state.edited)
+			setSettingUp(state.bundle.flowsheets.length === 0);
+	}, [state]);
 
 	/**
 	 * Opens or closes the Recent Bundles popup, and remembers it in the current
@@ -79,7 +92,7 @@ export function App({
 
 	const flowsheetIndex =
 		state.status === "open"
-			? Math.min(opened.index, flowsheetsOf(state.bundle).length - 1)
+			? Math.max(0, Math.min(opened.index, state.bundle.flowsheets.length - 1))
 			: 0;
 
 	return (
@@ -98,6 +111,7 @@ export function App({
 						edit={edit}
 						current={flowsheetIndex}
 						onOpen={openFlowsheet}
+						onNew={() => setSettingUp(true)}
 						switchOnly={phone}
 					/>
 				)}
@@ -150,6 +164,19 @@ export function App({
 					recent={recent}
 					onOpen={openBundle}
 					onClose={() => showRecentBundles(false)}
+				/>
+			)}
+			{/* Under Recent Bundles, it shows once they close. */}
+			{state.status === "open" && settingUp && !recentOpen && !phone && (
+				<NewFlowsheetPopup
+					items={state.bundle.items}
+					numberedName={numberedName(state.bundle.flowsheets.length)}
+					onCreate={({ setup, newItems }) => {
+						edit((bundle) => addFlowsheet(bundle, setup, newItems));
+						openFlowsheet(state.bundle.flowsheets.length);
+						setSettingUp(false);
+					}}
+					onClose={() => setSettingUp(false)}
 				/>
 			)}
 		</div>

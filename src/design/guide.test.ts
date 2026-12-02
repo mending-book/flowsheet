@@ -4,7 +4,6 @@ import {
 	addRecipe,
 	emptyBundle,
 	emptyFlowsheet,
-	flowsheetsOf,
 } from "../bundle";
 import {
 	bundleOf,
@@ -40,7 +39,7 @@ describe("guideSteps", () => {
 		const bundle = bundleOf(woodworking, {
 			targets: [target([pickaxe, 1], 1)],
 		});
-		const [flowsheet] = flowsheetsOf(bundle);
+		const [flowsheet] = bundle.flowsheets;
 
 		expect(guideSteps(bundle, flowsheet ?? emptyFlowsheet)).toEqual([
 			{ step: "recipes", done: true },
@@ -52,9 +51,9 @@ describe("guideSteps", () => {
 	it("doesn't check the second step for a Target of another Flowsheet", () => {
 		const bundle = addFlowsheet(
 			bundleOf(woodworking, { targets: [target([pickaxe, 1], 1)] }),
-			"total",
+			{ name: "", mode: "total", rateUnit: "minute", targets: [] },
 		);
-		const [, second] = flowsheetsOf(bundle);
+		const [, second] = bundle.flowsheets;
 
 		expect(guideSteps(bundle, second ?? emptyFlowsheet)).toEqual([
 			{ step: "recipes", done: true },
