@@ -176,7 +176,6 @@ export const en = {
 		gatherIt: "Gather",
 		gatherItHint: "gather it",
 		newStream: "New Stream",
-		noRecipe: "No Recipe makes {{item}} yet.",
 		default: "Default",
 		recipeSummary: "{{ingredients}} → {{made}}",
 		amountOfItem: "{{amount}} {{item}}",

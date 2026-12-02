@@ -33,6 +33,7 @@ import {
 	type Flowsheet,
 	gatherIngredient,
 	type ItemId,
+	type MakingPlace,
 	newStream,
 	outputItems,
 	type ProcessIngredient,
@@ -40,6 +41,8 @@ import {
 	setOutputStream,
 } from "../bundle";
 import { FitGlyph, MinusGlyph, PlusGlyph } from "../glyphs";
+import { Popup } from "../Popup";
+import { RecipeEditor } from "../recipes/RecipeEditor";
 import { graphFrameClass } from "../styles";
 import { useItemText } from "../useItemText";
 import { elkInWorker } from "./elk";
@@ -136,6 +139,9 @@ const fitViewOptions: FitViewOptions = { padding: 32, maxZoom: 1 };
 /** How round a line's bends are at most, in pixels. */
 const bendRadius = 14;
 
+/** How thick a line is while its Item is highlighted, a GATHER tag's too, in pixels. */
+const highlightedWidth = 3.5;
+
 /**
  * The Flowsheet drawn as a graph that flows from left to right: Process
  * cards, Stream pills in their Items' colors, green Targets, and GATHER tags.
@@ -145,9 +151,9 @@ const bendRadius = 14;
  *
  * The player edits the Flowsheet in it: selects a card, a Target, or a line
  * and removes it; drags lines between ports and Streams; makes what a GATHER
- * tag gathers with a Recipe; and fixes a Process's Runs or a Stream's amount
- * in a popup opened by double-clicking it. A read-only graph only pans and
- * zooms.
+ * tag gathers with a Recipe, or with a new Recipe written for it in a popup
+ * when none makes it; and fixes a Process's Runs or a Stream's amount in a
+ * popup opened by double-clicking it. A read-only graph only pans and zooms.
  */
 export function FlowsheetGraph(props: GraphProps) {
 	return (
@@ -177,6 +183,11 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	const [menu, setMenu] = useState<Menu | null>(null);
 	/** The ID of the node whose popup is open. */
 	const [popup, setPopup] = useState<string | null>(null);
+	/**
+	 * Where the Item is made that the player is writing a new Recipe for, from
+	 * a menu where no Recipe made it: a Stream, or an Ingredient.
+	 */
+	const [newRecipeFor, setNewRecipeFor] = useState<MakingPlace | null>(null);
 
 	// Laid out anew with other nodes or lines, the graph is shown whole again.
 	const { fitView, flowToScreenPosition } = useReactFlow();
@@ -419,8 +430,14 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	});
 
 	const closeMenu = () => setMenu(null);
+	/** Closes the menu and opens the Recipe editor for a new Recipe that makes the Item at `place`. */
+	const startNewRecipe = (place: MakingPlace) => {
+		closeMenu();
+		setNewRecipeFor(place);
+	};
 	const popupNode = popup === null ? undefined : nodeById.get(popup);
 	const closePopup = () => setPopup(null);
+	const closeNewRecipe = () => setNewRecipeFor(null);
 	/** The Recipe of the Process a line was dragged from onto empty space, which names the menu it opened. */
 	const draggedFrom =
 		menu && "place" in menu
@@ -453,6 +470,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 						elementsSelectable={false}
 						connectOnClick={false}
 						zoomOnDoubleClick={false}
+						proOptions={{ hideAttribution: true }}
 						connectionLineComponent={DragLine}
 						isValidConnection={isValidConnection}
 						onConnectStart={onConnectStart}
@@ -499,11 +517,11 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 						}}
 						onEdgeMouseLeave={() => setHover(nothingHovered)}
 					>
-						{/* The same dots as `dot-grid` in index.css, where there is no graph yet. */}
+						{/* The same dots as `dot-grid` in index.css, where there is no graph yet: 1 pixel across, 20 apart. */}
 						<Background
 							variant={BackgroundVariant.Dots}
 							gap={20}
-							size={1.5}
+							size={1}
 							color="var(--color-dot)"
 						/>
 						<ZoomButtons />
@@ -527,6 +545,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 											closeMenu();
 											actions.expand(menu.tag.at, recipe, {});
 										}}
+										onNew={() => startNewRecipe(menu.tag.at)}
 									/>
 								</GraphMenu>
 							)}
@@ -558,6 +577,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 											closeMenu();
 											actions.remake(menu.place, recipe);
 										}}
+										onNew={() => startNewRecipe(menu.place)}
 									/>
 								</GraphMenu>
 							)}
@@ -602,6 +622,21 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 									onFix={actions.fixStream}
 									onClose={closePopup}
 								/>
+							)}
+							{/* Saving, cancelling, or × all close it, back to the graph. */}
+							{newRecipeFor && (
+								<Popup title={t("recipes.newTitle")} onClose={closeNewRecipe}>
+									<RecipeEditor
+										recipe={null}
+										starts={{ makes: newRecipeFor.item }}
+										items={bundle.items}
+										onSave={(saved) => {
+											closeNewRecipe();
+											actions.makeWithNewRecipe(newRecipeFor, saved);
+										}}
+										onCancel={closeNewRecipe}
+									/>
+								</Popup>
 							)}
 						</>
 					)}
@@ -758,12 +793,12 @@ function Line({ id, data }: EdgeProps<FlowEdge>) {
 		: gathers
 			? {
 					stroke: "var(--color-gather-line)",
-					strokeWidth: on ? 2.5 : 1.5,
+					strokeWidth: on ? highlightedWidth : 1.5,
 					strokeDasharray: "3 3",
 				}
 			: {
 					stroke: invalid ? "var(--color-danger-line)" : color,
-					strokeWidth: on ? 3.5 : 2,
+					strokeWidth: on ? highlightedWidth : 2,
 					...(invalid && { strokeDasharray: "6 4" }),
 				};
 	const path = routePath(route);
@@ -904,7 +939,7 @@ function DroppedLine({ from, to }: { from: Point; to: Point }) {
 	);
 }
 
-/** +, −, and fit, stacked in the bottom-left corner. */
+/** +, −, and fit, stacked 16 pixels in from the bottom-left corner. */
 function ZoomButtons() {
 	const { t } = useTranslation();
 	const { zoomIn, zoomOut, fitView } = useReactFlow();
@@ -912,7 +947,6 @@ function ZoomButtons() {
 		<button
 			type="button"
 			aria-label={label}
-			title={label}
 			onClick={onClick}
 			className="flex size-8 items-center justify-center rounded-lg border border-line-strong bg-surface text-ink-soft shadow-card hover:bg-hover"
 		>
@@ -925,6 +959,8 @@ function ZoomButtons() {
 			role="group"
 			aria-label={t("graph.zoom")}
 			className="flex flex-col gap-1"
+			// React Flow's own margin is 15 pixels, in a layer that outranks Tailwind's.
+			style={{ margin: 16 }}
 		>
 			{button(t("graph.zoomIn"), () => void zoomIn(), <PlusGlyph />)}
 			{button(t("graph.zoomOut"), () => void zoomOut(), <MinusGlyph />)}
