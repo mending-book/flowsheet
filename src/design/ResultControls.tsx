@@ -1,7 +1,6 @@
 import { useTranslation } from "react-i18next";
 import {
-	addItem,
-	addRecipe,
+	addRecipeWithItems,
 	type Bundle,
 	changeConnections,
 	changeFlowsheet,
@@ -14,6 +13,7 @@ import {
 	type InputPlace,
 	type ItemId,
 	isAtIngredient,
+	type MakingPlace,
 	makeWithNewRecipe,
 	outputStreams,
 	type ProcessFix,
@@ -60,10 +60,7 @@ export interface ResultActions {
 	 * asks the player first, naming them; if the player doesn't go ahead, only
 	 * the Recipe is added.
 	 */
-	makeWithNewRecipe: (
-		place: Stream | ProcessIngredient,
-		saved: SavedDraft,
-	) => void;
+	makeWithNewRecipe: (place: MakingPlace, saved: SavedDraft) => void;
 	/**
 	 * Changes the Flowsheet's connections or Targets by `change`, which keeps
 	 * its Processes in their places. When that leaves Processes leading to no
@@ -124,11 +121,11 @@ export function useResultActions(
 				recipe,
 				newItems,
 			);
-			const making = goesAhead(removed);
+			const goingAhead = goesAhead(removed);
 			edit((bundle) =>
-				making
+				goingAhead
 					? makeWithNewRecipe(bundle, at, place, recipe, newItems).bundle
-					: addRecipe(newItems.reduce(addItem, bundle), recipe),
+					: addRecipeWithItems(bundle, recipe, newItems),
 			);
 		},
 		reconnect: (reconnection) => {

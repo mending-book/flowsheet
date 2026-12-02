@@ -903,27 +903,45 @@ export function remakeIngredient(
 }
 
 /**
- * Adds `recipe`, which the player wrote to make the Item at `at` in the
- * Flowsheet at `index`, as the Bundle's last Recipe, with the Items new to
- * the Bundle that it names (`newItems`), and makes the Item with it there, as
- * when the player picks a Recipe that makes it: into the Stream `at`
- * (`expandItem`), or at the Ingredient `at` in place of the Streams it draws
- * from, if any (`remakeIngredient`). When `recipe` doesn't make the Item, it
- * is only added. `removed` lists the indexes the Processes that go had, so
- * the player can confirm them first.
+ * Where the player makes an Item in a Flowsheet: into a Stream, or at an
+ * Ingredient, in place of the Streams it draws from, if any.
+ */
+export type MakingPlace = Stream | ProcessIngredient;
+
+/**
+ * Adds `recipe` as the Bundle's last Recipe, with the Items new to the Bundle
+ * that it names (`newItems`).
+ */
+export function addRecipeWithItems(
+	bundle: Bundle,
+	recipe: Recipe,
+	newItems: NewItem[],
+): Bundle {
+	return addRecipe(newItems.reduce(addItem, bundle), recipe);
+}
+
+/**
+ * Adds `recipe`, which the player wrote to make the Item at `place` in the
+ * Flowsheet at `index`, with the new Items it names (`addRecipeWithItems`),
+ * and makes the Item with it there, as when the player picks a Recipe that
+ * makes it: into the Stream `place` (`expandItem`), or at the Ingredient
+ * `place` in place of the Streams it draws from, if any
+ * (`remakeIngredient`). When `recipe` doesn't make the Item, it is only
+ * added. `removed` lists the indexes the Processes that go had, so the player
+ * can confirm them first.
  */
 export function makeWithNewRecipe(
 	bundle: Bundle,
 	index: number,
-	at: Stream | ProcessIngredient,
+	place: MakingPlace,
 	recipe: Recipe,
 	newItems: NewItem[],
 ): { bundle: Bundle; removed: number[] } {
-	const added = addRecipe(newItems.reduce(addItem, bundle), recipe);
-	const made = added.recipes.length - 1;
-	return isAtIngredient(at)
-		? remakeIngredient(added, index, at, made)
-		: { bundle: expandItem(added, index, at, made, {}), removed: [] };
+	const added = addRecipeWithItems(bundle, recipe, newItems);
+	const newRecipe = added.recipes.length - 1;
+	return isAtIngredient(place)
+		? remakeIngredient(added, index, place, newRecipe)
+		: { bundle: expandItem(added, index, place, newRecipe, {}), removed: [] };
 }
 
 /**

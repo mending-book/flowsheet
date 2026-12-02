@@ -1085,7 +1085,7 @@ describe("making an Ingredient with a Recipe in place of its Streams", () => {
 
 describe("making an Item with a new Recipe the player writes for it", () => {
 	const pickaxeRecipe = woodworking[makePickaxe] as Recipe;
-	/** The issue's example: a Target of 1 Wooden Pickaxe, which no Recipe makes yet. */
+	/** A Target of 1 Wooden Pickaxe, which no Recipe makes yet. */
 	const noPickaxeRecipe = addItem(
 		bundleOf([woodworking[makePlanks], woodworking[makeSticks]] as Recipe[], {
 			targets: [target([pickaxe, 1], 1)],
@@ -1151,7 +1151,7 @@ describe("making an Item with a new Recipe the player writes for it", () => {
 		});
 	});
 
-	it("for an Ingredient whose line was dropped on empty space, makes it in place of the Streams it draws from", () => {
+	it("for an Ingredient that draws from Streams, makes it in place of them, into a new Stream only it draws from", () => {
 		/** A pickaxe and a sword, both drawing Sticks from Stick 1, which no Recipe makes. */
 		const sharingSticks = bundleOf(
 			[

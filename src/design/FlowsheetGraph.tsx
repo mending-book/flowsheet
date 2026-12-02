@@ -33,11 +33,11 @@ import {
 	type Flowsheet,
 	gatherIngredient,
 	type ItemId,
+	type MakingPlace,
 	newStream,
 	outputItems,
 	type ProcessIngredient,
 	removeTargetsOf,
-	type Stream,
 	setOutputStream,
 } from "../bundle";
 import { FitGlyph, MinusGlyph, PlusGlyph } from "../glyphs";
@@ -182,9 +182,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	 * Where the Item is made that the player is writing a new Recipe for, from
 	 * a menu where no Recipe made it: a Stream, or an Ingredient.
 	 */
-	const [newRecipeFor, setNewRecipeFor] = useState<
-		Stream | ProcessIngredient | null
-	>(null);
+	const [newRecipeFor, setNewRecipeFor] = useState<MakingPlace | null>(null);
 
 	// Laid out anew with other nodes or lines, the graph is shown whole again.
 	const { fitView, flowToScreenPosition } = useReactFlow();
@@ -402,7 +400,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 
 	const closeMenu = () => setMenu(null);
 	/** Closes the menu and opens the Recipe editor for a new Recipe that makes the Item at `place`. */
-	const startNewRecipe = (place: Stream | ProcessIngredient) => {
+	const startNewRecipe = (place: MakingPlace) => {
 		closeMenu();
 		setNewRecipeFor(place);
 	};
