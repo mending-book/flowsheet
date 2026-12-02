@@ -61,7 +61,7 @@ export function AddTargetPopup({
 	onClose: () => void;
 }) {
 	const { t } = useTranslation();
-	const { nameOf, streamName, unitOf } = useItemText(items);
+	const { unitOf } = useItemText(items);
 	const { per } = useShortRate(rateUnit);
 	const searchRef = useRef<HTMLInputElement>(null);
 	const amountRef = useRef<HTMLInputElement>(null);
@@ -176,14 +176,6 @@ export function AddTargetPopup({
 										streams={streams}
 										value={choice}
 										onChange={setStream}
-										// The player doesn't see Stream numbers; only several Streams
-										// of the Item need them, as a list can't show where each sits
-										// in the graph.
-										streamLabel={(stream) =>
-											itemStreams.length > 1
-												? streamName(stream)
-												: nameOf(stream.item)
-										}
 										className={`${fieldClass()} mt-1 w-full`}
 									/>
 								)}
