@@ -872,13 +872,8 @@ export function expandIngredient(
 			draws,
 		);
 		const { item } = ingredient;
-		const stream = { item, stream: newStream(added.streams, item) };
-		const draw = { process: ingredient.process, ...stream };
-		return putOutput(
-			withStreams({ ...added, draws: [...added.draws, draw] }, [draw]),
-			process,
-			stream,
-		);
+		// Its Output goes into no Stream yet, so they connect through a new one.
+		return connectThroughStream(added, { process, item }, ingredient);
 	});
 	return setDefaultRecipe(expanded, ingredient.item, recipe);
 }
@@ -1080,6 +1075,27 @@ export function addDraw(flowsheet: Flowsheet, draw: Connection): Flowsheet {
 	return withStreams({ ...flowsheet, draws: [...flowsheet.draws, draw] }, [
 		draw,
 	]);
+}
+
+/**
+ * Connects `output` straight to `ingredient` through the Stream the Output
+ * goes into, or else through a new Stream of its Item that the Output then
+ * goes into, so it is no longer left over. The Ingredient draws from that
+ * Stream too, after any Streams it draws from already; a gathered one is no
+ * longer gathered. No Output moves. Nothing changes when the two are of
+ * different Items.
+ */
+export function connectThroughStream(
+	flowsheet: Flowsheet,
+	output: ProcessOutput,
+	ingredient: ProcessIngredient,
+): Flowsheet {
+	const { item } = output;
+	if (ingredient.item !== item) return flowsheet;
+	const into = outputStream(flowsheet, output.process, item);
+	const stream = into ?? { item, stream: newStream(flowsheet.streams, item) };
+	const put = into ? flowsheet : putOutput(flowsheet, output.process, stream);
+	return addDraw(put, { process: ingredient.process, ...stream });
 }
 
 /**

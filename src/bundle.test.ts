@@ -8,6 +8,7 @@ import {
 	changeFlowsheet,
 	changeItemId,
 	changeRateUnit,
+	connectThroughStream,
 	defaultRecipe,
 	deleteFlowsheet,
 	deleteItem,
@@ -999,6 +1000,61 @@ describe("the Stream an Output goes into", () => {
 			item: sawdust,
 			stream: 3,
 		});
+	});
+});
+
+describe("connecting an Output straight to an Ingredient", () => {
+	it("makes the Ingredient draw from the Stream the Output goes into too, after the Streams it drew from", () => {
+		const flowsheet = flowsheetOf(separateSticks);
+
+		expect(
+			connectThroughStream(
+				flowsheet,
+				{ process: 2, item: stick },
+				{ process: 1, item: stick },
+			),
+		).toEqual({
+			...flowsheet,
+			draws: [...flowsheet.draws, { process: 1, item: stick, stream: 1 }],
+		});
+	});
+
+	it("adds a new Stream of the Item when the Output goes into none, which the Output then goes into and the Ingredient draws from", () => {
+		// The sword gathers its Sticks, and the second Stick Process's are left over.
+		const flowsheet = flowsheetOf({
+			targets: [target([pickaxe, 1], 1), target([sword, 1], 1)],
+			processes: [
+				fills(makePickaxe, [pickaxe, 1], [[stick, 1]]),
+				fills(makeSword, [sword, 1], []),
+				fills(makeSticks, [stick, 1], []),
+				process(makeSticks, [], []),
+			],
+		});
+
+		expect(
+			connectThroughStream(
+				flowsheet,
+				{ process: 3, item: stick },
+				{ process: 1, item: stick },
+			),
+		).toEqual({
+			...flowsheet,
+			streams: [...flowsheet.streams, { item: stick, stream: 2 }],
+			draws: [...flowsheet.draws, { process: 1, item: stick, stream: 2 }],
+			puts: [...flowsheet.puts, { process: 3, item: stick, stream: 2 }],
+		});
+	});
+
+	it("changes nothing when the Output and the Ingredient are of different Items", () => {
+		const flowsheet = flowsheetOf(separateSticks);
+
+		expect(
+			connectThroughStream(
+				flowsheet,
+				{ process: 2, item: stick },
+				{ process: 1, item: planks },
+			),
+		).toBe(flowsheet);
 	});
 });
 
