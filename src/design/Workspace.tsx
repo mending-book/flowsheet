@@ -77,8 +77,11 @@ export function Workspace({
 		? summarize(solution, bundle.items)
 		: { inputs: [], leftovers: [] };
 
+	// Each time a Flowsheet is opened, the workspace starts afresh, on a phone
+	// too, so nothing pinned or selected in one carries over into another.
 	return phone ? (
 		<PhoneWorkspace
+			key={timesOpened}
 			bundle={bundle}
 			flowsheet={flowsheet}
 			solution={solution}

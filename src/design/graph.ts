@@ -154,6 +154,11 @@ export const gatherPort = "out";
 /** The port of a Leftover tag. */
 export const leftoverPort = "in";
 
+/** The ID of the card of the Process at index `process`. */
+function cardId(process: number): string {
+	return `process:${process}`;
+}
+
 /** The ID of the port of the row of `item` on the side `way` of a Process card. */
 function rowPort(way: Way, item: ItemId): string {
 	return `${way === "draws" ? "in" : "out"}:${item}`;
@@ -221,7 +226,7 @@ export function flowsheetGraph(
 		const result = solution.processes[index];
 		if (!result) throw new Error(`No result for Process ${index}`);
 		const { runs } = result;
-		const id = `process:${index}`;
+		const id = cardId(index);
 		const rows = (
 			way: Way,
 			items: ItemId[],
@@ -265,7 +270,7 @@ export function flowsheetGraph(
 	});
 
 	const card = (process: number, way: Way, item: ItemId): Port => ({
-		node: `process:${process}`,
+		node: cardId(process),
 		port: rowPort(way, item),
 	});
 	const pill = (stream: Stream, port: string): Port => ({
@@ -437,4 +442,68 @@ export function dropOn(graph: Graph, from: Port, to: string): Drop | null {
 		port,
 		change: (flowsheet) => setOutputStream(flowsheet, place.process, stream),
 	};
+}
+
+/** What lights up in a graph: the IDs of its nodes and of its lines. */
+export interface Highlight {
+	nodes: Set<string>;
+	edges: Set<string>;
+}
+
+/**
+ * What makes the node `id` of `graph`, which lights up with it: the node,
+ * and every node and line reached by walking the lines backwards from it.
+ * From a pill that is the Processes that put into it, and from a card the
+ * Streams its Ingredients draw from, then what makes those in turn; a Loop
+ * stops at the nodes already reached. An invalid line carries nothing, so it
+ * isn't walked. The GATHER tags of what is reached light up with it, as do
+ * the Leftover tags of the reached Processes' Outputs, while what the node
+ * itself goes into doesn't.
+ */
+export function whatMakes(graph: Graph, id: string): Highlight {
+	const leftoverTags = new Set(
+		graph.nodes.filter(({ kind }) => kind === "leftover").map(({ id }) => id),
+	);
+	const nodes = new Set([id]);
+	const edges = new Set<string>();
+	/** The nodes reached that are still to be walked back from. */
+	const toWalk = [id];
+	for (let node = toWalk.pop(); node !== undefined; node = toWalk.pop()) {
+		for (const edge of graph.edges) {
+			if (edge.from.node === node && leftoverTags.has(edge.to.node)) {
+				edges.add(edge.id);
+				nodes.add(edge.to.node);
+			}
+			if (edge.to.node !== node || edge.invalid) continue;
+			edges.add(edge.id);
+			if (nodes.has(edge.from.node)) continue;
+			nodes.add(edge.from.node);
+			toWalk.push(edge.from.node);
+		}
+	}
+	return { nodes, edges };
+}
+
+/**
+ * The ID that the card or pill `id` of the graph of `before` has in the
+ * graph of `after`, the same Flowsheet once edited, or null when its Process
+ * is gone. A card follows its Process, which moves up when Processes before
+ * it are removed. A Process changed in place, as when fixed, keeps its card
+ * while the Flowsheet keeps as many Processes and it keeps its Recipe. A pill
+ * keeps its ID, as a Stream keeps its number; `after` may no longer have it.
+ */
+export function nodeAfterEdit(
+	id: string,
+	before: Flowsheet,
+	after: Flowsheet,
+): string | null {
+	const index = [...before.processes.keys()].find((i) => cardId(i) === id);
+	const process = index === undefined ? undefined : before.processes[index];
+	if (index === undefined || !process) return id;
+	const moved = after.processes.indexOf(process);
+	if (moved >= 0) return cardId(moved);
+	const changedInPlace =
+		after.processes.length === before.processes.length &&
+		after.processes[index]?.recipe === process.recipe;
+	return changedInPlace ? id : null;
 }
