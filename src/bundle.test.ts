@@ -9,7 +9,6 @@ import {
 	changeFlowsheet,
 	changeItemId,
 	changeMode,
-	choosableOutputs,
 	defaultRecipe,
 	deleteFlowsheet,
 	deleteItem,
@@ -22,6 +21,7 @@ import {
 	fixProcess,
 	fixStream,
 	flowsheetsOf,
+	type Item,
 	type ItemId,
 	isItemName,
 	itemIdProblem,
@@ -29,12 +29,15 @@ import {
 	outputStream,
 	parseFixedAmount,
 	type Recipe,
+	recipesMaking,
+	recipesUsing,
 	removeProcess,
 	removeTarget,
 	renameFlowsheet,
 	renameItem,
 	replaceRecipe,
 	replaceTarget,
+	searchItems,
 	setDefaultRecipe,
 	setOutputStream,
 } from "./bundle";
@@ -214,6 +217,32 @@ describe("an Item listed for choosing", () => {
 		expect(nameAndId({ id: "raw_iron", name: " ", unit: "pieces" })).toBe(
 			"raw_iron",
 		);
+	});
+});
+
+describe("searching Items", () => {
+	const items: Item[] = [
+		{ id: log, name: "Oak Log", unit: "pieces" },
+		{ id: planks, name: "Oak Planks", unit: "pieces" },
+		{ id: "raw_iron", name: "", unit: "pieces" },
+	];
+	const found = (search: string) =>
+		searchItems(items, search).map(({ id }) => id);
+
+	it("finds the Items whose name or ID has the search in it, ignoring case", () => {
+		expect(found("plank")).toEqual([planks]);
+		expect(found("oak_planks")).toEqual([planks]);
+		expect(found("OAK")).toEqual([log, planks]);
+		expect(found("RAW_")).toEqual(["raw_iron"]);
+	});
+
+	it("finds every Item while the search is empty", () => {
+		expect(found(" ")).toEqual([log, planks, "raw_iron"]);
+	});
+
+	it("lists first the Items whose name or ID is the search", () => {
+		expect(found("minecraft:oak_planks")).toEqual([planks]);
+		expect(found("oak log")).toEqual([log]);
 	});
 });
 
@@ -475,31 +504,47 @@ describe("Default Recipe", () => {
 	});
 });
 
-describe("Output Items with a Default Recipe to choose", () => {
-	it("are the Outputs more than one Recipe makes, split by whether the Recipe is their Default Recipe", () => {
-		const unpacked = setDefaultRecipe(zinc, zincNugget, unpackIngot);
+describe("the Recipes that make and use an Item", () => {
+	const wooden = woodworking.reduce(addRecipe, emptyBundle);
 
-		expect(choosableOutputs(unpacked, wash)).toEqual({
-			defaultFor: [ironNugget],
-			notDefaultFor: [zincNugget],
-		});
+	it("are those that make it, in Made by, and those that use it, in Used in", () => {
+		expect(recipesMaking(wooden, planks)).toEqual([makePlanks]);
+		expect(recipesUsing(wooden, planks)).toEqual([
+			makeSticks,
+			makePickaxe,
+			makeSword,
+		]);
+		expect(recipesUsing(wooden, sword)).toEqual([]);
 	});
 
-	it("leave out an Item that only one Recipe makes", () => {
-		const brass = "create:brass_ingot";
-		const mixing = recipe(
-			"Mixing (Heated)",
-			[[zincIngot, 1]],
-			[
-				[brass, 2],
-				[zincNugget, 1],
-			],
+	it("list a Recipe once, however many times it uses the Item", () => {
+		const twice = addRecipe(
+			emptyBundle,
+			crafting(
+				[
+					[planks, 1],
+					[planks, 2],
+				],
+				[[stick, 4]],
+			),
 		);
 
-		expect(choosableOutputs(addRecipe(zinc, mixing), 5)).toEqual({
-			defaultFor: [],
-			notDefaultFor: [zincNugget],
-		});
+		expect(recipesUsing(twice, planks)).toEqual([0]);
+	});
+
+	it("keep the first that makes it as its Default Recipe until another is set as default", () => {
+		const sawmill = {
+			...crafting([[log, 1]], [[planks, 6]]),
+			machine: "Sawmill",
+		};
+		const withSawmill = addRecipe(wooden, sawmill);
+		const sawmillAt = woodworking.length;
+
+		expect(recipesMaking(withSawmill, planks)).toEqual([makePlanks, sawmillAt]);
+		expect(defaultRecipe(withSawmill, planks)).toBe(makePlanks);
+		expect(
+			defaultRecipe(setDefaultRecipe(withSawmill, planks, sawmillAt), planks),
+		).toBe(sawmillAt);
 	});
 });
 

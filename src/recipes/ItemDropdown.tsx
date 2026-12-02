@@ -13,8 +13,8 @@ import { itemChoices, type RowItem } from "./recipeDraft";
  * empty, so a chosen Item never filters the list, above every Item. A search
  * that isn't an Item's name or ID offers to add a new Item by that name.
  *
- * Put it in a wrapping flex row: the panel takes a line of its own below the
- * row's other fields.
+ * Put it in a wrapping flex row: the field fills what the row's other fields
+ * leave, and the panel takes a line of its own below them.
  */
 export function ItemDropdown({
 	item,
@@ -48,7 +48,7 @@ export function ItemDropdown({
 				onClick={() => onOpenChange(!open)}
 				aria-expanded={open}
 				aria-controls={open ? panelId : undefined}
-				className={`${fieldClass()} flex w-80 max-w-full items-center gap-2 text-left`}
+				className={`${fieldClass()} flex min-w-0 flex-1 basis-48 items-center gap-2 text-left`}
 			>
 				<ChosenItem item={item} items={items} newItemId={newItemId} />
 				<svg
