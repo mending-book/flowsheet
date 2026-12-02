@@ -212,6 +212,7 @@ export const en = {
 		needsWhole: "Enter a whole number, 0 or above.",
 		needsNumber: "Enter a number, 0 or above.",
 		input: "Input",
+		leftover: "Leftover",
 		stream: "Stream",
 		process: "Process",
 		target: "Target",

@@ -143,9 +143,10 @@ export const secondsPer: Record<RateUnit, number> = {
  * edges, and Targets are the Streams the player wants. Any number of
  * Processes can put into a Stream and draw from it. Each Ingredient of a
  * Process draws from one or more Streams of its Item, or from none, and is
- * then gathered; each Output goes into one Stream of its Item. Two Streams of
- * the same Item never pass Items to each other. Every Stream has a connection
- * or a Target: one with neither is gone.
+ * then gathered; each Output goes into one Stream of its Item, or into none,
+ * and is then left over (ADR-0012). Two Streams of the same Item never pass
+ * Items to each other. Every Stream has a connection or a Target: one with
+ * neither is gone.
  */
 export interface Flowsheet {
 	/** The name the player gave the Flowsheet. Empty shows its place in the Bundle instead, such as "Flowsheet 2". */
@@ -159,7 +160,7 @@ export interface Flowsheet {
 	processes: Process[];
 	/** Each Stream an Ingredient of a Process draws from. */
 	draws: Connection[];
-	/** The Stream each Output of a Process goes into. */
+	/** The Stream each Output of a Process goes into, if it goes into one. */
 	puts: Connection[];
 }
 
@@ -304,11 +305,11 @@ export function addRecipe(bundle: Bundle, recipe: Recipe): Bundle {
  * Puts `recipe` in place of the Recipe at `index`. Each Process that uses it
  * connects an Ingredient or Output the Recipe gains as when the Process was
  * added: the Ingredient to its Item's first Stream, or gathered when the Item
- * has none; the Output into a new Stream. An Ingredient the Recipe had
- * already stays as it was, gathered or not. A connection whose Item the
- * Recipe no longer has stays, carrying nothing, and carries again once the
- * Recipe has the Item again. A Process fixed by an Output the Recipe no
- * longer makes is unfixed.
+ * has none; the Output into no Stream, so it is left over (ADR-0012). An
+ * Ingredient the Recipe had already stays as it was, gathered or not. A
+ * connection whose Item the Recipe no longer has stays, carrying nothing, and
+ * carries again once the Recipe has the Item again. A Process fixed by an
+ * Output the Recipe no longer makes is unfixed.
  */
 export function replaceRecipe(
 	bundle: Bundle,
@@ -333,10 +334,7 @@ export function replaceRecipe(
 						: connected,
 				flowsheet,
 			);
-			return withoutVainFixes(
-				connectUnconnected(gainedConnected, replaced.recipes),
-				replaced.recipes,
-			);
+			return withoutVainFixes(gainedConnected, replaced.recipes);
 		}),
 	};
 }
@@ -747,11 +745,11 @@ export function removeTargetsOf(
 /**
  * Makes the Input of `stream`, in the Flowsheet at `index`, with the Recipe at
  * index `recipe`: adds a Process of it that puts the Output it is made for
- * into `stream` and every other Output into a new Stream of its Item. Each
- * Ingredient draws from the Stream of its Item numbered in `draws`, or else
- * from its Item's first Stream, or is gathered when the Item has none. The
- * Recipe becomes the Item's Default Recipe. Nothing changes when the Recipe
- * doesn't make the Item.
+ * into `stream` and leaves every other Output in no Stream, so it is left
+ * over (ADR-0012). Each Ingredient draws from the Stream of its Item numbered
+ * in `draws`, or else from its Item's first Stream, or is gathered when the
+ * Item has none. The Recipe becomes the Item's Default Recipe. Nothing
+ * changes when the Recipe doesn't make the Item.
  */
 export function expandItem(
 	bundle: Bundle,
@@ -768,14 +766,26 @@ export function expandItem(
 			{ ...flowsheet, processes: [...flowsheet.processes, { recipe }] },
 			[stream],
 		);
-		return connectOutputs(
+		return putOutput(
 			connectIngredients(added, process, ingredientItems(used), draws),
 			process,
-			used,
-			{ [stream.item]: stream.stream },
+			stream,
 		);
 	});
 	return setDefaultRecipe(expanded, stream.item, recipe);
+}
+
+/**
+ * Puts the Output of `stream`'s Item of the Process at `process`, which goes
+ * into no Stream yet, into `stream`. The Stream is added when it is new.
+ */
+function putOutput(
+	flowsheet: Flowsheet,
+	process: number,
+	stream: Stream,
+): Flowsheet {
+	const put: Connection = { process, ...stream };
+	return withStreams({ ...flowsheet, puts: [...flowsheet.puts, put] }, [put]);
 }
 
 /** The Ingredient of `item` of the Process at index `process`. */
@@ -789,6 +799,12 @@ export interface ProcessIngredient {
  * draws from no Stream (ADR-0010).
  */
 export type InputPlace = Stream | ProcessIngredient;
+
+/** The Output of `item` of the Process at index `process`. */
+export interface ProcessOutput {
+	process: number;
+	item: ItemId;
+}
 
 /** Whether `input` is gathered at an Ingredient rather than into a Stream. */
 export function isAtIngredient(input: InputPlace): input is ProcessIngredient {
@@ -815,8 +831,8 @@ export function isGathered(
 /**
  * Makes `ingredient`, gathered in the Flowsheet at `index`, with the Recipe
  * at index `recipe` (ADR-0010): adds a Process of it that puts the Output it
- * is made for into a new Stream that only `ingredient` draws from, and every
- * other Output into a new Stream of its Item. Other Ingredients that gather
+ * is made for into a new Stream that only `ingredient` draws from, and leaves
+ * every other Output in no Stream (ADR-0012). Other Ingredients that gather
  * the same Item keep gathering. The new Process's own Ingredients draw as in
  * `expandItem`. The Recipe becomes the Item's Default Recipe. Nothing changes
  * when the Recipe doesn't make the Item, or the Ingredient isn't gathered.
@@ -849,13 +865,12 @@ export function expandIngredient(
 			draws,
 		);
 		const { item } = ingredient;
-		const stream = newStream(added.streams, item);
-		const draw = { process: ingredient.process, item, stream };
-		return connectOutputs(
+		const stream = { item, stream: newStream(added.streams, item) };
+		const draw = { process: ingredient.process, ...stream };
+		return putOutput(
 			withStreams({ ...added, draws: [...added.draws, draw] }, [draw]),
 			process,
-			used,
-			{ [item]: stream },
+			stream,
 		);
 	});
 	return setDefaultRecipe(expanded, ingredient.item, recipe);
@@ -900,23 +915,6 @@ export function remakeIngredient(
 		),
 		removed,
 	};
-}
-
-/**
- * Connects each Output of each Process that no connection carries yet into a
- * new Stream of its Item, as when the Process was added: what a Process does
- * when its Recipe gains an Output. An Ingredient that draws from no Stream is
- * gathered, so it stays as it is. `recipes` are the Bundle's. Returns
- * `flowsheet` itself when every Output is connected already.
- */
-export function connectUnconnected(
-	flowsheet: Flowsheet,
-	recipes: Recipe[],
-): Flowsheet {
-	return flowsheet.processes.reduce((connected, process, index) => {
-		const recipe = recipes[process.recipe];
-		return recipe ? connectOutputs(connected, index, recipe, {}) : connected;
-	}, flowsheet);
 }
 
 /** The Items `recipe` has as Ingredients, each once, in order. */
@@ -966,29 +964,6 @@ function connectIngredients(
 	return connected;
 }
 
-/**
- * Connects each Output of the Process at `process`, whose Recipe is `recipe`,
- * that goes into no Stream yet: into the Stream of its Item numbered in
- * `puts`, or else into a new Stream of its Item.
- */
-function connectOutputs(
-	flowsheet: Flowsheet,
-	process: number,
-	recipe: Recipe,
-	puts: Record<ItemId, number>,
-): Flowsheet {
-	let connected = flowsheet;
-	for (const item of outputItems(recipe)) {
-		if (connects(connected.puts, process, item)) continue;
-		const stream = puts[item] ?? newStream(connected.streams, item);
-		connected = withStreams(
-			{ ...connected, puts: [...connected.puts, { process, item, stream }] },
-			[{ item, stream }],
-		);
-	}
-	return connected;
-}
-
 /** Names a Stream in text, unlike any other Stream: `minecraft:stick#2`. */
 export function streamKey({ item, stream }: Stream): string {
 	return `${item}#${stream}`;
@@ -1015,8 +990,8 @@ export function outputStream(
 
 /**
  * Sends the Output of the Process at `process` whose Item is `stream`'s into
- * `stream`, instead of where it went before. The Stream it went into goes when
- * nothing else connects to it.
+ * `stream`, instead of the Stream it went into before, if any. That Stream
+ * goes when nothing else connects to it.
  */
 export function setOutputStream(
 	flowsheet: Flowsheet,
@@ -1098,22 +1073,18 @@ export function carries(recipe: Recipe, way: Way, item: ItemId): boolean {
 
 /**
  * Removes `connection`, one of the Flowsheet's `way`: a Stream an Ingredient
- * draws from, or a connection to an Ingredient or Output its Process's Recipe
- * no longer has. An Ingredient that no longer draws from any Stream is
- * gathered (ADR-0010). An Output keeps the Stream it goes into, so removing
- * that changes nothing. `recipes` are the Bundle's. A Stream nothing connects
- * to any more goes, unless it is a Target's.
+ * draws from, or the Stream an Output goes into. An Ingredient that no longer
+ * draws from any Stream is gathered (ADR-0010), and an Output that goes into
+ * no Stream is left over (ADR-0012). A Stream nothing connects to any more
+ * goes, unless it is a Target's.
  */
 export function disconnect(
 	flowsheet: Flowsheet,
-	recipes: Recipe[],
 	way: Way,
 	connection: Connection,
 ): Flowsheet {
 	const kept = flowsheet[way].filter((other) => !isSame(other, connection));
-	const removed = withoutLooseStreams({ ...flowsheet, [way]: kept });
-	// Each Ingredient and Output that loses its last connection would be connected again.
-	return connectUnconnected(removed, recipes) === removed ? removed : flowsheet;
+	return withoutLooseStreams({ ...flowsheet, [way]: kept });
 }
 
 /**

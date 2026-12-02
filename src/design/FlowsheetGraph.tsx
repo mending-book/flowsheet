@@ -83,15 +83,16 @@ import { type ResultActions, recipeAt } from "./ResultControls";
 
 /**
  * A line as React Flow draws it: along the route the layout gave it, in its
- * Item's color. A GATHER tag's line is dashed amber, and an invalid one
- * dashed red. A removable one can be selected.
+ * Item's color. A GATHER tag's line is dashed amber, a Leftover tag's dashed
+ * gray, and an invalid one dashed red. A removable one can be selected.
  */
 type FlowEdge = Edge<
 	{
 		route: Point[];
 		item: ItemId;
 		color: string;
-		gathers: boolean;
+		/** The kind of tag the line joins, if it joins one. */
+		tag: "gather" | "leftover" | null;
 		invalid: boolean;
 		removable: boolean;
 	},
@@ -137,8 +138,9 @@ const bendRadius = 14;
 
 /**
  * The Flowsheet drawn as a graph that flows from left to right: Process
- * cards, Stream pills in their Items' colors, green Targets, and GATHER tags.
- * The layout is automatic. The player pans by dragging empty space and zooms
+ * cards, Stream pills in their Items' colors, green Targets, GATHER tags, and
+ * Leftover tags beside the Outputs that go into no Stream. The layout is
+ * automatic. The player pans by dragging empty space and zooms
  * with the wheel, a pinch, or the buttons in the corner; the graph opens
  * showing all of it. Pointing at a Stream or a line highlights its Item.
  *
@@ -208,7 +210,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 		} else if (connection) {
 			const { way, ...line } = connection;
 			removed = actions.reconnect((flowsheet) =>
-				disconnect(flowsheet, bundle.recipes, way, line),
+				disconnect(flowsheet, way, line),
 			);
 		}
 		if (removed) {
@@ -349,8 +351,13 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 		updateNodeInternals(cards.map(([id]) => id ?? ""));
 	}, [cardPorts, updateNodeInternals]);
 
-	const tags = new Set(
-		graph.nodes.filter(({ kind }) => kind === "gather").map(({ id }) => id),
+	/** The kind of each tag, by its ID. */
+	const tags = new Map(
+		graph.nodes.flatMap((node) =>
+			node.kind === "gather" || node.kind === "leftover"
+				? [[node.id, node.kind] as const]
+				: [],
+		),
 	);
 	const nodes = graph.nodes.map((node): FlowNode => {
 		// A node the layout hasn't placed yet is drawn hidden, so it can be
@@ -381,7 +388,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 					route,
 					item,
 					color: iconOf(item).color,
-					gathers: tags.has(from.node),
+					tag: tags.get(from.node) ?? tags.get(to.node) ?? null,
 					invalid,
 					removable: editable && connection !== null,
 				},
@@ -444,7 +451,12 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 							);
 						}}
 						onNodeDoubleClick={(_, { data: { node } }) => {
-							if (editable && node.kind !== "gather") setPopup(node.id);
+							if (
+								editable &&
+								(node.kind === "process" || node.kind === "stream")
+							) {
+								setPopup(node.id);
+							}
 						}}
 						onEdgeClick={(_, { id, data }) => {
 							setMenu(null);
@@ -615,6 +627,8 @@ function roleOf(node: GraphNode) {
 			return node.wanted ? "graph.target" : "graph.stream";
 		case "gather":
 			return "graph.input";
+		case "leftover":
+			return "graph.leftover";
 	}
 }
 
@@ -722,14 +736,17 @@ function Line({ id, data }: EdgeProps<FlowEdge>) {
 	const { item: hovered } = useContext(HoverContext);
 	const { selected, drag, removeSelected } = useContext(EditingContext);
 	if (!data) return null;
-	const { route, item, color, gathers, invalid, removable } = data;
+	const { route, item, color, tag, invalid, removable } = data;
 	const on = hovered === item;
 	const isSelected = selected === id;
 	const look = isSelected
 		? { stroke: "var(--color-accent)", strokeWidth: 4 }
-		: gathers
+		: tag
 			? {
-					stroke: "var(--color-gather-line)",
+					stroke:
+						tag === "gather"
+							? "var(--color-gather-line)"
+							: "var(--color-faint)",
 					strokeWidth: on ? 2.5 : 1.5,
 					strokeDasharray: "3 3",
 				}

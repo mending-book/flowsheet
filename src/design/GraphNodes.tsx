@@ -23,6 +23,7 @@ import { useItemText } from "../useItemText";
 import {
 	type GraphNode,
 	gatherPort,
+	leftoverPort,
 	type Port,
 	pillPorts,
 	type Row,
@@ -30,6 +31,7 @@ import {
 import {
 	cardHeaderHeight,
 	cardPadding,
+	leftoverTagSize,
 	pillHeight,
 	rowHeight,
 	rowPortY,
@@ -138,6 +140,8 @@ export function NodeBox({ data: { node, ...drawn } }: NodeProps<FlowNode>) {
 			return <StreamPill node={node} {...drawn} />;
 		case "gather":
 			return <GatherTag node={node} {...drawn} />;
+		case "leftover":
+			return <LeftoverTag node={node} {...drawn} />;
 	}
 }
 
@@ -488,9 +492,13 @@ function StreamPill({ node, bundle, flowsheet }: BoxProps<"stream">) {
 				</div>
 			)}
 			{!leftover.isZero() && (
-				<span className="mt-1.5 ml-2.5 flex h-5 min-w-[76px] items-center justify-center self-start rounded-[10px] border border-dashed border-faint bg-canvas px-2 text-[10px] font-medium whitespace-nowrap text-muted">
-					{t("graph.leftoverTag", { amount: quantityText(item, leftover) })}
-				</span>
+				<LeftoverText
+					item={item}
+					amount={leftover}
+					bundle={bundle}
+					flowsheet={flowsheet}
+					className="mt-1.5 ml-2.5 self-start"
+				/>
 			)}
 			<HiddenPort
 				id={pillPorts.in}
@@ -534,6 +542,36 @@ function StreamPill({ node, bundle, flowsheet }: BoxProps<"stream">) {
 				<StreamTip node={node} bundle={bundle} flowsheet={flowsheet} />
 			</NodeToolbar>
 		</div>
+	);
+}
+
+/**
+ * "+N left over" in a dashed tag, N being how much of `item` is left over:
+ * under a Stream's pill, or beside an Output that goes into no Stream.
+ */
+function LeftoverText({
+	item,
+	amount,
+	bundle,
+	flowsheet,
+	className = "",
+}: {
+	item: ItemId;
+	amount: Fraction;
+	className?: string;
+} & Drawn) {
+	const { t } = useTranslation();
+	const { quantityText } = useResultText(bundle, flowsheet);
+	return (
+		<span
+			className={`flex items-center justify-center rounded-[10px] border border-dashed border-faint bg-canvas px-2 text-[10px] font-medium whitespace-nowrap text-muted ${className}`}
+			style={{
+				minWidth: leftoverTagSize.width,
+				height: leftoverTagSize.height,
+			}}
+		>
+			{t("graph.leftoverTag", { amount: quantityText(item, amount) })}
+		</span>
 	);
 }
 
@@ -644,6 +682,35 @@ function GatherTag({ node, bundle, flowsheet }: BoxProps<"gather">) {
 				id={gatherPort}
 				type="source"
 				y={tagSize.height / 2}
+				connectable={false}
+			/>
+		</div>
+	);
+}
+
+/**
+ * What an Output that goes into no Stream leaves over, all it makes: a
+ * Leftover tag beside the Output, as under a Stream's pill. It shows even
+ * when that is nothing.
+ */
+function LeftoverTag({ node, bundle, flowsheet }: BoxProps<"leftover">) {
+	const { item: hovered } = useContext(HoverContext);
+	const { nameOf } = useItemText(bundle.items);
+	const { id, item, amount } = node;
+	const opacity = useShown(id, shownFor(hovered, item));
+	return (
+		<div className="flex transition-opacity" style={{ opacity }}>
+			<LeftoverText
+				item={item}
+				amount={amount}
+				bundle={bundle}
+				flowsheet={flowsheet}
+			/>
+			<span className="sr-only">{nameOf(item)}</span>
+			<HiddenPort
+				id={leftoverPort}
+				type="target"
+				y={leftoverTagSize.height / 2}
 				connectable={false}
 			/>
 		</div>

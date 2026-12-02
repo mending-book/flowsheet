@@ -24,6 +24,7 @@ import {
 	cardPadding,
 	type GraphShape,
 	layOutGraph,
+	leftoverTagSize,
 	type Point,
 	pillHeight,
 	rowHeight,
@@ -51,6 +52,8 @@ function sizeOf(node: GraphNode): Size {
 			};
 		case "gather":
 			return tagSize;
+		case "leftover":
+			return leftoverTagSize;
 	}
 }
 
@@ -244,6 +247,66 @@ describe("laying out the graph of a Flowsheet", () => {
 				expect(port.x - (tag.x + tag.width)).toBeGreaterThan(0);
 				expect(port.x - (tag.x + tag.width)).toBeLessThanOrEqual(48);
 			}
+		},
+	);
+
+	/** Sawing a Log into 6 Planks and 1 Sawdust, then 2 Planks into 4 Sticks. */
+	const sawdust = "mekanism:sawdust";
+	const stick = "minecraft:stick";
+	const sawing = [
+		crafting(
+			[[log, 1]],
+			[
+				[planks, 6],
+				[sawdust, 1],
+			],
+		),
+		crafting(
+			[
+				[planks, 2],
+				[sawdust, 1],
+			],
+			[[stick, 4]],
+		),
+	];
+	it.each([
+		[
+			"at the last card",
+			{
+				targets: [target([planks, 1], 6)],
+				processes: [fills(0, [planks, 1], [])],
+			},
+		],
+		[
+			"at a card further left, beside lines that pass it",
+			{
+				targets: [target([stick, 1], 4)],
+				// The Sticks gather their Sawdust, so the Sawmill's is left over.
+				processes: [
+					fills(1, [stick, 1], [[planks, 1]]),
+					fills(0, [planks, 1], []),
+				],
+			},
+		],
+	])(
+		"puts each Leftover tag just right of the Output it hangs from, %s",
+		async (_, sketch) => {
+			const shape = shapeFor(bundleOf(sawing, sketch));
+			const laidOut = await layOut(shape);
+			const { portAt, boxOf } = laidOut;
+
+			const leftovers = shape.edges.filter(({ to }) =>
+				to.node.startsWith("leftover:"),
+			);
+			expect(leftovers).not.toEqual([]);
+			for (const { from, to } of leftovers) {
+				const tag = boxOf(to.node);
+				const port = portAt(from);
+				expect(tag.x - port.x).toBeGreaterThan(0);
+				expect(tag.x - port.x).toBeLessThanOrEqual(48);
+			}
+			expect(misrouted(shape, laidOut)).toEqual([]);
+			expect(overlaps(shape, laidOut.boxOf)).toEqual([]);
 		},
 	);
 
