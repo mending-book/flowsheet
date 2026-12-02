@@ -28,6 +28,7 @@ export const en = {
 			"Remove '{{bundle}}' from the list? Unless you saved its link somewhere else, you can't open it again.",
 		undecodable: "This Bundle can't be opened",
 		edited: "Edited {{time}}",
+		justNow: "just now",
 		details: "{{contents}} · {{edited}}",
 		noTargets: "No Targets",
 		moreTargets: "{{targets}} and {{count}} more",

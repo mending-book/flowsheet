@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, type Ref, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	addTarget,
@@ -38,6 +38,7 @@ export function Workspace({
 	at,
 	timesOpened,
 	phone,
+	graphAreaRef,
 }: {
 	bundle: Bundle;
 	edit: Edit;
@@ -50,6 +51,11 @@ export function Workspace({
 	timesOpened: number;
 	/** Whether the window is as narrow as a phone's. */
 	phone: boolean;
+	/**
+	 * Gets the graph area, where notes such as "Link copied" show. A phone has
+	 * none.
+	 */
+	graphAreaRef?: Ref<HTMLElement>;
 }) {
 	const flowsheet = flowsheetsOf(bundle)[at] ?? emptyFlowsheet;
 	// A Flowsheet with no Target and no Process has nothing to solve.
@@ -77,6 +83,7 @@ export function Workspace({
 			summary={summary}
 			at={at}
 			edit={edit}
+			graphAreaRef={graphAreaRef}
 		/>
 	);
 }
@@ -88,9 +95,11 @@ export function Workspace({
 function WorkspaceLayout({
 	panel,
 	graph,
+	graphAreaRef,
 }: {
 	panel: ReactNode;
 	graph: ReactNode;
+	graphAreaRef: Ref<HTMLElement> | undefined;
 }) {
 	const { t } = useTranslation();
 	return (
@@ -102,8 +111,9 @@ function WorkspaceLayout({
 				{panel}
 			</aside>
 			<section
+				ref={graphAreaRef}
 				aria-label={t("graph.heading")}
-				className="flex min-h-60 min-w-0 flex-1 flex-col"
+				className="relative flex min-h-60 min-w-0 flex-1 flex-col"
 			>
 				{graph}
 			</section>
@@ -167,6 +177,7 @@ function FlowsheetDesign({
 	summary,
 	at,
 	edit,
+	graphAreaRef,
 }: {
 	bundle: Bundle;
 	flowsheet: Flowsheet;
@@ -177,6 +188,7 @@ function FlowsheetDesign({
 	/** The index of `flowsheet` among the Flowsheets the player designs. */
 	at: number;
 	edit: Edit;
+	graphAreaRef: Ref<HTMLElement> | undefined;
 }) {
 	const { t } = useTranslation();
 	const change = (change: (flowsheet: Flowsheet) => Flowsheet) =>
@@ -187,6 +199,7 @@ function FlowsheetDesign({
 
 	return (
 		<WorkspaceLayout
+			graphAreaRef={graphAreaRef}
 			panel={
 				<>
 					<Targets

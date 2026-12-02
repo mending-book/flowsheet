@@ -181,7 +181,7 @@ export function RecipeChoices({
 				<IconTile icon={machineIcon(recipe.machine)} size={20} />
 				<span className="shrink-0 font-medium">{recipe.machine}</span>
 				{order === 0 && (
-					<span className="shrink-0 rounded-md bg-ok-soft px-1.5 py-px text-[10.5px] font-semibold text-ok">
+					<span className="shrink-0 rounded-md bg-default-soft px-1.5 py-px text-[10.5px] font-semibold text-default-ink">
 						{t("graph.default")}
 					</span>
 				)}
