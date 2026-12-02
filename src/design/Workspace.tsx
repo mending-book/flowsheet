@@ -77,11 +77,11 @@ export function Workspace({
 		? summarize(solution, bundle.items)
 		: { inputs: [], leftovers: [] };
 
-	// Each Flowsheet gets a graph of its own, so nothing pinned or selected in
-	// one carries over into another.
+	// Each time a Flowsheet is opened, the workspace starts afresh, on a phone
+	// too, so nothing pinned or selected in one carries over into another.
 	return phone ? (
 		<PhoneWorkspace
-			key={at}
+			key={timesOpened}
 			bundle={bundle}
 			flowsheet={flowsheet}
 			solution={solution}
@@ -258,8 +258,6 @@ function FlowsheetDesign({
 					<div className="min-h-0 flex-1 p-6">
 						<div className="h-full overflow-hidden rounded-xl border border-line">
 							<LazyFlowsheetGraph
-								// A graph of its own for each Flowsheet, as on a phone.
-								key={at}
 								graph={flowsheetGraph(bundle, flowsheet, solution)}
 								bundle={bundle}
 								flowsheet={flowsheet}
