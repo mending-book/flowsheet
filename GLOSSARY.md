@@ -39,11 +39,11 @@ The Recipe pre-selected for an Item that has several Recipes: whichever one the 
 ### Sharing
 
 **Bundle**:
-A set of Items, Recipes, and zero or more Flowsheets, kept and shared as one unit. It holds every Item its Recipes use, and keeps an Item no Recipe uses until the player removes it.
+A set of Items, Recipes, and zero or more Flowsheets, kept and shared as one unit. The player can name it and rename it. It holds every Item its Recipes use, and keeps an Item no Recipe uses until the player removes it.
 _Avoid_: Package, Export, Save file
 
 **Recent Bundles**:
-The Bundles a browser has most recently opened or edited, which it keeps so closing a tab doesn't lose work. Each opened Bundle has one entry, which follows its edits. A Bundle with nothing in it has no entry.
+The Bundles a browser has most recently opened or edited, which it keeps so closing a tab doesn't lose work. Each opened Bundle has one entry, which follows its edits. A Bundle with nothing in it has no entry, but one with only an empty Flowsheet, such as a Bundle the player has just started, has one.
 _Avoid_: History (the browser's Back list), Saved Bundles
 
 **Preset**:
@@ -78,7 +78,7 @@ _Avoid_: Locked, Pinned, Override
 
 **Stream**:
 A flow of one Item inside a Flowsheet, such as the Iron Ingots a row of furnaces puts out. Any number of Processes can put the Item into it and draw the Item from it. A Target is a Stream too. Two Streams of the same Item never mix.
-Each Stream of an Item has a number, from 1, that never changes, so the app can tell Streams of the same Item apart. The player doesn't see it: a Stream shows only its Item's display name, and two Streams of the same Item are told apart by where they sit in the graph. When a Process is added for a Stream, the Output it is added for goes into that Stream and every other Output into none, so it is left over; each Ingredient draws from its Item's first Stream by default, or is gathered when the Item has none. Making an Ingredient that is gathered adds a Process whose Output goes into a new Stream that only that Ingredient draws from. Afterwards the player connects and disconnects Streams and Processes freely, such as making the Wooden Sword Process draw its Sticks from a second Stream of Sticks instead of the first. Streams and Processes are separate: removing a Process leaves its Streams, and a Stream goes only when nothing connects to it any more and it isn't a Target.
+Each Stream of an Item has a number, from 1, that never changes, so the app can tell Streams of the same Item apart. The player doesn't see it: a Stream shows only its Item's display name, and two Streams of the same Item are told apart by where they sit in the graph. When a Process is added for a Stream, the Output it is added for goes into that Stream and every other Output into none, so it is left over; each Ingredient draws from its Item's first Stream by default, or is gathered when the Item has none. Making an Ingredient that is gathered adds a Process whose Output goes into a new Stream that only that Ingredient draws from. Afterwards the player connects and disconnects Streams and Processes freely, such as making the Wooden Sword Process draw its Sticks from a second Stream of Sticks instead of the first. Connecting a Process's Output straight to another Process's Ingredient of that Item connects them through a Stream: the one that Output goes into, or a new one when it goes into none. Streams and Processes are separate: removing a Process leaves its Streams, and a Stream goes only when nothing connects to it any more and it isn't a Target.
 _Avoid_: Line, Pool, Bus, Belt (Create's belts are physical)
 
 **Process**:
