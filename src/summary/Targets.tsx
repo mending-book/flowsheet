@@ -50,12 +50,12 @@ export function Targets({
 	dragged: ItemId | null;
 	onMode: (mode: Mode) => void;
 	onRateUnit: (unit: RateUnit) => void;
-	onAdd: (target: Target) => void;
+	onAdd: (item: ItemId, amount: Fraction) => void;
 	onChange: (index: number, target: Target) => void;
 	onRemove: (index: number) => void;
 }) {
 	const { t } = useTranslation();
-	const { mode, rateUnit, targets, streams } = flowsheet;
+	const { mode, rateUnit, targets } = flowsheet;
 	/** Whether Add Target is open, and the Item picked in it when it opens. */
 	const [adding, setAdding] = useState<{ item: ItemId | null } | null>(null);
 
@@ -123,12 +123,11 @@ export function Targets({
 			{adding && (
 				<AddTargetPopup
 					items={items}
-					streams={streams}
 					mode={mode}
 					rateUnit={rateUnit}
 					picked={adding.item}
-					onAdd={(target) => {
-						onAdd(target);
+					onAdd={(item, amount) => {
+						onAdd(item, amount);
 						setAdding(null);
 					}}
 					onClose={() => setAdding(null)}

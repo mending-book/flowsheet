@@ -93,9 +93,6 @@ export const ko: PartialMessages = {
 		amount: "수량",
 		addTarget: "목표 추가",
 		removeTargetOf: "{{item}} 목표 빼기",
-		// The Korean word for Stream isn't chosen yet, so the text added with
-		// separate Streams shows in English, the buttons of its forms and the
-		// choice of the Stream each Output goes into included.
 		runs: "{{runs}}회",
 		runsPer: "{{per}} {{runs}}회",
 		amountPer: "{{per}} {{amount}}",
