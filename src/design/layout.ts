@@ -207,3 +207,77 @@ export async function layOutGraph(
 		),
 	};
 }
+
+/**
+ * How the graph is moved and zoomed in its box: a point `p` of the graph
+ * shows `p.x * zoom + x` pixels from the box's left and `p.y * zoom + y` from
+ * its top.
+ */
+export interface View {
+	x: number;
+	y: number;
+	zoom: number;
+}
+
+/** How much room fitting the graph in its box leaves around it, in pixels. */
+export const fitPadding = 32;
+
+/** How far the right edge of a phone's graph opens inside its box's right edge, in pixels. */
+const targetsEndMargin = 16;
+
+/** The box around `boxes`, or null when there are none. */
+function bounds(
+	boxes: (Point & Size)[],
+): { left: number; right: number; top: number; bottom: number } | null {
+	if (boxes.length === 0) return null;
+	return {
+		left: Math.min(...boxes.map(({ x }) => x)),
+		right: Math.max(...boxes.map(({ x, width }) => x + width)),
+		top: Math.min(...boxes.map(({ y }) => y)),
+		bottom: Math.max(...boxes.map(({ y, height }) => y + height)),
+	};
+}
+
+/**
+ * Where a phone's graph opens in a box of size `box`, its nodes placed by
+ * `layout`, each of the size in `sizes`: at 100%, with its right edge
+ * `targetsEndMargin` inside the box's and the Targets that then show in the
+ * box halfway down it. A Target further left and out of view, such as one
+ * other Processes draw from, doesn't move the graph up or down. Null when all
+ * of it fits in the box at 100%, with `fitPadding` around it, so that it
+ * opens fitted. Nodes `layout` hasn't placed yet, as while the graph is laid
+ * out anew, are left out.
+ */
+export function targetsEndView(
+	graph: Graph,
+	layout: Layout,
+	sizes: Map<string, Size>,
+	box: Size,
+): View | null {
+	const placed = graph.nodes.flatMap((node) => {
+		const point = layout.nodes.get(node.id);
+		const size = sizes.get(node.id);
+		return point && size ? [{ node, ...point, ...size }] : [];
+	});
+	const all = bounds(placed);
+	if (
+		!all ||
+		(all.right - all.left + 2 * fitPadding <= box.width &&
+			all.bottom - all.top + 2 * fitPadding <= box.height)
+	) {
+		return null;
+	}
+	const x = box.width - targetsEndMargin - all.right;
+	const targets = placed.filter(
+		({ node }) => node.kind === "stream" && node.wanted,
+	);
+	const shown = targets.filter(
+		({ x: left, width }) => left + x < box.width && left + width + x > 0,
+	);
+	const centered = bounds(shown) ?? bounds(targets) ?? all;
+	return {
+		x,
+		y: box.height / 2 - (centered.top + centered.bottom) / 2,
+		zoom: 1,
+	};
+}
