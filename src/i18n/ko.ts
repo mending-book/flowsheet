@@ -67,7 +67,6 @@ export const ko: PartialMessages = {
 		numbered: "설계 {{number}}",
 		add: "새 설계",
 		name: "이름",
-		delete: "이 설계 삭제",
 	},
 	design: {
 		recipe: "{{machine}}: {{ingredients}} → {{outputs}}",

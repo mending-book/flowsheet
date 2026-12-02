@@ -18,7 +18,6 @@ import { buttonClass, fieldClass, problemClass } from "../styles";
 import { UnitSuffix } from "../UnitSuffix";
 import { useItemText } from "../useItemText";
 import { AddTargetPopup } from "./AddTargetPopup";
-import { RateUnitSelect } from "./RateUnitSelect";
 import {
 	amountInputMode,
 	useAmountProblem,
@@ -26,15 +25,14 @@ import {
 } from "./targetAmount";
 
 /**
- * The Targets at the top of the left panel: the Flowsheet's mode, a row per
- * Target with its amount, and a way to add one: Add Target, or dragging an
- * Item's tile here from the Items grid.
+ * The Targets in the left panel, under the Flowsheet's name: a row per Target
+ * with its amount, and a way to add one: Add Target, or dragging an Item's
+ * tile here from the Items grid.
  */
 export function Targets({
 	flowsheet,
 	items,
 	dragged,
-	onRateUnit,
 	onAdd,
 	onChange,
 	onRemove,
@@ -43,7 +41,6 @@ export function Targets({
 	items: Item[];
 	/** The Item whose tile the player is dragging, if any. */
 	dragged: ItemId | null;
-	onRateUnit: (unit: RateUnit) => void;
 	onAdd: (item: ItemId, amount: Fraction) => void;
 	onChange: (index: number, target: Target) => void;
 	onRemove: (index: number) => void;
@@ -69,12 +66,9 @@ export function Targets({
 			}}
 			className="relative space-y-3 p-4"
 		>
-			<div className="flex flex-wrap items-center gap-2">
-				<h2 id="targets-heading" className="text-base font-semibold">
-					{t("design.targets")}
-				</h2>
-				<ModeControl mode={mode} rateUnit={rateUnit} onRateUnit={onRateUnit} />
-			</div>
+			<h2 id="targets-heading" className="text-base font-semibold">
+				{t("design.targets")}
+			</h2>
 			{targets.length > 0 && (
 				<ul className="space-y-1.5">
 					{targets.map((target, index) => (
@@ -122,42 +116,6 @@ export function Targets({
 				/>
 			)}
 		</section>
-	);
-}
-
-/**
- * The Flowsheet's mode beside the heading, which it keeps (ADR-0007): a gray
- * Total pill, or an indigo Rate pill followed by the rate unit, which can
- * always change.
- */
-function ModeControl({
-	mode,
-	rateUnit,
-	onRateUnit,
-}: {
-	mode: Mode;
-	rateUnit: RateUnit;
-	onRateUnit: (unit: RateUnit) => void;
-}) {
-	const { t } = useTranslation();
-
-	return (
-		<div className="flex items-center gap-1.5 text-xs">
-			<span
-				className={`rounded-full px-2 py-0.5 font-medium ${
-					mode === "rate" ? "bg-runs-soft text-runs" : "bg-hover text-muted"
-				}`}
-			>
-				{t(`design.${mode}`)}
-			</span>
-			{mode === "rate" && (
-				<RateUnitSelect
-					unit={rateUnit}
-					onUnit={onRateUnit}
-					className="py-0.5"
-				/>
-			)}
-		</div>
 	);
 }
 
