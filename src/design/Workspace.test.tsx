@@ -7,7 +7,7 @@ import { bundleOf, pickaxe, target, woodworking } from "../testing/woodworking";
 import { Workspace } from "./Workspace";
 
 /** The workspace's text as a player reads it, its tags dropped. */
-function workspaceText(bundle: Bundle): string {
+function workspaceText(bundle: Bundle, { phone = false } = {}): string {
 	const html = renderToString(
 		<I18nextProvider i18n={createI18n("en")}>
 			<Workspace
@@ -15,7 +15,7 @@ function workspaceText(bundle: Bundle): string {
 				edit={() => {}}
 				at={0}
 				timesOpened={0}
-				phone={false}
+				phone={phone}
 			/>
 		</I18nextProvider>,
 	);
@@ -48,6 +48,56 @@ describe("Workspace", () => {
 		);
 
 		expect(text).not.toContain("Plan what to make");
-		expect(text).toContain("Click a card, a Target, or a connection");
+	});
+
+	it("puts nothing under the graph", () => {
+		const text = workspaceText(
+			bundleOf(woodworking, { targets: [target([pickaxe, 1], 1)] }),
+		);
+
+		expect(text).not.toContain("Click a card, a Target, or a connection");
+	});
+});
+
+describe("Workspace's left panel", () => {
+	it("leaves a new Bundle's Targets, Gather, Leftovers, and Items empty under their headings", () => {
+		const text = workspaceText(emptyBundle);
+
+		for (const heading of [
+			"Targets",
+			"Add Target",
+			"Gather",
+			"Leftovers",
+			"Items",
+		]) {
+			expect(text).toContain(heading);
+		}
+		expect(text).not.toContain("or drag an Item here");
+		expect(text).not.toContain("No Targets yet.");
+		expect(text).not.toContain("Nothing to gather.");
+		expect(text).not.toContain("Nothing is left over.");
+		expect(text).not.toContain("No Items yet.");
+	});
+});
+
+describe("Workspace on a phone", () => {
+	it("shows the graph under its heading and nothing after it", () => {
+		const text = workspaceText(
+			bundleOf(woodworking, { targets: [target([pickaxe, 1], 1)] }),
+			{ phone: true },
+		);
+
+		expect(text.trim()).toMatch(/ Graph$/);
+	});
+
+	it("leaves a new Bundle's Targets, Gather, and Left over empty under their headings", () => {
+		const text = workspaceText(emptyBundle, { phone: true });
+
+		for (const heading of ["Targets · Total", "Gather", "Left over"]) {
+			expect(text).toContain(heading);
+		}
+		expect(text).not.toContain("No Targets yet.");
+		expect(text).not.toContain("Nothing to gather.");
+		expect(text).not.toContain("Nothing is left over.");
 	});
 });
