@@ -32,6 +32,7 @@ import {
 	disconnect,
 	type Flowsheet,
 	gatherIngredient,
+	type InputPlace,
 	type MakingPlace,
 	newStream,
 	outputItems,
@@ -116,18 +117,20 @@ export interface GraphProps {
 }
 
 /**
- * A menu open over the graph: the Recipes that make what a GATHER tag
- * gathers, or what to do with a line dragged from an Ingredient or an Output
- * and dropped on empty space, which stays drawn while the menu is open.
+ * A menu open over the graph. One makes an Item with a Recipe: where a GATHER
+ * tag gathers it, or into the Stream whose pill's left dot was dropped on
+ * empty space. The others say what to do with a line from an Ingredient or an
+ * Output dropped there. A line dropped on empty space stays drawn while the
+ * menu it opened is open.
  */
-type Menu = { at: MenuAnchor; frame: Size } & (
-	| { kind: "make"; tag: NodeOf<"gather"> }
-	| {
-			kind: "ingredient" | "output";
-			place: ProcessIngredient;
-			/** The line dropped, from its port to where it was dropped, in the frame. */
-			line: { from: Point; to: Point };
-	  }
+type Menu = {
+	at: MenuAnchor;
+	frame: Size;
+	/** The line dropped, from its port to where it was dropped, in the frame, if one opened the menu. */
+	line: { from: Point; to: Point } | null;
+} & (
+	| { kind: "make"; input: InputPlace }
+	| { kind: "ingredient" | "output"; place: ProcessIngredient }
 );
 
 const nodeTypes = { box: NodeBox };
@@ -154,10 +157,11 @@ const highlightedWidth = 3.5;
  * or tapping one pins that until empty space, Escape, or a line is clicked.
  *
  * The player edits the Flowsheet in it: selects a card, a Target, or a line
- * and removes it; drags lines between ports and Streams; makes what a GATHER
- * tag gathers with a Recipe, or with a new Recipe written for it in a popup
- * when none makes it; and fixes a Process's Runs or a Stream's amount in a
- * popup opened by double-clicking it. A read-only graph only pans and zooms.
+ * and removes it; drags lines between ports and either end of a Stream's
+ * pill; and fixes a Process's Runs or a Stream's amount in a popup opened by
+ * double-clicking it. A GATHER tag, or a pill's left dot dropped on empty
+ * space, offers the Recipes that make its Item there, or a new Recipe written
+ * for it in a popup when none makes it. A read-only graph only pans and zooms.
  */
 export function FlowsheetGraph(props: GraphProps) {
 	return (
@@ -331,13 +335,14 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 		select(null);
 		setMenu({
 			kind: "make",
-			tag,
+			input: tag.at,
 			at: {
 				x: anchor.left - rect.left,
 				top: anchor.top - rect.top,
 				bottom: anchor.bottom - rect.top,
 			},
 			frame: frameSize(rect),
+			line: null,
 		});
 	};
 
@@ -360,8 +365,8 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	};
 
 	// A line dropped on what can take it connects, anywhere on a pill or a
-	// card. Dropped on empty space from an Ingredient or an Output, it opens
-	// what to do with it instead. Anywhere else it goes.
+	// card. Dropped on empty space from an Ingredient, an Output, or the left
+	// of a pill, it opens what to do with it instead. Anywhere else it goes.
 	const onConnectEnd: OnConnectEnd = (event, state) => {
 		const from = dragFrom.current;
 		dragFrom.current = null;
@@ -384,15 +389,17 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 			!isEmptySpace(under) ||
 			!state.from ||
 			!place ||
-			place.kind === "stream"
+			(place.kind === "stream" && place.side !== "in")
 		) {
 			return;
 		}
 		const start = flowToScreenPosition(state.from);
 		const to = { x: point.clientX - rect.left, y: point.clientY - rect.top };
+		const { item } = place;
 		setMenu({
-			kind: place.kind,
-			place: { process: place.process, item: place.item },
+			...(place.kind === "stream"
+				? { kind: "make", input: { item, stream: place.stream } }
+				: { kind: place.kind, place: { process: place.process, item } }),
 			at: { x: to.x, top: to.y, bottom: to.y },
 			frame: frameSize(rect),
 			line: { from: { x: start.x - rect.left, y: start.y - rect.top }, to },
@@ -506,7 +513,11 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 		>
 			<LightingContext
 				// While a node is pinned, pointing at another changes nothing.
-				value={{ highlight, hovered: pinned === null ? hovered : null }}
+				value={{
+					highlight,
+					hovered: pinned === null ? hovered : null,
+					pinned,
+				}}
 			>
 				<div ref={frame} className={`relative ${graphFrameClass}`}>
 					<ReactFlow
@@ -581,13 +592,13 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 						/>
 						<ZoomButtons />
 					</ReactFlow>
-					{menu && "line" in menu && <DroppedLine {...menu.line} />}
+					{menu?.line && <DroppedLine {...menu.line} />}
 					{/* The menus and popups that edit, which a read-only graph never opens. */}
 					{actions && (
 						<>
 							{menu?.kind === "make" && (
 								<GraphMenu
-									title={t("graph.makeWith", { item: nameOf(menu.tag.item) })}
+									title={t("graph.makeWith", { item: nameOf(menu.input.item) })}
 									at={menu.at}
 									frame={menu.frame}
 									onClose={closeMenu}
@@ -595,12 +606,12 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 									<RecipeChoices
 										bundle={bundle}
 										flowsheet={flowsheet}
-										item={menu.tag.item}
+										item={menu.input.item}
 										onPick={(recipe) => {
 											closeMenu();
-											actions.expand(menu.tag.at, recipe, {});
+											actions.expand(menu.input, recipe, {});
 										}}
-										onNew={() => startNewRecipe(menu.tag.at)}
+										onNew={() => startNewRecipe(menu.input)}
 									/>
 								</GraphMenu>
 							)}

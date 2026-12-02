@@ -25,6 +25,7 @@ import {
 	gatherPort,
 	type Highlight,
 	leftoverPort,
+	type PillPort,
 	type Port,
 	pillPorts,
 	type Row,
@@ -63,11 +64,14 @@ export interface Lighting {
 	 * pill's breakdown shows.
 	 */
 	hovered: string | null;
+	/** The ID of the card or pill the player pinned by clicking or tapping it, if any. */
+	pinned: string | null;
 }
 
 export const LightingContext = createContext<Lighting>({
 	highlight: null,
 	hovered: null,
+	pinned: null,
 });
 
 /** A line being dragged: the port it comes from, and the port of each node that can take it, by the node's ID. */
@@ -86,7 +90,7 @@ export type NodeOf<Kind extends GraphNode["kind"]> = Extract<
 export interface Editing {
 	/**
 	 * Whether the player can edit the graph. When only reading it, its ports
-	 * and handles connect nothing, and a GATHER tag isn't a button.
+	 * and dots connect nothing, and a GATHER tag isn't a button.
 	 */
 	editable: boolean;
 	/** The ID of the node or line the player selected, if any. */
@@ -183,7 +187,9 @@ function ProcessCard({ node, bundle, flowsheet }: BoxProps<"process">) {
 				connectable={editable && !row.invalid}
 				opacity={opacity}
 			>
-				{dropPort === row.port && <DropRing y={y} />}
+				{dropPort === row.port && (
+					<DropRing y={y} side={type === "target" ? "left" : "right"} />
+				)}
 			</PortDot>
 		);
 	};
@@ -340,17 +346,18 @@ function PortDot({
 }
 
 /**
- * The ring around a port that can take the line being dragged, on the left
- * edge of its node, where lines come in.
+ * The ring around a port that can take the line being dragged, on the edge
+ * of its node at `side`: an Ingredient's and the left of a pill on the left,
+ * an Output's and the right of a pill on the right.
  */
-function DropRing({ y }: { y: number }) {
+function DropRing({ y, side }: { y: number; side: "left" | "right" }) {
 	return (
 		<span
 			aria-hidden="true"
 			className="pointer-events-none absolute size-[22px] rounded-full border-[2.5px] border-drop"
 			style={{
 				top: y,
-				left: 0,
+				left: side === "left" ? 0 : "100%",
 				transform: "translate(-50%, -50%)",
 				backgroundColor:
 					"color-mix(in srgb, var(--color-drop) 15%, transparent)",
@@ -385,54 +392,97 @@ export function RemoveMark({
 	);
 }
 
-/** Where lines attach to a pill or a tag, which shows no dot there. */
+/** Where the line of a tag attaches, which shows no dot there and connects nothing. */
 function HiddenPort({
 	id,
 	type,
 	y,
-	connectable,
 }: {
 	id: string;
 	type: HandleType;
 	y: number;
-	/** Whether a dragged line can be dropped on it. */
-	connectable: boolean;
 }) {
 	return (
 		<Handle
 			id={id}
 			type={type}
 			position={type === "target" ? Position.Left : Position.Right}
-			isConnectable={connectable}
-			isConnectableStart={false}
-			style={hiddenPortStyle(y)}
+			isConnectable={false}
+			style={{
+				top: y,
+				width: 1,
+				height: 1,
+				minWidth: 0,
+				minHeight: 0,
+				border: 0,
+				opacity: 0,
+				pointerEvents: "none",
+			}}
 		/>
 	);
 }
 
-function hiddenPortStyle(y: number): CSSProperties {
-	return {
-		top: y,
-		width: 1,
-		height: 1,
-		minWidth: 0,
-		minHeight: 0,
-		border: 0,
-		opacity: 0,
-		pointerEvents: "none",
-	};
+/** When the dots of a pill show: always, while the pointer is on the pill, or never. */
+type DotsShown = "always" | "onHover" | "never";
+
+const dotsShownClass: Record<DotsShown, string> = {
+	always: "opacity-100",
+	onHover: "opacity-0 group-hover:opacity-100",
+	never: "opacity-0",
+};
+
+/**
+ * A dot at one end of a pill: on the left, where what goes into the Stream
+ * attaches, and on the right, where what is drawn out of it does. The player
+ * drags a line from either, and drops one on either. Its lines attach there
+ * even where it doesn't show, as in a graph only read.
+ */
+function PillDot({
+	port,
+	y,
+	connectable,
+	shown,
+}: {
+	port: PillPort;
+	y: number;
+	connectable: boolean;
+	shown: DotsShown;
+}) {
+	const left = port === pillPorts.in;
+	return (
+		<Handle
+			id={port}
+			type={left ? "target" : "source"}
+			position={left ? Position.Left : Position.Right}
+			isConnectable={connectable}
+			className={dotsShownClass[shown]}
+			style={{
+				top: y,
+				width: 10,
+				height: 10,
+				minWidth: 0,
+				minHeight: 0,
+				background: "var(--color-surface)",
+				border: "2px solid var(--color-accent)",
+				transition: "opacity 150ms",
+			}}
+		/>
+	);
 }
 
 /**
  * A Stream, as a pill in its Item's color with the amount put into it; a
  * Target, as a green pill with the amount wanted. A Leftover hangs under it
- * as a tag. While the pointer is on it, a tooltip breaks it down, and a
- * handle on its right lets the player drag a line from it to an Ingredient.
- * A selected Target has a × that removes it.
+ * as a tag. While the pointer is on it, a tooltip breaks it down. In a graph
+ * the player edits, a dot shows at each end while the pointer is on it and
+ * while it is selected or pinned, as a tap on a touch screen pins it, but not
+ * while a line is dragged: the player drags a line from the left one to an
+ * Output, and from the right one to an Ingredient. A selected Target has a ×
+ * that removes it.
  */
 function StreamPill({ node, bundle, flowsheet }: BoxProps<"stream">) {
 	const { t } = useTranslation();
-	const { hovered } = useContext(LightingContext);
+	const { hovered, pinned } = useContext(LightingContext);
 	const { editable, selected, drag, removeSelected } =
 		useContext(EditingContext);
 	const { nameOf, iconOf } = useItemText(bundle.items);
@@ -444,6 +494,20 @@ function StreamPill({ node, bundle, flowsheet }: BoxProps<"stream">) {
 	const isSelected = wanted !== null && selected === id;
 	const dropPort = drag?.takes.get(id);
 	const opacity = useShown(id);
+	const dotsShown: DotsShown =
+		!editable || drag
+			? "never"
+			: isSelected || pinned === id
+				? "always"
+				: "onHover";
+	const dot = (port: PillPort) => (
+		<PillDot
+			port={port}
+			y={height / 2}
+			connectable={editable}
+			shown={dotsShown}
+		/>
+	);
 
 	return (
 		<div className="group flex flex-col transition-opacity" style={{ opacity }}>
@@ -482,34 +546,14 @@ function StreamPill({ node, bundle, flowsheet }: BoxProps<"stream">) {
 					className="mt-1.5 ml-2.5 self-start"
 				/>
 			)}
-			<HiddenPort
-				id={pillPorts.in}
-				type="target"
-				y={height / 2}
-				connectable={editable}
-			/>
-			{/* The Stream's lines start here, so it stays when nothing can be dragged from it. */}
-			<Handle
-				id={pillPorts.out}
-				type="source"
-				isConnectable={editable}
-				isConnectableEnd={false}
-				position={Position.Right}
-				className={
-					editable && !drag ? "opacity-0 group-hover:opacity-100" : "opacity-0"
-				}
-				style={{
-					top: height / 2,
-					width: 10,
-					height: 10,
-					minWidth: 0,
-					minHeight: 0,
-					background: "var(--color-surface)",
-					border: "2px solid var(--color-accent)",
-					transition: "opacity 150ms",
-				}}
-			/>
-			{dropPort === pillPorts.in && <DropRing y={height / 2} />}
+			{dot(pillPorts.in)}
+			{dot(pillPorts.out)}
+			{dropPort && (
+				<DropRing
+					y={height / 2}
+					side={dropPort === pillPorts.in ? "left" : "right"}
+				/>
+			)}
 			{isSelected && (
 				<RemoveMark
 					label={t("graph.removeTargetOf", { item: name })}
@@ -658,12 +702,7 @@ function GatherTag({ node, bundle, flowsheet }: BoxProps<"gather">) {
 					{content}
 				</div>
 			)}
-			<HiddenPort
-				id={gatherPort}
-				type="source"
-				y={tagSize.height / 2}
-				connectable={false}
-			/>
+			<HiddenPort id={gatherPort} type="source" y={tagSize.height / 2} />
 		</div>
 	);
 }
@@ -690,7 +729,6 @@ function LeftoverTag({ node, bundle, flowsheet }: BoxProps<"leftover">) {
 				id={leftoverPort}
 				type="target"
 				y={leftoverTagSize.height / 2}
-				connectable={false}
 			/>
 		</div>
 	);
