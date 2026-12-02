@@ -386,7 +386,7 @@ export function RemoveMark({
 				event.stopPropagation();
 				onRemove();
 			}}
-			className="nodrag nopan absolute z-10 flex size-[22px] items-center justify-center rounded-full bg-danger-line text-on-accent shadow-card hover:bg-danger"
+			className="nodrag nopan absolute z-10 flex size-[22px] items-center justify-center rounded-full bg-danger-line text-on-accent shadow-card hover:bg-danger-hover"
 			style={style ?? { top: -2, right: -2, transform: "translate(50%, -50%)" }}
 		>
 			<RemoveGlyph />

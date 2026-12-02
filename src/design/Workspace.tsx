@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, type Ref, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	addTarget,
@@ -38,6 +38,7 @@ export function Workspace({
 	at,
 	timesOpened,
 	phone,
+	graphAreaRef,
 }: {
 	bundle: Bundle;
 	edit: Edit;
@@ -50,6 +51,11 @@ export function Workspace({
 	timesOpened: number;
 	/** Whether the window is as narrow as a phone's. */
 	phone: boolean;
+	/**
+	 * Gets the graph area, where notes such as "Link copied" show. A phone has
+	 * none.
+	 */
+	graphAreaRef?: Ref<HTMLDivElement>;
 }) {
 	const flowsheet = flowsheetsOf(bundle)[at] ?? emptyFlowsheet;
 	// A Flowsheet with no Target and no Process has nothing to solve.
@@ -77,6 +83,7 @@ export function Workspace({
 			summary={summary}
 			at={at}
 			edit={edit}
+			graphAreaRef={graphAreaRef}
 		/>
 	);
 }
@@ -88,9 +95,11 @@ export function Workspace({
 function WorkspaceLayout({
 	panel,
 	graph,
+	graphAreaRef,
 }: {
 	panel: ReactNode;
 	graph: ReactNode;
+	graphAreaRef: Ref<HTMLDivElement> | undefined;
 }) {
 	const { t } = useTranslation();
 	return (
@@ -103,9 +112,14 @@ function WorkspaceLayout({
 			</aside>
 			<section
 				aria-label={t("graph.heading")}
-				className="flex min-h-60 min-w-0 flex-1 flex-col"
+				className="relative flex min-h-60 min-w-0 flex-1 flex-col"
 			>
 				{graph}
+				{/* Where notes show over the graph: inside its frame, 24 pixels in. */}
+				<div
+					ref={graphAreaRef}
+					className="pointer-events-none absolute inset-6"
+				/>
 			</section>
 		</div>
 	);
@@ -167,6 +181,7 @@ function FlowsheetDesign({
 	summary,
 	at,
 	edit,
+	graphAreaRef,
 }: {
 	bundle: Bundle;
 	flowsheet: Flowsheet;
@@ -177,6 +192,7 @@ function FlowsheetDesign({
 	/** The index of `flowsheet` among the Flowsheets the player designs. */
 	at: number;
 	edit: Edit;
+	graphAreaRef: Ref<HTMLDivElement> | undefined;
 }) {
 	const change = (change: (flowsheet: Flowsheet) => Flowsheet) =>
 		edit((bundle) => changeFlowsheet(bundle, at, change));
@@ -186,6 +202,7 @@ function FlowsheetDesign({
 
 	return (
 		<WorkspaceLayout
+			graphAreaRef={graphAreaRef}
 			panel={
 				<>
 					<Targets

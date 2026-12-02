@@ -23,6 +23,7 @@ export const en = {
 		removeOf: "Remove '{{bundle}}' from the list",
 		undecodable: "This Bundle can't be opened",
 		edited: "Edited {{time}}",
+		justNow: "just now",
 		details: "{{contents}} · {{edited}}",
 		noTargets: "No Targets",
 		moreTargets: "{{targets}} and {{count}} more",

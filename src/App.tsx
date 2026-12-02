@@ -36,6 +36,8 @@ export function App({
 	 * URL format.
 	 */
 	const [opened, setOpened] = useState({ index: 0, times: 0 });
+	/** The graph area, where Copy link says it copied; null on a phone, which has none. */
+	const [graphArea, setGraphArea] = useState<HTMLElement | null>(null);
 
 	// A Bundle opened from the URL shows its first Flowsheet.
 	useEffect(() => {
@@ -100,7 +102,9 @@ export function App({
 					/>
 				)}
 				<span className="flex-1" />
-				{state.status === "open" && <CopyLink iconOnly={phone} />}
+				{state.status === "open" && (
+					<CopyLink iconOnly={phone} graphArea={graphArea} />
+				)}
 				{!phone && (
 					<button
 						type="button"
@@ -137,6 +141,7 @@ export function App({
 						at={flowsheetIndex}
 						timesOpened={opened.times}
 						phone={phone}
+						graphAreaRef={setGraphArea}
 					/>
 				)}
 			</main>

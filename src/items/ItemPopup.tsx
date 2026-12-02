@@ -447,7 +447,7 @@ function RecipeCard({
 			<div className="flex flex-wrap items-center gap-2">
 				<h3 className="text-[13px] font-semibold">{recipe.machine}</h3>
 				{isDefault && (
-					<span className="rounded-full bg-ok-soft px-2 py-0.5 text-xs font-semibold text-ok">
+					<span className="rounded-full bg-default-soft px-2 py-0.5 text-xs font-semibold text-default-ink">
 						{t("recipes.default")}
 					</span>
 				)}
