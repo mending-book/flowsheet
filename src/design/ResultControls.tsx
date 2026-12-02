@@ -23,7 +23,6 @@ import {
 	recipeChoices,
 	remakeIngredient,
 	removeProcess,
-	removeTargetsOf,
 	type Stream,
 	streamsOfItem,
 	type Target,
@@ -66,11 +65,6 @@ export interface ResultActions {
 	 * whether the player went ahead.
 	 */
 	reconnect: (change: FlowsheetChange) => boolean;
-	/**
-	 * Removes the Targets that take from `stream`, and the Processes that then
-	 * lead to no Target, without asking: a Target can be added again.
-	 */
-	removeTarget: (stream: Stream) => void;
 	/**
 	 * Asks the player once, naming the Processes that go, then removes the
 	 * Process at `index` and every Process that then no longer leads to a
@@ -124,13 +118,6 @@ export function useResultActions(
 			);
 			return true;
 		},
-		removeTarget: (stream) =>
-			change(
-				(flowsheet) =>
-					changeConnections(flowsheet, (flowsheet) =>
-						removeTargetsOf(flowsheet, stream),
-					).flowsheet,
-			),
 		remove: (index) => {
 			const going = processesRemovedWith(flowsheet, index).map(processName);
 			const question = [

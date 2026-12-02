@@ -35,6 +35,7 @@ import {
 	newStream,
 	outputItems,
 	type ProcessIngredient,
+	removeTargetsOf,
 	setOutputStream,
 } from "../bundle";
 import { FitGlyph, MinusGlyph, PlusGlyph } from "../glyphs";
@@ -184,7 +185,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	const select = (id: string | null) =>
 		setSelection(id === null ? null : { id, of: flowsheet });
 
-	/** Removes what is selected: a Process once the player confirms, a Target without asking, or a line. */
+	/** Removes what is selected: a Process once the player confirms, a Target or a line, asking first when Processes would go with it. */
 	const removeSelected = () => {
 		if (selected === null) return;
 		const node = nodeById.get(selected);
@@ -193,8 +194,10 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 		if (node?.kind === "process") {
 			removed = actions.remove(node.index);
 		} else if (node?.kind === "stream") {
-			actions.removeTarget({ item: node.item, stream: node.stream });
-			removed = true;
+			const stream = { item: node.item, stream: node.stream };
+			removed = actions.reconnect((flowsheet) =>
+				removeTargetsOf(flowsheet, stream),
+			);
 		} else if (connection) {
 			const { way, ...line } = connection;
 			removed = actions.reconnect((flowsheet) =>
