@@ -542,7 +542,7 @@ describe("dragging a line", () => {
 		],
 	});
 
-	it("from a Stream's handle lights up only the Ingredients of its Item that don't draw from it yet, which then draw from it too", () => {
+	it("from a Stream's right dot lights up only the Ingredients of its Item that don't draw from it yet, which then draw from it too", () => {
 		const graph = graphFor(sticksMade);
 		const from = { node: pillOf(graph, stick, 1), port: pillPorts.out };
 
@@ -562,6 +562,29 @@ describe("dragging a line", () => {
 		expect(drawing.lines).not.toContain(
 			`gather ${stick} → card ${sword}[${stick}]`,
 		);
+	});
+
+	it("from a Stream's left dot lights up only the cards with an Output of its Item that doesn't go into it, which then goes into it instead", () => {
+		const bundle = bundleOf(woodworking, separateSticks);
+		const graph = graphFor(bundle);
+		const from = { node: pillOf(graph, stick, 1), port: pillPorts.in };
+
+		expect(takers(graph, from)).toEqual([`card ${stick}[${stick}]`]);
+
+		const drop = dropOn(graph, from, rowOf(graph, 3, "outputs", stick).node);
+		if (!drop) throw new Error("The second Stick card doesn't take the line");
+		expect(drop.port).toBe(rowOf(graph, 3, "outputs", stick).port);
+		const [flowsheet] = changeFlowsheet(bundle, 0, drop.change).flowsheets;
+		expect(flowsheet?.puts).toContainEqual({
+			process: 3,
+			item: stick,
+			stream: 1,
+		});
+		expect(flowsheet?.puts).not.toContainEqual({
+			process: 3,
+			item: stick,
+			stream: 2,
+		});
 	});
 
 	it("from an Output lights up the other Streams and Targets of its Item, and the Output then goes into the one it is dropped on", () => {
@@ -592,12 +615,49 @@ describe("dragging a line", () => {
 		});
 	});
 
-	it("from an Ingredient lights up nothing, as it is dropped only on empty space", () => {
-		const graph = graphFor(bundleOf(woodworking, separateSticks));
+	it("from an Ingredient lights up only the Streams of its Item it doesn't draw from, which it then draws from too", () => {
+		const bundle = bundleOf(woodworking, separateSticks);
+		const graph = graphFor(bundle);
 		const from = rowOf(graph, 1, "ingredients", stick);
 
-		expect(takers(graph, from)).toEqual([]);
-		expect(dropOn(graph, from, pillOf(graph, stick, 1))).toBeNull();
+		expect(takers(graph, from)).toEqual([`pill ${stick} 1 (out)`]);
+
+		const drop = dropOn(graph, from, pillOf(graph, stick, 1));
+		if (!drop) throw new Error("Stick 1 doesn't take the line");
+		const drawing = drawingOf(changeFlowsheet(bundle, 0, drop.change));
+		expect(drawing.lines).toEqual(
+			expect.arrayContaining([
+				`pill ${stick} 1 → card ${sword}[${stick}]`,
+				`pill ${stick} 2 → card ${sword}[${stick}]`,
+			]),
+		);
+	});
+
+	it("from either dot of a Stream's pill lights up no row the Recipe no longer has", () => {
+		const ladder = "minecraft:ladder";
+		const bundle = replaceRecipe(
+			replaceRecipe(
+				bundleOf(woodworking, {
+					...pickaxeFlowsheet,
+					targets: [target([pickaxe, 1], 1), target([stick, 2], 1)],
+				}),
+				makeSticks,
+				crafting([[planks, 2]], [[ladder, 1]]),
+			),
+			makePickaxe,
+			crafting([[planks, 3]], [[pickaxe, 1]]),
+		);
+		const graph = graphFor(bundle);
+		const pill = pillOf(graph, stick, 2);
+
+		expect(drawingOf(bundle).lines).toEqual(
+			expect.arrayContaining([
+				`card ${ladder}[${stick}] → pill ${stick} 1 (invalid)`,
+				`pill ${stick} 1 → card ${pickaxe}[${stick}] (invalid)`,
+			]),
+		);
+		expect(takers(graph, { node: pill, port: pillPorts.in })).toEqual([]);
+		expect(takers(graph, { node: pill, port: pillPorts.out })).toEqual([]);
 	});
 
 	it("from a GATHER tag lights up nothing", () => {
@@ -684,17 +744,23 @@ describe("editing the wooden tools in the graph", () => {
 			(flowsheet) => changeConnections(flowsheet, drop.change).flowsheet,
 		);
 	};
-	/** The handle of the pill of `item`'s first Stream. */
-	const handleOf = (item: ItemId) => (graph: Graph) => ({
+	/** The right dot of the pill of `item`'s first Stream, where lines to Ingredients start. */
+	const rightDotOf = (item: ItemId) => (graph: Graph) => ({
 		node: pillOf(graph, item, 1),
 		port: pillPorts.out,
 	});
 	/** The card of the Process at `index`. */
 	const cardOf = (index: number) => (graph: Graph) =>
 		rowOf(graph, index, "ingredients", planks).node;
+	/** The dot of the Ingredient of `item` on the card of the Process at `index`. */
+	const ingredientDotOf = (index: number, item: ItemId) => (graph: Graph) =>
+		rowOf(graph, index, "ingredients", item);
+	/** The pill of `item`'s first Stream. */
+	const firstPillOf = (item: ItemId) => (graph: Graph) =>
+		pillOf(graph, item, 1);
 	const finished = bundleOf(woodworking, finishedWoodenTools);
 
-	it("builds the finished Flowsheet from Targets only, with clicks on GATHER, Recipe picks, and drags", () => {
+	it("builds the finished Flowsheet from Targets only, with clicks on GATHER, Recipe picks, and drags from either end", () => {
 		const targets = bundleOf(woodworking, {
 			targets: [target([pickaxe, 1], 1), target([sword, 1], 1)],
 		});
@@ -704,15 +770,19 @@ describe("editing the wooden tools in the graph", () => {
 			makeSword,
 		);
 		const pickaxeSticks = make(tools, { process: 0, item: stick }, makeSticks);
-		const swordSticks = drag(pickaxeSticks, handleOf(stick), cardOf(1));
+		const swordSticks = drag(
+			pickaxeSticks,
+			ingredientDotOf(1, stick),
+			firstPillOf(stick),
+		);
 		const planksMade = make(
 			swordSticks,
 			{ process: 0, item: planks },
 			makePlanks,
 		);
 		const done = drag(
-			drag(planksMade, handleOf(planks), cardOf(1)),
-			handleOf(planks),
+			drag(planksMade, rightDotOf(planks), cardOf(1)),
+			rightDotOf(planks),
 			cardOf(2),
 		);
 
@@ -740,7 +810,7 @@ describe("editing the wooden tools in the graph", () => {
 		expect(drawingOf(done)).toEqual(drawingOf(finished));
 	});
 
-	it("gathers the sword's 2 Oak Planks at its row once their line is removed, and connects it again when the Oak Planks handle is dragged back", () => {
+	it("gathers the sword's 2 Oak Planks at its row once their line is removed, and connects it again when the Oak Planks pill's right dot is dragged back", () => {
 		const graph = graphFor(finished);
 		const line = graph.edges.find(
 			({ from, to }) =>
@@ -768,7 +838,7 @@ describe("editing the wooden tools in the graph", () => {
 		expect(drawing.lines).toContain(
 			`gather ${planks} → card ${sword}[${planks}]`,
 		);
-		expect(drawingOf(drag(removed, handleOf(planks), cardOf(1)))).toEqual(
+		expect(drawingOf(drag(removed, rightDotOf(planks), cardOf(1)))).toEqual(
 			drawingOf(finished),
 		);
 	});
