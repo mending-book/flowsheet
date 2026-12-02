@@ -12,7 +12,7 @@ import { buttonClass, primaryButtonClass } from "../styles";
 import { decodeBundle } from "../url/codec";
 import { describeRecent } from "./describeRecent";
 import { howLongAgo } from "./howLongAgo";
-import { maxRecent, type RecentEntry, type RecentStore } from "./recentBundles";
+import type { RecentEntry, RecentStore } from "./recentBundles";
 
 /**
  * The Recent Bundles popup: the Bundles this browser opened or edited most
@@ -53,11 +53,6 @@ export function RecentBundles({
 				</button>
 			}
 		>
-			<p className="text-sm text-muted">
-				{list.length === 0
-					? t("recent.empty")
-					: t("recent.hint", { max: maxRecent })}
-			</p>
 			{list.length > 0 && (
 				<ul className="space-y-2">
 					{list.map((entry) => (
