@@ -48,4 +48,4 @@ export const dangerOutlineButtonClass =
 
 /** The button that deletes, in the warning that asks first. */
 export const dangerButtonClass =
-	"rounded-lg bg-danger-line px-3 py-1 text-sm font-medium text-on-accent hover:bg-danger";
+	"rounded-lg bg-danger-line px-3 py-1 text-sm font-medium text-on-accent hover:bg-danger-hover";

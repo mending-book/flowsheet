@@ -1,7 +1,6 @@
 import {
 	type Bundle,
 	type Connection,
-	connectUnconnected,
 	type Flowsheet,
 	type FlowsheetStream,
 	fixFits,
@@ -63,8 +62,8 @@ type Compact = {
 	 * follows in rate mode; and each connection is [Process index, Stream
 	 * index]: in draws, the Process draws an Ingredient from the Stream, and in
 	 * puts, it puts an Output into it. An Ingredient with no draw is gathered
-	 * (ADR-0010). Entries at the end that a Stream or Process lacks are left
-	 * off.
+	 * (ADR-0010), and an Output with no put is left over (ADR-0012). Entries at
+	 * the end that a Stream or Process lacks are left off.
 	 */
 	flowsheets: [
 		string,
@@ -318,13 +317,11 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 				fail("A fixed Stream in total mode isn't a whole number");
 			}
 		}
-		// The app puts every Output of a Process into a Stream, gathers an
-		// Ingredient that draws from no Stream (ADR-0010), and drops a Stream once
-		// nothing connects to it and it isn't a Target's. A Flowsheet is read as
-		// it is stored, never by guessing a connection it lacks.
-		if (connectUnconnected(flowsheet, recipes) !== flowsheet) {
-			fail("An Output of a Process goes into no Stream");
-		}
+		// The app gathers an Ingredient that draws from no Stream (ADR-0010),
+		// leaves over an Output that goes into none (ADR-0012), and drops a
+		// Stream once nothing connects to it and it isn't a Target's. A
+		// Flowsheet is read as it is stored, never by guessing a connection it
+		// lacks.
 		if (withoutLooseStreams(flowsheet) !== flowsheet) {
 			fail("A Stream has no connection and no Target");
 		}

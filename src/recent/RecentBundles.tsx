@@ -11,6 +11,7 @@ import { Popup } from "../Popup";
 import { buttonClass, primaryButtonClass } from "../styles";
 import { decodeBundle } from "../url/codec";
 import { describeRecent } from "./describeRecent";
+import { howLongAgo } from "./howLongAgo";
 import type { RecentEntry, RecentStore } from "./recentBundles";
 
 /**
@@ -53,7 +54,7 @@ export function RecentBundles({
 			}
 		>
 			{list.length > 0 && (
-				<ul className="divide-y divide-line rounded-xl border border-line">
+				<ul className="space-y-2">
 					{list.map((entry) => (
 						<li key={entry.fragment}>
 							<RecentRow
@@ -91,7 +92,7 @@ function RecentRow({
 				? { title: t("recent.undecodable"), contents: "" }
 				: describeRecent(bundle, t);
 	const edited = t("recent.edited", {
-		time: formatTime(entry.edited, i18n.language),
+		time: howLongAgo(entry.edited, Date.now(), i18n),
 	});
 
 	const open = (event: MouseEvent) => {
@@ -108,14 +109,12 @@ function RecentRow({
 		}
 	};
 
-	const remove = () => {
-		if (window.confirm(t("recent.confirmRemove", { bundle: title }))) {
-			onRemove();
-		}
-	};
-
 	return (
-		<div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 px-4 py-3">
+		<div
+			className={`group relative flex flex-wrap items-start justify-between gap-x-4 gap-y-1 rounded-lg border border-line px-4 py-3 ${
+				isOpen ? "" : "hover:bg-hover"
+			}`}
+		>
 			<div className="min-w-0">
 				{isOpen ? (
 					<p className="min-h-6 font-semibold">{title}</p>
@@ -123,7 +122,9 @@ function RecentRow({
 					<a
 						href={`#${entry.fragment}`}
 						onClick={open}
-						className="block min-h-6 font-semibold text-accent-ink hover:underline"
+						// The link covers the whole row, so a click anywhere on it opens the
+						// Bundle; Remove sits above it.
+						className="block min-h-6 font-semibold text-accent-ink group-hover:underline after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-accent"
 					>
 						{title}
 					</a>
@@ -139,11 +140,11 @@ function RecentRow({
 			) : (
 				<button
 					type="button"
-					onClick={remove}
-					// Until it is decoded, the Bundle has no name to confirm with.
+					onClick={onRemove}
+					// Until it is decoded, the Bundle has no name for the button's label.
 					disabled={bundle === undefined}
 					aria-label={t("recent.removeOf", { bundle: title })}
-					className={buttonClass}
+					className={`${buttonClass} relative`}
 				>
 					{t("recent.remove")}
 				</button>
@@ -174,17 +175,4 @@ function useDecoded(fragment: string): Bundle | null | undefined {
 		};
 	}, [fragment]);
 	return decoded?.fragment === fragment ? decoded.bundle : undefined;
-}
-
-/** A date and time such as "Nov 25, 2:03 PM", with the year when it isn't this year's. */
-function formatTime(time: number, language: string): string {
-	const date = new Date(time);
-	const thisYear = date.getFullYear() === new Date().getFullYear();
-	return new Intl.DateTimeFormat(language, {
-		...(thisYear ? {} : { year: "numeric" }),
-		month: "short",
-		day: "numeric",
-		hour: "numeric",
-		minute: "2-digit",
-	}).format(date);
 }

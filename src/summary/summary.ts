@@ -15,6 +15,7 @@ export interface ItemAmount {
 export interface Summary {
 	/** What the player gathers: the Inputs into Streams and at Ingredients. */
 	inputs: ItemAmount[];
+	/** What is left over: in Streams, and at Outputs that go into no Stream. */
 	leftovers: ItemAmount[];
 }
 
@@ -30,7 +31,7 @@ export function summarize(solution: Solution, items: Item[]): Summary {
 		);
 	return {
 		inputs: perItem([...solution.inputs, ...solution.gathered]),
-		leftovers: perItem(solution.leftovers),
+		leftovers: perItem([...solution.leftovers, ...solution.outputLeftovers]),
 	};
 }
 

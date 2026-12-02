@@ -14,6 +14,7 @@ import {
 	pickaxe,
 	pickaxeFlowsheet,
 	planks,
+	process,
 	stick,
 	sword,
 	target,
@@ -69,6 +70,36 @@ describe("summarize", () => {
 
 	it("sums what is gathered into Streams and at Ingredients", () => {
 		expect(summaryOf(twoStick).inputs).toEqual([[planks, "4"]]);
+	});
+
+	it("sums what is left over at Outputs that go into no Stream with the Leftovers of Streams", () => {
+		// Two Sawmills, each sawing 1 Oak Log into 6 Oak Planks and 1 Sawdust:
+		// one puts its Sawdust into a Stream nothing draws from, the other into
+		// no Stream.
+		const sawdust = "mekanism:sawdust";
+		const sawing = crafting(
+			[[log, 1]],
+			[
+				[planks, 6],
+				[sawdust, 1],
+			],
+		);
+		const sketch: FlowsheetSketch = {
+			targets: [target([planks, 1], 6), target([planks, 2], 6)],
+			processes: [
+				process(
+					0,
+					[],
+					[
+						[planks, 1],
+						[sawdust, 1],
+					],
+				),
+				fills(0, [planks, 2], []),
+			],
+		};
+
+		expect(summaryOf(sketch, [sawing]).leftovers).toEqual([[sawdust, "2"]]);
 	});
 
 	it("leaves out an Item there is nothing of", () => {

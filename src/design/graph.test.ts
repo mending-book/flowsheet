@@ -67,6 +67,8 @@ function nameOf(node: GraphNode): string {
 			return `${node.wanted ? "target" : "pill"} ${node.item} ${node.stream}`;
 		case "gather":
 			return `gather ${node.item}`;
+		case "leftover":
+			return `leftover ${node.item}`;
 	}
 }
 
@@ -110,6 +112,7 @@ function drawingOf(bundle: Bundle) {
 			case "stream":
 				return `${name(node)}: ${node.wanted ? `${node.wanted} wanted, ` : ""}${node.putIn} put in, ${node.leftover} left over`;
 			case "gather":
+			case "leftover":
 				return `${name(node)}: ${node.amount}`;
 		}
 	};
@@ -123,6 +126,17 @@ function drawingOf(bundle: Bundle) {
 			.sort(),
 	};
 }
+
+const sawdust = "mekanism:sawdust";
+/** Precision Sawmill: 1 Oak Log → 6 Oak Planks, 1 Sawdust. */
+const sawmill = {
+	machine: "Precision Sawmill",
+	ingredients: [{ item: log, amount: 1 }],
+	outputs: [
+		{ item: planks, amount: 6 },
+		{ item: sawdust, amount: 1 },
+	],
+};
 
 describe("the graph of a Flowsheet", () => {
 	it("draws each Process as a card of what it draws and makes in all, each Stream as a pill, and each Target as a Stream the player wants", () => {
@@ -236,34 +250,20 @@ describe("the graph of a Flowsheet", () => {
 	});
 
 	it("joins each Output's row to the Stream it goes into, and keeps Streams of one Item apart", () => {
-		const sawdust = "mekanism:sawdust";
-		const bundle = bundleOf(
-			[
-				{
-					machine: "Precision Sawmill",
-					ingredients: [{ item: log, amount: 1 }],
-					outputs: [
-						{ item: planks, amount: 6 },
-						{ item: sawdust, amount: 1 },
+		const bundle = bundleOf([sawmill, crafting([[planks, 2]], [[stick, 4]])], {
+			targets: [target([planks, 1], 12), target([stick, 1], 4)],
+			processes: [
+				process(
+					0,
+					[],
+					[
+						[planks, 1],
+						[sawdust, 1],
 					],
-				},
-				crafting([[planks, 2]], [[stick, 4]]),
+				),
+				fills(1, [stick, 1], [[planks, 2]]),
 			],
-			{
-				targets: [target([planks, 1], 12), target([stick, 1], 4)],
-				processes: [
-					process(
-						0,
-						[],
-						[
-							[planks, 1],
-							[sawdust, 1],
-						],
-					),
-					fills(1, [stick, 1], [[planks, 2]]),
-				],
-			},
-		);
+		});
 
 		expect(drawingOf(bundle)).toEqual({
 			nodes: [
@@ -285,6 +285,63 @@ describe("the graph of a Flowsheet", () => {
 				`card ${stick}[${stick}] → target ${stick} 1`,
 			].sort(),
 		});
+	});
+});
+
+const [wheat, flour, seeds] = [
+	"minecraft:wheat",
+	"create:wheat_flour",
+	"minecraft:wheat_seeds",
+];
+/** Millstone: 1 Wheat → 1 Wheat Flour, 1 Wheat Seeds (25%). */
+const millstone = {
+	machine: "Millstone",
+	ingredients: [{ item: wheat, amount: 1 }],
+	outputs: [
+		{ item: flour, amount: 1 },
+		{ item: seeds, amount: 1, chance: 25 },
+	],
+};
+
+describe("a Leftover tag", () => {
+	it("hangs beside each Output that goes into no Stream, with all it makes", () => {
+		// The Target's GATHER clicked, and the Millstone picked.
+		const milled = expandItem(
+			bundleOf([millstone], { targets: [target([flour, 1], 4)] }),
+			0,
+			{ item: flour, stream: 1 },
+			0,
+			{},
+		);
+
+		expect(drawingOf(milled)).toEqual({
+			nodes: [
+				`card ${flour} + ${seeds}: ×4, 4 ${wheat} → 4 ${flour} + 1 ${seeds}`,
+				`gather ${wheat}: 4`,
+				`leftover ${seeds}: 1`,
+				`target ${flour} 1: 4 wanted, 4 put in, 0 left over`,
+			].sort(),
+			lines: [
+				`gather ${wheat} → card ${flour} + ${seeds}[${wheat}]`,
+				`card ${flour} + ${seeds}[${flour}] → target ${flour} 1`,
+				`card ${flour} + ${seeds}[${seeds}] → leftover ${seeds}`,
+			].sort(),
+		});
+	});
+
+	it("shows even when nothing is left over, as a Process that leads to no Target runs 0 times", () => {
+		const idle = bundleOf([millstone], {
+			targets: [target([flour, 1], 4)],
+			processes: [fills(0, [flour, 1], []), process(0, [], [])],
+		});
+
+		expect(drawingOf(idle).nodes).toEqual(
+			expect.arrayContaining([
+				`card ${flour} + ${seeds}: ×0, 0 ${wheat} → 0 ${flour} + 0 ${seeds}`,
+				`leftover ${flour}: 0`,
+				`leftover ${seeds}: 0`,
+			]),
+		);
 	});
 });
 
@@ -378,7 +435,7 @@ describe("a line the player can remove", () => {
 			)
 			.sort();
 
-	it("is one an Ingredient draws along, as an Output always goes into a Stream and a GATHER tag's line is no connection", () => {
+	it("is any line between a card and a Stream, one an Ingredient draws along or an Output goes along, as a GATHER tag's line is no connection", () => {
 		const graph = graphFor(bundleOf(woodworking, finishedWoodenTools));
 
 		expect(removable(graph)).toEqual(
@@ -388,8 +445,25 @@ describe("a line the player can remove", () => {
 				`pill ${planks} 1 → card ${stick}[${planks}]: draws 2 ${planks} 1`,
 				`pill ${stick} 1 → card ${pickaxe}[${stick}]: draws 0 ${stick} 1`,
 				`pill ${stick} 1 → card ${sword}[${stick}]: draws 1 ${stick} 1`,
+				`card ${pickaxe}[${pickaxe}] → target ${pickaxe} 1: puts 0 ${pickaxe} 1`,
+				`card ${sword}[${sword}] → target ${sword} 1: puts 1 ${sword} 1`,
+				`card ${stick}[${stick}] → pill ${stick} 1: puts 2 ${stick} 1`,
+				`card ${planks}[${planks}] → pill ${planks} 1: puts 3 ${planks} 1`,
 			].sort(),
 		);
+	});
+
+	it("isn't one to a Leftover tag, which is no connection", () => {
+		const graph = graphFor(
+			bundleOf([millstone], {
+				targets: [target([flour, 1], 4)],
+				processes: [fills(0, [flour, 1], [])],
+			}),
+		);
+
+		expect(removable(graph)).toEqual([
+			`card ${flour} + ${seeds}[${flour}] → target ${flour} 1: puts 0 ${flour} 1`,
+		]);
 	});
 
 	it("is also one into a Stream that carries nothing, as the Recipe no longer has its Output", () => {
@@ -523,13 +597,67 @@ describe("dragging a line", () => {
 
 		expect(takers(graph, { node: tag.id, port: gatherPort })).toEqual([]);
 	});
+
+	it("from an Output whose line was removed puts it back into the Stream it is dropped on, which its Leftover tag left", () => {
+		const sawn = bundleOf([sawmill], {
+			targets: [target([planks, 1], 6), target([sawdust, 1], 1)],
+			processes: [
+				process(
+					0,
+					[],
+					[
+						[planks, 1],
+						[sawdust, 1],
+					],
+				),
+			],
+		});
+		const card = `card ${planks} + ${sawdust}`;
+		const graph = graphFor(sawn);
+		const row = rowOf(graph, 0, "outputs", sawdust);
+		const line = graph.edges.find(
+			({ from }) => from.node === row.node && from.port === row.port,
+		);
+		if (!line?.connection) throw new Error("The line can't be removed");
+		const { way, ...connection } = line.connection;
+
+		const removed = changeFlowsheet(
+			sawn,
+			0,
+			(flowsheet) =>
+				changeConnections(flowsheet, (flowsheet) =>
+					disconnect(flowsheet, way, connection),
+				).flowsheet,
+		);
+
+		const drawing = drawingOf(removed);
+		expect(drawing.nodes).toEqual(
+			expect.arrayContaining([
+				`leftover ${sawdust}: 1`,
+				`gather ${sawdust}: 1`,
+				`target ${sawdust} 1: 1 wanted, 1 put in, 0 left over`,
+			]),
+		);
+		expect(drawing.lines).toContain(
+			`${card}[${sawdust}] → leftover ${sawdust}`,
+		);
+
+		const removedGraph = graphFor(removed);
+		const from = rowOf(removedGraph, 0, "outputs", sawdust);
+		expect(takers(removedGraph, from)).toEqual([`target ${sawdust} 1 (in)`]);
+		const drop = dropOn(removedGraph, from, pillOf(removedGraph, sawdust, 1));
+		if (!drop) throw new Error("Sawdust 1 doesn't take the line");
+		expect(drawingOf(changeFlowsheet(removed, 0, drop.change))).toEqual(
+			drawingOf(sawn),
+		);
+	});
 });
 
 describe("editing the wooden tools in the graph", () => {
 	/** `bundle` with the Input at the GATHER tag `at` made with the Recipe at `recipe`, as picking it from the tag's popover does. */
 	const make = (bundle: Bundle, at: InputPlace, recipe: number) =>
 		isAtIngredient(at)
-			? remakeIngredient(bundle, 0, at, recipe).bundle
+			? remakeIngredient(bundle, 0, at, recipe)
 			: expandItem(bundle, 0, at, recipe, {});
 	/** `bundle` after a line dragged from the port `from` is dropped on the node `to`. */
 	const drag = (
@@ -616,7 +744,7 @@ describe("editing the wooden tools in the graph", () => {
 			0,
 			(flowsheet) =>
 				changeConnections(flowsheet, (flowsheet) =>
-					disconnect(flowsheet, finished.recipes, way, connection),
+					disconnect(flowsheet, way, connection),
 				).flowsheet,
 		);
 

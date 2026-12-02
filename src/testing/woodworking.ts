@@ -1,7 +1,6 @@
 import {
 	addRecipe,
 	type Bundle,
-	connectUnconnected,
 	emptyBundle,
 	emptyFlowsheet,
 	type Flowsheet,
@@ -76,8 +75,8 @@ export interface ProcessSketch {
 /**
  * A Process of the Recipe at index `recipe` that puts its Output into `put`
  * and draws its Ingredients from `draws`, gathering any Ingredient they leave
- * out. Any other Output goes into a new Stream of its Item, as when the player
- * makes an Input with the Recipe.
+ * out. Any other Output goes into no Stream, so it is left over, as when the
+ * player makes an Input with the Recipe.
  */
 export function fills(
 	recipe: number,
@@ -104,14 +103,10 @@ export type FlowsheetSketch = Partial<
 /**
  * The Flowsheet `sketch` describes, in total mode unless it says otherwise.
  * Its Streams come in the order they're first named: the Targets', then each
- * Process's, Ingredients before Outputs. `recipes` connect each Output a
- * Process doesn't name into a new Stream of its Item; an Ingredient it
- * doesn't name is gathered.
+ * Process's, Ingredients before Outputs. An Ingredient a Process doesn't name
+ * is gathered, and an Output it doesn't name goes into no Stream.
  */
-export function flowsheetOf(
-	sketch: FlowsheetSketch,
-	recipes: Recipe[],
-): Flowsheet {
+export function flowsheetOf(sketch: FlowsheetSketch): Flowsheet {
 	const { processes = [], targets = [], ...rest } = sketch;
 	const connections = (way: "draws" | "puts") =>
 		processes.flatMap((process, index) =>
@@ -133,18 +128,15 @@ export function flowsheetOf(
 			]),
 		).values(),
 	];
-	return connectUnconnected(
-		{
-			...emptyFlowsheet,
-			...rest,
-			targets,
-			streams,
-			processes: processes.map(({ recipe }) => ({ recipe })),
-			draws,
-			puts,
-		},
-		recipes,
-	);
+	return {
+		...emptyFlowsheet,
+		...rest,
+		targets,
+		streams,
+		processes: processes.map(({ recipe }) => ({ recipe })),
+		draws,
+		puts,
+	};
 }
 
 /**
@@ -153,7 +145,7 @@ export function flowsheetOf(
  */
 export function bundleOf(recipes: Recipe[], sketch: FlowsheetSketch): Bundle {
 	const bundle = recipes.reduce(addRecipe, emptyBundle);
-	return { ...bundle, flowsheets: [flowsheetOf(sketch, bundle.recipes)] };
+	return { ...bundle, flowsheets: [flowsheetOf(sketch)] };
 }
 
 /** The wooden pickaxe, each Item's uses sharing one Stream. */

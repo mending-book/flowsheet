@@ -15,8 +15,6 @@ export const ko: PartialMessages = {
 		isOpen: "지금 열림",
 		remove: "빼기",
 		removeOf: "'{{bundle}}': 목록에서 빼기",
-		confirmRemove:
-			"'{{bundle}}'을(를) 목록에서 뺄까요? 링크를 따로 저장해 두지 않았다면 다시 열 수 없습니다.",
 		undecodable: "열 수 없는 번들",
 		edited: "{{time}} 편집",
 		details: "{{contents}} · {{edited}}",
@@ -70,7 +68,6 @@ export const ko: PartialMessages = {
 		add: "새 설계",
 		name: "이름",
 		delete: "이 설계 삭제",
-		confirmDelete: "'{{name}}'을(를) 삭제할까요?",
 	},
 	design: {
 		recipe: "{{machine}}: {{ingredients}} → {{outputs}}",
@@ -93,8 +90,6 @@ export const ko: PartialMessages = {
 		runsPer: "{{per}} {{runs}}회",
 		amountPer: "{{per}} {{amount}}",
 		fixed: "{{amount}} · 고정",
-		confirmCutOff:
-			"더 이상 목표로 이어지지 않는 공정이 있어, 이 변경으로 함께 빠집니다: {{processes}}. 계속할까요?",
 		leftovers: "남는 것",
 	},
 	graph: {
