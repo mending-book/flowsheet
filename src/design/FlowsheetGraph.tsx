@@ -74,12 +74,14 @@ import {
 	placeOf,
 } from "./graph";
 import {
+	fitPadding,
 	type GraphShape,
 	type Layout,
 	layOutGraph,
 	type Point,
 	type Size,
 	shapeOf,
+	targetsEndView,
 } from "./layout";
 import { ProcessPopup, StreamPopup } from "./NodePopup";
 import { type ResultActions, recipeAt } from "./ResultControls";
@@ -132,8 +134,8 @@ type Menu = { at: MenuAnchor; frame: Size } & (
 const nodeTypes = { box: NodeBox };
 const edgeTypes = { line: Line };
 
-/** Padding in pixels. Small graphs aren't blown up past their real size. */
-const fitViewOptions: FitViewOptions = { padding: 32, maxZoom: 1 };
+/** Small graphs aren't blown up past their real size. */
+const fitViewOptions: FitViewOptions = { padding: fitPadding, maxZoom: 1 };
 
 /** How round a line's bends are at most, in pixels. */
 const bendRadius = 14;
@@ -146,7 +148,9 @@ const highlightedWidth = 3.5;
  * cards, Stream pills in their Items' colors, green Targets, and GATHER tags.
  * The layout is automatic. The player pans by dragging empty space and zooms
  * with the wheel, a pinch, or the buttons in the corner; the graph opens
- * showing all of it. Pointing at a Stream or a line highlights its Item.
+ * showing all of it, except read-only on a phone, where one too big to read
+ * whole opens at 100% on the Targets' end. Pointing at a Stream or a line
+ * highlights its Item.
  *
  * The player edits the Flowsheet in it: selects a card, a Target, or a line
  * and removes it; drags lines between ports and Streams; makes what a GATHER
@@ -187,11 +191,24 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	 */
 	const [newRecipeFor, setNewRecipeFor] = useState<MakingPlace | null>(null);
 
-	// Laid out anew with other nodes or lines, the graph is shown whole again.
-	const { fitView, flowToScreenPosition } = useReactFlow();
+	// Laid out anew with other nodes or lines, the graph is shown whole again,
+	// or, read-only on a phone, at 100% on the Targets' end when all of it
+	// wouldn't fit at 100%.
+	const { fitView, setViewport, flowToScreenPosition } = useReactFlow();
+	const openView = useEffectEvent(() => {
+		const box = frame.current;
+		const view =
+			editable || !layout || !box
+				? null
+				: targetsEndView(graph, layout, sizes, {
+						width: box.clientWidth,
+						height: box.clientHeight,
+					});
+		void (view ? setViewport(view) : fitView(fitViewOptions));
+	});
 	useEffect(() => {
-		if (fits > 0) void fitView(fitViewOptions);
-	}, [fits, fitView]);
+		if (fits > 0) openView();
+	}, [fits]);
 
 	const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
 	const edgeById = new Map(graph.edges.map((edge) => [edge.id, edge]));
