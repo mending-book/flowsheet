@@ -26,14 +26,12 @@ export function GatherAndLeftovers({
 		<div className="grid grid-cols-2 gap-4 p-4">
 			<ItemAmounts
 				heading={t("summary.gather")}
-				empty={t("summary.nothingToGather")}
 				amounts={summary.inputs}
 				bundle={bundle}
 				flowsheet={flowsheet}
 			/>
 			<ItemAmounts
 				heading={t("design.leftovers")}
-				empty={t("design.noLeftovers")}
 				amounts={summary.leftovers}
 				bundle={bundle}
 				flowsheet={flowsheet}
@@ -59,8 +57,6 @@ function ItemAmounts({
 }
 
 interface ItemAmountListProps {
-	/** What the list says when it has no amounts. */
-	empty: string;
 	amounts: ItemAmount[];
 	bundle: Bundle;
 	flowsheet: Flowsheet;
@@ -72,7 +68,6 @@ interface ItemAmountListProps {
  * amount moves under it when both don't fit.
  */
 export function ItemAmountList({
-	empty,
 	amounts,
 	bundle,
 	flowsheet,
@@ -87,7 +82,7 @@ export function ItemAmountList({
 		return flowsheet.mode === "rate" ? per(quantity) : quantity;
 	};
 
-	if (amounts.length === 0) return <p className="text-muted">{empty}</p>;
+	if (amounts.length === 0) return null;
 	return (
 		<ul className="space-y-1.5">
 			{amounts.map((amount) => (

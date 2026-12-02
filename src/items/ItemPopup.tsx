@@ -302,21 +302,17 @@ function RecipeTabs({
 		Tab,
 		{
 			recipes: number[];
-			/** What the tab says while it has no Recipe. */
-			none: string;
 			newRecipe: string;
 			starts: NewRecipeStart;
 		}
 	> = {
 		madeBy: {
 			recipes: recipesMaking(bundle, item.id),
-			none: t("items.noneMakes", { item: name }),
 			newRecipe: t("items.newRecipeMaking", { item: name }),
 			starts: { makes: item.id },
 		},
 		usedIn: {
 			recipes: recipesUsing(bundle, item.id),
-			none: t("items.noneUses", { item: name }),
 			newRecipe: t("items.newRecipeUsing", { item: name }),
 			starts: { uses: item.id },
 		},
@@ -373,9 +369,7 @@ function RecipeTabs({
 				aria-labelledby={`${id}-${tab}`}
 				className="space-y-2 pt-3"
 			>
-				{shown.recipes.length === 0 ? (
-					<p className="text-sm text-muted">{shown.none}</p>
-				) : (
+				{shown.recipes.length > 0 && (
 					<ul className="space-y-2">
 						{shown.recipes.map((index) => {
 							const recipe = bundle.recipes[index];

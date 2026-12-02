@@ -55,7 +55,6 @@ export function Targets({
 	onRemove: (index: number) => void;
 }) {
 	const { t } = useTranslation();
-	const { nameOf } = useItemText(items);
 	const { mode, rateUnit, targets } = flowsheet;
 	/** Whether Add Target is open, and the Item picked in it when it opens. */
 	const [adding, setAdding] = useState<{ item: ItemId | null } | null>(null);
@@ -88,9 +87,7 @@ export function Targets({
 					onRateUnit={onRateUnit}
 				/>
 			</div>
-			{targets.length === 0 ? (
-				<p className="text-muted">{t("design.noTargets")}</p>
-			) : (
+			{targets.length > 0 && (
 				<ul className="space-y-1.5">
 					{targets.map((target, index) => (
 						// Targets have no ID. A row keeps only a half-typed amount, and only
@@ -109,7 +106,7 @@ export function Targets({
 					))}
 				</ul>
 			)}
-			<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+			<div className="flex">
 				<button
 					type="button"
 					onClick={() => setAdding({ item: null })}
@@ -118,13 +115,10 @@ export function Targets({
 					<PlusGlyph />
 					{t("design.addTarget")}
 				</button>
-				<span className="text-xs text-muted">{t("summary.dragHint")}</span>
 			</div>
 			{/* Over the Targets while an Item tile is dragged, which drops on them. */}
 			{dragged !== null && (
-				<div className="absolute inset-2 flex items-center justify-center rounded-lg border-2 border-dashed border-drop-line bg-accent-soft p-4 text-center font-medium text-accent-ink">
-					{t("summary.dropToAdd", { item: nameOf(dragged) })}
-				</div>
+				<div className="absolute inset-2 rounded-lg border-2 border-dashed border-drop-line bg-accent-soft" />
 			)}
 			{adding && (
 				<AddTargetPopup

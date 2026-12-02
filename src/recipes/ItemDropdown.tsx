@@ -238,11 +238,6 @@ function ItemPanel({
 					);
 				})}
 			</ul>
-			{items.length === 0 && !offersNewItem && (
-				<p className="px-2 py-1 text-sm text-muted">
-					{t("recipe.typeNewItem")}
-				</p>
-			)}
 		</div>
 	);
 }
