@@ -4,13 +4,6 @@ import { Fraction } from "../fraction";
 import { pickaxe, stick } from "../testing/woodworking";
 import { flowsheetFromDraft } from "./flowsheetDraft";
 
-/** The exact amount written as `text`, such as `2.5`. */
-function decimal(text: string): Fraction {
-	const amount = Fraction.parseDecimal(text);
-	if (!amount) throw new Error(`${text} isn't a decimal`);
-	return amount;
-}
-
 const items: Item[] = [
 	{ id: stick, name: "Stick", unit: "pieces" },
 	{ id: pickaxe, name: "Wooden Pickaxe", unit: "pieces" },
@@ -34,7 +27,7 @@ describe("flowsheetFromDraft", () => {
 				mode: "rate",
 				rateUnit: "hour",
 				targets: [
-					{ item: pickaxe, amount: decimal("2.5") },
+					{ item: pickaxe, amount: Fraction.of(5).dividedBy(Fraction.of(2)) },
 					{ item: stick, amount: Fraction.of(60) },
 				],
 			},

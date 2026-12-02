@@ -33,7 +33,7 @@ export interface CreatedFlowsheet {
  * The ID each new Item the Targets of `draft` name gets, for a Bundle that
  * has `items`: made from its name, as in the Recipe editor (`newItemIds`).
  */
-export function targetItemIds(
+export function newTargetItemIds(
 	items: Item[],
 	draft: FlowsheetDraft,
 ): (name: string) => ItemId {
@@ -45,15 +45,16 @@ export function targetItemIds(
 
 /**
  * The Flowsheet the player set up in `draft`, for a Bundle that has `items`,
- * with the new Items its Targets name (`targetItemIds`); or the indexes of the
- * Targets whose amount can't be a Target's in its mode (`parseTargetAmount`).
+ * with the new Items its Targets name (`newTargetItemIds`); or the indexes of
+ * the Targets whose amount can't be a Target's in its mode
+ * (`parseTargetAmount`).
  */
 export function flowsheetFromDraft(
 	items: Item[],
 	draft: FlowsheetDraft,
 ): CreatedFlowsheet | { problems: number[] } {
 	const { name, mode, rateUnit } = draft;
-	const idOf = targetItemIds(items, draft);
+	const idOf = newTargetItemIds(items, draft);
 	const problems: number[] = [];
 	const newItems = new Map<ItemId, Item>();
 	const targets = draft.targets.flatMap(({ item, amount }, index) => {

@@ -7,7 +7,6 @@ import {
 	type Mode,
 	parseTargetAmount,
 	type RateUnit,
-	rateUnits,
 	type Target,
 } from "../bundle";
 import { approximately, fieldAmount } from "../format";
@@ -19,6 +18,7 @@ import { buttonClass, fieldClass, problemClass } from "../styles";
 import { UnitSuffix } from "../UnitSuffix";
 import { useItemText } from "../useItemText";
 import { AddTargetPopup } from "./AddTargetPopup";
+import { RateUnitSelect } from "./RateUnitSelect";
 import {
 	amountInputMode,
 	useAmountProblem,
@@ -151,21 +151,11 @@ function ModeControl({
 				{t(`design.${mode}`)}
 			</span>
 			{mode === "rate" && (
-				<select
-					value={rateUnit}
-					onChange={(event) => {
-						const unit = rateUnits.find((u) => u === event.target.value);
-						if (unit) onRateUnit(unit);
-					}}
-					aria-label={t("design.rateUnit")}
-					className={`${fieldClass()} py-0.5`}
-				>
-					{rateUnits.map((unit) => (
-						<option key={unit} value={unit}>
-							{t(`design.per.${unit}`)}
-						</option>
-					))}
-				</select>
+				<RateUnitSelect
+					unit={rateUnit}
+					onUnit={onRateUnit}
+					className="py-0.5"
+				/>
 			)}
 		</div>
 	);

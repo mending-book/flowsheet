@@ -13,7 +13,6 @@ import {
 	type Mode,
 	modes,
 	type RateUnit,
-	rateUnits,
 } from "../bundle";
 import { CloseGlyph, PlusGlyph } from "../glyphs";
 import { IconTile } from "../IconTile";
@@ -27,6 +26,7 @@ import {
 	primaryButtonClass,
 	problemClass,
 } from "../styles";
+import { RateUnitSelect } from "../summary/RateUnitSelect";
 import {
 	amountInputMode,
 	useAmountProblem,
@@ -38,8 +38,8 @@ import {
 	type CreatedFlowsheet,
 	type FlowsheetDraft,
 	flowsheetFromDraft,
+	newTargetItemIds,
 	type TargetDraft,
-	targetItemIds,
 } from "./flowsheetDraft";
 
 /** A field's label: 13 pixels, semibold, 6 pixels above the field. */
@@ -82,7 +82,7 @@ export function NewFlowsheetPopup({
 
 	const created = flowsheetFromDraft(items, draft);
 	const problems = "problems" in created ? created.problems : [];
-	const newItemId = targetItemIds(items, draft);
+	const newItemId = newTargetItemIds(items, draft);
 
 	// The popup gives the focus to its first button, ×. The player starts with
 	// the name.
@@ -144,7 +144,7 @@ export function NewFlowsheetPopup({
 								// A row keeps no state of its own, so a shifted index loses nothing.
 								// biome-ignore lint/suspicious/noArrayIndexKey: see above
 								<li key={index}>
-									<TargetRow
+									<TargetDraftRow
 										target={target}
 										items={items}
 										newItemId={newItemId}
@@ -254,21 +254,11 @@ function ModeChoice({
 				))}
 			</div>
 			{mode === "rate" && (
-				<select
-					value={rateUnit}
-					onChange={(event) => {
-						const unit = rateUnits.find((u) => u === event.target.value);
-						if (unit) onRateUnit(unit);
-					}}
-					aria-label={t("design.rateUnit")}
-					className={`${fieldClass()} text-sm`}
-				>
-					{rateUnits.map((unit) => (
-						<option key={unit} value={unit}>
-							{t(`design.per.${unit}`)}
-						</option>
-					))}
-				</select>
+				<RateUnitSelect
+					unit={rateUnit}
+					onUnit={onRateUnit}
+					className="text-sm"
+				/>
 			)}
 		</div>
 	);
@@ -279,7 +269,7 @@ function ModeChoice({
  * its amount, per the rate unit in rate mode, and × to remove it. A problem
  * with the amount shows under it.
  */
-function TargetRow({
+function TargetDraftRow({
 	target,
 	items,
 	newItemId,
