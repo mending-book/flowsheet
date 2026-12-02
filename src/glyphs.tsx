@@ -87,7 +87,7 @@ export function BullseyeGlyph() {
 	);
 }
 
-/** A check mark, for a step of the guide the player has done. */
+/** A check mark, for what is done: a step of the guide, or a Target the Flowsheet meets. */
 export function CheckGlyph() {
 	return (
 		<svg viewBox="0 0 16 16" aria-hidden="true" className="size-3.5">

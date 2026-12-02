@@ -10,6 +10,9 @@ export const primaryButtonClass =
 export const headerButtonClass =
 	"flex min-h-10 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium hover:bg-hover";
 
+/** A header button that shows only an icon, such as Copy link on a phone. */
+export const headerIconButtonClass = `${headerButtonClass} w-10 shrink-0 justify-center px-0`;
+
 /** A button that reads like a link, such as "+ New Flowsheet". */
 export const textButtonClass =
 	"flex items-center gap-1 rounded-md px-2 py-1 text-sm font-semibold text-accent-ink hover:bg-accent-soft";

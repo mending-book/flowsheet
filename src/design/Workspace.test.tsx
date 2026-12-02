@@ -10,7 +10,13 @@ import { Workspace } from "./Workspace";
 function workspaceText(bundle: Bundle): string {
 	const html = renderToString(
 		<I18nextProvider i18n={createI18n("en")}>
-			<Workspace bundle={bundle} edit={() => {}} at={0} timesOpened={0} />
+			<Workspace
+				bundle={bundle}
+				edit={() => {}}
+				at={0}
+				timesOpened={0}
+				phone={false}
+			/>
 		</I18nextProvider>,
 	);
 	return html

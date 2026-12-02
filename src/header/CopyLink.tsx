@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LinkGlyph } from "../glyphs";
-import { headerButtonClass } from "../styles";
+import { headerButtonClass, headerIconButtonClass } from "../styles";
 
 /** How long, in milliseconds, the note that the link was copied stays. */
 const noteTime = 2500;
@@ -9,9 +9,10 @@ const noteTime = 2500;
 /**
  * Copy link: copies the page's URL, which holds the whole Bundle (ADR-0002),
  * and says so briefly at the bottom of the window. Where the browser doesn't
- * let the page copy, it says to copy from the address bar instead.
+ * let the page copy, it says to copy from the address bar instead. With
+ * `iconOnly`, as on a phone, the button shows only its chain links.
  */
-export function CopyLink() {
+export function CopyLink({ iconOnly = false }: { iconOnly?: boolean }) {
 	const { t } = useTranslation();
 	const [note, setNote] = useState("");
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -36,9 +37,15 @@ export function CopyLink() {
 
 	return (
 		<>
-			<button type="button" onClick={copy} className={headerButtonClass}>
+			<button
+				type="button"
+				onClick={copy}
+				aria-label={iconOnly ? t("app.copyLink") : undefined}
+				title={iconOnly ? t("app.copyLink") : undefined}
+				className={iconOnly ? headerIconButtonClass : headerButtonClass}
+			>
 				<LinkGlyph />
-				{t("app.copyLink")}
+				{!iconOnly && t("app.copyLink")}
 			</button>
 			{/* Always there, so screen readers read out each note put into it. */}
 			<div

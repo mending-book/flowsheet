@@ -8,10 +8,13 @@ import { RecentBundles } from "./recent/RecentBundles";
 import type { RecentStore } from "./recent/recentBundles";
 import { columnClass, headerButtonClass } from "./styles";
 import { useBundleInUrl } from "./url/useBundleInUrl";
+import { usePhone } from "./usePhone";
 
 /**
  * The app: a header across the top, and the workspace in the rest of the
- * window. The page itself doesn't scroll; the parts inside it do.
+ * window. The page itself doesn't scroll; the parts inside it do. On a phone
+ * the app is for reading the open Flowsheet: the header only switches
+ * Flowsheets and copies the link, and Recent Bundles don't show.
  */
 export function App({
 	recent,
@@ -23,7 +26,9 @@ export function App({
 }) {
 	const { t } = useTranslation();
 	const [state, edit] = useBundleInUrl(recent);
-	const [recentOpen, setRecentOpen] = useState(showRecent);
+	const phone = usePhone();
+	// A phone doesn't show Recent Bundles, so it doesn't start on them either.
+	const [recentOpen, setRecentOpen] = useState(showRecent && !phone);
 	/**
 	 * The index of the Flowsheet the workspace shows, and how many times the
 	 * player opened one, including by adding or deleting one, so each time the
@@ -77,7 +82,13 @@ export function App({
 
 	return (
 		<div className="flex h-dvh flex-col overflow-hidden break-keep">
-			<header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-surface px-4 py-2 sm:px-6">
+			<header
+				className={`flex shrink-0 items-center gap-x-3 border-b border-line bg-surface px-4 sm:px-6 ${
+					// On a phone, one row 56 pixels tall, where the Flowsheet menu
+					// shrinks to fit.
+					phone ? "h-14" : "min-h-14 flex-wrap gap-y-2 py-2"
+				}`}
+			>
 				<h1 className="text-lg font-bold">{t("app.title")}</h1>
 				{state.status === "open" && (
 					<FlowsheetMenu
@@ -85,17 +96,20 @@ export function App({
 						edit={edit}
 						current={flowsheetIndex}
 						onOpen={openFlowsheet}
+						switchOnly={phone}
 					/>
 				)}
 				<span className="flex-1" />
-				{state.status === "open" && <CopyLink />}
-				<button
-					type="button"
-					onClick={() => showRecentBundles(true)}
-					className={headerButtonClass}
-				>
-					{t("app.recent")}
-				</button>
+				{state.status === "open" && <CopyLink iconOnly={phone} />}
+				{!phone && (
+					<button
+						type="button"
+						onClick={() => showRecentBundles(true)}
+						className={headerButtonClass}
+					>
+						{t("app.recent")}
+					</button>
+				)}
 			</header>
 			<main className="flex min-h-0 flex-1 flex-col">
 				{state.status === "undecodable" && (
@@ -122,10 +136,11 @@ export function App({
 						edit={edit}
 						at={flowsheetIndex}
 						timesOpened={opened.times}
+						phone={phone}
 					/>
 				)}
 			</main>
-			{recentOpen && (
+			{recentOpen && !phone && (
 				<RecentBundles
 					recent={recent}
 					onOpen={openBundle}

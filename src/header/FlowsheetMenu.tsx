@@ -23,20 +23,24 @@ import { useFlowsheetNames } from "../useFlowsheetNames";
 /**
  * The Flowsheet menu in the header: a button with the open Flowsheet's name,
  * which opens its name field and Delete, the list of Flowsheets to switch to,
- * and + New Flowsheet, which asks for Total or Rate (ADR-0007). Escape, or a
- * click outside it, closes the menu.
+ * and + New Flowsheet, which asks for Total or Rate (ADR-0007). With
+ * `switchOnly`, as on a phone, it only lists the Flowsheets to switch to.
+ * Escape, or a click outside it, closes the menu.
  */
 export function FlowsheetMenu({
 	bundle,
 	edit,
 	current,
 	onOpen,
+	switchOnly = false,
 }: {
 	bundle: Bundle;
 	edit: Edit;
 	/** The index of the open Flowsheet. */
 	current: number;
 	onOpen: (index: number) => void;
+	/** Whether the menu only switches Flowsheets, without renaming, deleting, or adding one. */
+	switchOnly?: boolean;
 }) {
 	const { t } = useTranslation();
 	const id = useId();
@@ -110,7 +114,8 @@ export function FlowsheetMenu({
 	};
 
 	return (
-		<div ref={menu} className="relative">
+		// It shrinks to fit a narrow header, cutting the name short.
+		<div ref={menu} className="relative min-w-0">
 			<button
 				ref={button}
 				type="button"
@@ -118,9 +123,9 @@ export function FlowsheetMenu({
 				aria-expanded={open}
 				aria-controls={`${id}-menu`}
 				aria-label={t("flowsheets.menuOf", { name })}
-				className={`${headerButtonClass} font-semibold`}
+				className={`${headerButtonClass} max-w-full font-semibold`}
 			>
-				<span className="max-w-56 truncate">{name}</span>
+				<span className="max-w-56 min-w-0 truncate">{name}</span>
 				<ChevronGlyph />
 			</button>
 			{open && (
@@ -128,39 +133,41 @@ export function FlowsheetMenu({
 					id={`${id}-menu`}
 					className="z-30 mt-2 space-y-3 max-sm:fixed max-sm:inset-x-4 sm:absolute sm:top-full sm:left-0 sm:w-96 rounded-xl border border-line bg-surface p-3 text-sm shadow-popup"
 				>
-					<div className="flex items-end gap-2">
-						<div className="min-w-0 flex-1">
-							<label
-								htmlFor={`${id}-name`}
-								className="block text-xs font-semibold text-ink-soft"
+					{!switchOnly && (
+						<div className="flex items-end gap-2">
+							<div className="min-w-0 flex-1">
+								<label
+									htmlFor={`${id}-name`}
+									className="block text-xs font-semibold text-ink-soft"
+								>
+									{t("flowsheets.name")}
+								</label>
+								<input
+									id={`${id}-name`}
+									value={bundle.flowsheets[current]?.name ?? ""}
+									onChange={(event) =>
+										edit((bundle) =>
+											renameFlowsheet(bundle, current, event.target.value),
+										)
+									}
+									placeholder={numberedName(current)}
+									className={`${fieldClass()} mt-1 w-full`}
+								/>
+							</div>
+							<button
+								type="button"
+								onClick={remove}
+								// A Bundle without Flowsheets shows an empty one, with nothing to delete.
+								disabled={bundle.flowsheets.length === 0}
+								className={`${buttonClass} min-h-8.5`}
 							>
-								{t("flowsheets.name")}
-							</label>
-							<input
-								id={`${id}-name`}
-								value={bundle.flowsheets[current]?.name ?? ""}
-								onChange={(event) =>
-									edit((bundle) =>
-										renameFlowsheet(bundle, current, event.target.value),
-									)
-								}
-								placeholder={numberedName(current)}
-								className={`${fieldClass()} mt-1 w-full`}
-							/>
+								{t("flowsheets.delete")}
+							</button>
 						</div>
-						<button
-							type="button"
-							onClick={remove}
-							// A Bundle without Flowsheets shows an empty one, with nothing to delete.
-							disabled={bundle.flowsheets.length === 0}
-							className={`${buttonClass} min-h-8.5`}
-						>
-							{t("flowsheets.delete")}
-						</button>
-					</div>
+					)}
 					<ul
 						aria-label={t("flowsheets.list")}
-						className="border-t border-line pt-2"
+						className={switchOnly ? undefined : "border-t border-line pt-2"}
 					>
 						{flowsheets.map((flowsheet, index) => (
 							// Flowsheets have no ID, and a row keeps no state of its own.
@@ -186,43 +193,45 @@ export function FlowsheetMenu({
 							</li>
 						))}
 					</ul>
-					<div className="border-t border-line pt-2">
-						{adding ? (
-							<fieldset className="space-y-2">
-								<legend className="text-sm font-semibold">
-									{t("flowsheets.chooseMode")}
-								</legend>
-								<div className="flex flex-wrap gap-2">
-									{modes.map((mode) => (
+					{!switchOnly && (
+						<div className="border-t border-line pt-2">
+							{adding ? (
+								<fieldset className="space-y-2">
+									<legend className="text-sm font-semibold">
+										{t("flowsheets.chooseMode")}
+									</legend>
+									<div className="flex flex-wrap gap-2">
+										{modes.map((mode) => (
+											<button
+												key={mode}
+												type="button"
+												onClick={() => add(mode)}
+												className={primaryButtonClass}
+											>
+												{t(`design.${mode}`)}
+											</button>
+										))}
 										<button
-											key={mode}
 											type="button"
-											onClick={() => add(mode)}
-											className={primaryButtonClass}
+											onClick={() => setAdding(false)}
+											className={buttonClass}
 										>
-											{t(`design.${mode}`)}
+											{t("flowsheets.cancel")}
 										</button>
-									))}
-									<button
-										type="button"
-										onClick={() => setAdding(false)}
-										className={buttonClass}
-									>
-										{t("flowsheets.cancel")}
-									</button>
-								</div>
-							</fieldset>
-						) : (
-							<button
-								type="button"
-								onClick={() => setAdding(true)}
-								className={textButtonClass}
-							>
-								<PlusGlyph />
-								{t("flowsheets.add")}
-							</button>
-						)}
-					</div>
+									</div>
+								</fieldset>
+							) : (
+								<button
+									type="button"
+									onClick={() => setAdding(true)}
+									className={textButtonClass}
+								>
+									<PlusGlyph />
+									{t("flowsheets.add")}
+								</button>
+							)}
+						</div>
+					)}
 				</div>
 			)}
 		</div>

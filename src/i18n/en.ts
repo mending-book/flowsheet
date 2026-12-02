@@ -249,6 +249,16 @@ export const en = {
 			"Click {{gather}} in the graph to make what you'd otherwise gather.",
 		done: "Done",
 	},
+	phone: {
+		targetsTotal: "Targets · Total",
+		targetsRate: "Targets · Rate / {{unit}}",
+		met: "Met",
+		leftOver: "Left over",
+		graphHint: "Pinch to zoom, drag to move",
+		editOnComputer: "To change this Flowsheet, open the link on a computer.",
+		graphFailed:
+			"The graph couldn't be drawn. Reload the page to try again; the summary above still shows the results.",
+	},
 };
 
 /**

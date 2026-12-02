@@ -75,6 +75,11 @@ export type NodeOf<Kind extends GraphNode["kind"]> = Extract<
 
 /** What the player is doing in the graph, as its nodes and lines show it. */
 export interface Editing {
+	/**
+	 * Whether the player can edit the graph. When only reading it, its ports
+	 * and handles connect nothing, and a GATHER tag isn't a button.
+	 */
+	editable: boolean;
 	/** The ID of the node or line the player selected, if any. */
 	selected: string | null;
 	/** The line the player is dragging, if any. */
@@ -86,6 +91,7 @@ export interface Editing {
 }
 
 export const EditingContext = createContext<Editing>({
+	editable: false,
 	selected: null,
 	drag: null,
 	removeSelected: () => {},
@@ -144,7 +150,8 @@ export function NodeBox({ data: { node, ...drawn } }: NodeProps<FlowNode>) {
 function ProcessCard({ node, bundle, flowsheet }: BoxProps<"process">) {
 	const { t } = useTranslation();
 	const { item: hovered } = useContext(HoverContext);
-	const { selected, drag, removeSelected } = useContext(EditingContext);
+	const { editable, selected, drag, removeSelected } =
+		useContext(EditingContext);
 	const { iconOf } = useItemText(bundle.items);
 	const { runsText, processName } = useResultText(bundle, flowsheet);
 	const { id, index, machine, runs, ingredients, outputs } = node;
@@ -178,7 +185,7 @@ function ProcessCard({ node, bundle, flowsheet }: BoxProps<"process">) {
 				color={
 					row.invalid ? "var(--color-danger-line)" : iconOf(row.item).color
 				}
-				connectable={!row.invalid}
+				connectable={editable && !row.invalid}
 				highlighted={highlighted}
 				opacity={highlighted ? 1 : opacity}
 			>
@@ -436,7 +443,8 @@ function hiddenPortStyle(y: number): CSSProperties {
 function StreamPill({ node, bundle, flowsheet }: BoxProps<"stream">) {
 	const { t } = useTranslation();
 	const hover = useContext(HoverContext);
-	const { selected, drag, removeSelected } = useContext(EditingContext);
+	const { editable, selected, drag, removeSelected } =
+		useContext(EditingContext);
 	const { nameOf, nameAndIdOf, iconOf } = useItemText(bundle.items);
 	const { quantityText } = useResultText(bundle, flowsheet);
 	const { id, item, wanted, putIn, leftover } = node;
@@ -484,13 +492,22 @@ function StreamPill({ node, bundle, flowsheet }: BoxProps<"stream">) {
 					{t("graph.leftoverTag", { amount: quantityText(item, leftover) })}
 				</span>
 			)}
-			<HiddenPort id={pillPorts.in} type="target" y={height / 2} connectable />
+			<HiddenPort
+				id={pillPorts.in}
+				type="target"
+				y={height / 2}
+				connectable={editable}
+			/>
+			{/* The Stream's lines start here, so it stays when nothing can be dragged from it. */}
 			<Handle
 				id={pillPorts.out}
 				type="source"
+				isConnectable={editable}
 				isConnectableEnd={false}
 				position={Position.Right}
-				className={drag ? "opacity-0" : "opacity-0 group-hover:opacity-100"}
+				className={
+					editable && !drag ? "opacity-0 group-hover:opacity-100" : "opacity-0"
+				}
 				style={{
 					top: height / 2,
 					width: 10,
@@ -574,40 +591,55 @@ function StreamTip({ node, bundle, flowsheet }: BoxProps<"stream">) {
 
 /**
  * What the player gathers: a GATHER tag with its Item's icon and amount.
- * Clicking it shows the Recipes that make its Item.
+ * Clicking it shows the Recipes that make its Item, unless the graph is only
+ * read, where it is just a tag.
  */
 function GatherTag({ node, bundle, flowsheet }: BoxProps<"gather">) {
 	const { t } = useTranslation();
 	const { item: hovered } = useContext(HoverContext);
-	const { drag, openMake } = useContext(EditingContext);
+	const { editable, drag, openMake } = useContext(EditingContext);
 	const { nameOf, iconOf } = useItemText(bundle.items);
 	const { quantityText } = useResultText(bundle, flowsheet);
 	const { id, item, amount } = node;
 	const name = nameOf(item);
 	const opacity = useShown(id, shownFor(hovered, item));
+	const look =
+		"flex items-center gap-1.5 rounded-[11px] border-[1.2px] border-gather-border bg-gather-soft pr-1.5 pl-[5px]";
+	const size = { minWidth: tagSize.width, height: tagSize.height };
+	const content = (
+		<>
+			<IconTile icon={iconOf(item)} size={16} />
+			<span className="text-[9.5px] font-bold tracking-[0.04em] text-gather-ink">
+				{t("graph.gather")}
+			</span>
+			<span className="sr-only">{name}</span>
+			<span className="ml-auto text-[11.5px] font-bold text-ink">
+				{quantityText(item, amount)}
+			</span>
+		</>
+	);
 	return (
 		<div className="transition-opacity" style={{ opacity }}>
-			<button
-				type="button"
-				onClick={(event) => {
-					event.stopPropagation();
-					openMake(node, event.currentTarget.getBoundingClientRect());
-				}}
-				disabled={!!drag}
-				aria-haspopup="dialog"
-				title={t("graph.makeWith", { item: name })}
-				className="flex items-center gap-1.5 rounded-[11px] border-[1.2px] border-gather-border bg-gather-soft pr-1.5 pl-[5px] hover:border-gather-line"
-				style={{ minWidth: tagSize.width, height: tagSize.height }}
-			>
-				<IconTile icon={iconOf(item)} size={16} />
-				<span className="text-[9.5px] font-bold tracking-[0.04em] text-gather-ink">
-					{t("graph.gather")}
-				</span>
-				<span className="sr-only">{name}</span>
-				<span className="ml-auto text-[11.5px] font-bold text-ink">
-					{quantityText(item, amount)}
-				</span>
-			</button>
+			{editable ? (
+				<button
+					type="button"
+					onClick={(event) => {
+						event.stopPropagation();
+						openMake(node, event.currentTarget.getBoundingClientRect());
+					}}
+					disabled={!!drag}
+					aria-haspopup="dialog"
+					title={t("graph.makeWith", { item: name })}
+					className={`${look} hover:border-gather-line`}
+					style={size}
+				>
+					{content}
+				</button>
+			) : (
+				<div className={look} style={size}>
+					{content}
+				</div>
+			)}
 			<HiddenPort
 				id={gatherPort}
 				type="source"

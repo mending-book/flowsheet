@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Bundle, Recipe } from "../bundle";
-import type { Fraction } from "../fraction";
+import { type Bundle, fixProcess, type Recipe } from "../bundle";
+import { Fraction } from "../fraction";
 import { solve } from "../solver/solve";
 import {
 	bundleOf,
@@ -12,12 +12,14 @@ import {
 	makePickaxe,
 	makeSticks,
 	pickaxe,
+	pickaxeFlowsheet,
 	planks,
 	stick,
+	sword,
 	target,
 	woodworking,
 } from "../testing/woodworking";
-import { summarize } from "./summary";
+import { isTargetMet, summarize } from "./summary";
 
 /** The summary of the Flowsheet `sketch` describes, made with `recipes`, with each amount written out. */
 function summaryOf(sketch: FlowsheetSketch, recipes: Recipe[] = woodworking) {
@@ -106,5 +108,48 @@ describe("summarize", () => {
 			[log, "2"],
 			[chest, "1"],
 		]);
+	});
+});
+
+/** For each Target of the first Flowsheet of `bundle`, whether it is met. */
+function metOf(bundle: Bundle): boolean[] {
+	const [flowsheet] = bundle.flowsheets;
+	if (!flowsheet) throw new Error("No Flowsheet");
+	const solution = solve(bundle, flowsheet);
+	return flowsheet.targets.map((target) => isTargetMet(solution, target));
+}
+
+describe("isTargetMet", () => {
+	it("meets the finished wooden tools' Targets", () => {
+		expect(metOf(bundleOf(woodworking, finishedWoodenTools))).toEqual([
+			true,
+			true,
+		]);
+	});
+
+	it("doesn't meet a Target nothing makes yet, which is gathered", () => {
+		const onlyTargets: FlowsheetSketch = {
+			targets: [target([pickaxe, 1], 1), target([sword, 1], 1)],
+		};
+
+		expect(metOf(bundleOf(woodworking, onlyTargets))).toEqual([false, false]);
+	});
+
+	it("doesn't meet a Target its Process makes only part of", () => {
+		// 2 Wooden Pickaxes wanted, from a Process fixed at 1 Run, so 1 is gathered.
+		const bundle = bundleOf(woodworking, {
+			...pickaxeFlowsheet,
+			targets: [target([pickaxe, 1], 2)],
+		});
+		const [flowsheet] = bundle.flowsheets;
+		if (!flowsheet) throw new Error("No Flowsheet");
+		const fixed = fixProcess(
+			flowsheet,
+			0,
+			{ runs: Fraction.of(1) },
+			bundle.recipes,
+		);
+
+		expect(metOf({ ...bundle, flowsheets: [fixed] })).toEqual([false]);
 	});
 });

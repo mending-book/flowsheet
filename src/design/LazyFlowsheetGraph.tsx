@@ -20,7 +20,7 @@ const FlowsheetGraph = lazy(() =>
  */
 export function LazyFlowsheetGraph(props: GraphProps) {
 	return (
-		<GraphBoundary>
+		<GraphBoundary readOnly={props.actions === null}>
 			<Suspense fallback={<div className={graphFrameClass} />}>
 				<FlowsheetGraph {...props} />
 			</Suspense>
@@ -29,7 +29,7 @@ export function LazyFlowsheetGraph(props: GraphProps) {
 }
 
 class GraphBoundary extends Component<
-	{ children: ReactNode },
+	{ children: ReactNode; readOnly: boolean },
 	{ failed: boolean }
 > {
 	override state = { failed: false };
@@ -43,16 +43,24 @@ class GraphBoundary extends Component<
 	}
 
 	override render() {
-		return this.state.failed ? <GraphFailed /> : this.props.children;
+		return this.state.failed ? (
+			<GraphFailed readOnly={this.props.readOnly} />
+		) : (
+			this.props.children
+		);
 	}
 }
 
-function GraphFailed() {
+/**
+ * Says the graph couldn't be drawn, and where the results still show: in the
+ * left panel, or above a read-only graph, which is a phone's.
+ */
+function GraphFailed({ readOnly }: { readOnly: boolean }) {
 	const { t } = useTranslation();
 	return (
 		<div className={`${graphFrameClass} flex items-center justify-center`}>
 			<p role="alert" className="p-4 text-ink-soft">
-				{t("graph.failed")}
+				{readOnly ? t("phone.graphFailed") : t("graph.failed")}
 			</p>
 		</div>
 	);

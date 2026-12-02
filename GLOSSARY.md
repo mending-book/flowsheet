@@ -58,7 +58,7 @@ It is in total mode or rate mode, chosen when the player adds it, and keeps that
 _Avoid_: Plan, Blueprint, Schematic (Create's word for a saved build), Tree (a tree is just a Flowsheet in which every Stream feeds only one place)
 
 **Target**:
-A Stream the player wants, and how much of its Item the Flowsheet is meant to produce into it for the player to take out, given either as a total or as a rate. It is a node of the graph like any other Stream: Processes put into it, and others can draw from it too. Being wanted is what sets it apart, not having an amount: a Fixed amount can sit on any Stream. A Flowsheet can have several Targets.
+A Stream the player wants, and how much of its Item the Flowsheet is meant to produce into it for the player to take out, given either as a total or as a rate. It is a node of the graph like any other Stream: Processes put into it, and others can draw from it too. Being wanted is what sets it apart, not having an amount: a Fixed amount can sit on any Stream. A Flowsheet can have several Targets. A Target is met when the Flowsheet makes all of it, so its Stream gathers no Input: one nothing makes yet isn't, and neither is one its Processes are fixed to make only part of.
 _Avoid_: Goal, Product
 
 **Total mode**:
