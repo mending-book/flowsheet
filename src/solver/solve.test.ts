@@ -1065,6 +1065,71 @@ describe("the Streams of a solved Flowsheet", () => {
 		});
 	});
 
+	it("says how much each Process draws from each Stream", () => {
+		const bundle = bundleOf(woodworking, woodenTools);
+		const drawn = (solution: Solution) =>
+			solution.draws.map(({ process, item, stream, amount }) => [
+				process,
+				`${item} ${stream}`,
+				amount.toString(),
+			]);
+
+		expect(drawn(solveFirst(bundle))).toEqual([
+			[0, `${planks} 1`, "3"],
+			[0, `${stick} 1`, "2"],
+			[1, `${planks} 1`, "2"],
+			[1, `${stick} 1`, "1"],
+			[2, `${planks} 1`, "2"],
+			[3, `${log} 1`, "2"],
+		]);
+	});
+
+	it("says how much an Ingredient draws from each of its Streams", () => {
+		const [a, c, e] = ["test:a", "test:c", "test:e"];
+		const bundle = bundleOf(
+			[crafting([[c, 1]], [[e, 1]]), crafting([[a, 1]], [[c, 2]])],
+			{
+				targets: [target([e, 1], 4)],
+				processes: [
+					fills(
+						0,
+						[e, 1],
+						[
+							[c, 1],
+							[c, 2],
+						],
+					),
+					fills(1, [c, 1], [[a, 1]]),
+				],
+			},
+		);
+
+		expect(
+			solveFirst(bundle).draws.map(({ process, stream, amount }) => [
+				process,
+				stream,
+				amount.toString(),
+			]),
+		).toEqual([
+			// Stream 1 is made, so Stream 2 gathers nothing.
+			[0, 1, "4"],
+			[0, 2, "0"],
+			[1, 1, "2"],
+		]);
+	});
+
+	it("leaves out a connection to an Ingredient the Recipe no longer has", () => {
+		const withoutSticks = replaceRecipe(
+			bundleOf(woodworking, pickaxeFlowsheet),
+			makePickaxe,
+			crafting([[planks, 3]], [[pickaxe, 1]]),
+		);
+
+		expect(
+			solveFirst(withoutSticks).draws.map(({ item }) => item),
+		).not.toContain(stick);
+	});
+
 	describe("that several Processes put into", () => {
 		const sawdust = "mekanism:sawdust";
 		const sawmilling = [

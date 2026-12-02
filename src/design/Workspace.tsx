@@ -204,7 +204,6 @@ function FlowsheetDesign({
 								graph={flowsheetGraph(bundle, flowsheet, solution)}
 								bundle={bundle}
 								flowsheet={flowsheet}
-								actions={actions}
 							/>
 						</div>
 						<p className="border-t border-line bg-surface px-4 py-2 text-xs text-muted">

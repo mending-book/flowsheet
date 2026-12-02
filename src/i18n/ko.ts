@@ -163,15 +163,11 @@ export const ko: PartialMessages = {
 	},
 	graph: {
 		heading: "그래프",
-		hint: "상자를 선택하면 왼쪽 패널의 목록에서 할 수 있는 일이 상자 위에 뜹니다. 빨간 점선 화살표는 레시피에 더 이상 없는 아이템으로 이어진 연결입니다. 스크롤이나 두 손가락으로 확대·축소하고, 끌어서 움직입니다.",
+		// hint names Stream, so it is left in English until the Korean word for Stream is decided.
 		input: "투입",
 		// stream is left in English until the Korean word for Stream is decided.
 		process: "공정",
 		target: "목표",
-		leftover: "{{amount}} · {{leftover}} 남음",
-		noRecipe:
-			"이 아이템을 만드는 레시피가 아직 없습니다. 레시피 화면에서 추가하세요.",
-		selectHelp: "Enter나 Space를 누르면 선택하고, Esc를 누르면 선택을 풉니다.",
 		zoom: "확대·축소",
 		zoomIn: "확대",
 		zoomOut: "축소",

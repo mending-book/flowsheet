@@ -51,3 +51,37 @@ export function CloseGlyph() {
 		</svg>
 	);
 }
+
+/** A minus, for zooming out. */
+export function MinusGlyph() {
+	return (
+		<svg viewBox="0 0 16 16" aria-hidden="true" className="size-3.5">
+			<path d="M2.5 8h11" {...line} />
+		</svg>
+	);
+}
+
+/** Four corners, for showing the whole graph. */
+export function FitGlyph() {
+	return (
+		<svg viewBox="0 0 16 16" aria-hidden="true" className="size-3.5">
+			<path
+				d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"
+				{...line}
+			/>
+		</svg>
+	);
+}
+
+/** A bullseye, which marks a Target: two rings and a dot. */
+export function BullseyeGlyph() {
+	return (
+		<svg viewBox="0 0 16 16" aria-hidden="true" className="size-4 shrink-0">
+			<g fill="none" stroke="currentColor" strokeWidth={1.6}>
+				<circle cx={8} cy={8} r={7} />
+				<circle cx={8} cy={8} r={3.5} />
+			</g>
+			<circle cx={8} cy={8} r={1} fill="currentColor" />
+		</svg>
+	);
+}
