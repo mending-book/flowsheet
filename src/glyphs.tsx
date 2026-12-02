@@ -1,5 +1,6 @@
-// Small line drawings for buttons. They take the text's color and only
-// decorate: each button they sit in says what it does in words.
+// Small line drawings for buttons and marks. They take the text's color and
+// only decorate: each button they sit in says what it does in words, and a
+// mark that means something, such as a done step's check, is labelled.
 
 const line = {
 	fill: "none",
@@ -82,6 +83,15 @@ export function BullseyeGlyph() {
 				<circle cx={8} cy={8} r={3.5} />
 			</g>
 			<circle cx={8} cy={8} r={1} fill="currentColor" />
+		</svg>
+	);
+}
+
+/** A check mark, for a step of the guide the player has done. */
+export function CheckGlyph() {
+	return (
+		<svg viewBox="0 0 16 16" aria-hidden="true" className="size-3.5">
+			<path d="M3 8.5l3.2 3L13 4.5" {...line} strokeWidth={2.2} />
 		</svg>
 	);
 }
