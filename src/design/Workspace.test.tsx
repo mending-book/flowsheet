@@ -46,19 +46,10 @@ const withTarget = bundleOf(woodworking, {
 });
 
 describe("Workspace", () => {
-	it("shows a new Bundle the guide where the graph goes", () => {
+	it("shows nothing where the graph goes while the Flowsheet is empty", () => {
 		const { graph } = computerText(newBundle);
 
-		expect(graph).toContain("Plan what to make");
-		expect(graph).toContain(
-			"Add the Items and Recipes you use. Open an Item to add a Recipe that makes it.",
-		);
-		expect(graph).toContain(
-			"Add a Target: what you want to make, and how much.",
-		);
-		expect(graph).toContain(
-			"Click GATHER in the graph to make what you'd otherwise gather.",
-		);
+		expect(graph).toBe("");
 	});
 
 	it("shows only the graph where the graph goes once the Flowsheet has a Target", () => {

@@ -16,19 +16,20 @@ import type { RecentEntry, RecentStore } from "./recentBundles";
 
 /**
  * The Recent Bundles popup: the Bundles this browser opened or edited most
- * recently, to open again or remove from the list, and + New Bundle.
+ * recently, to open again or remove from the list, and + New Bundle. With no
+ * Bundle to list, it holds only + New Bundle.
  */
 export function RecentBundles({
 	recent,
 	onOpen,
+	onNew,
 	onClose,
 }: {
 	recent: RecentStore;
-	/**
-	 * Opens the Bundle in `fragment` in this tab, when the player picks it from
-	 * the list, or an empty Bundle for "".
-	 */
+	/** Opens the Bundle in `fragment` in this tab, when the player picks it from the list. */
 	onOpen: (fragment: string) => void;
+	/** Sets up a new Bundle: + New Bundle. */
+	onNew: () => void;
 	onClose: () => void;
 }) {
 	const { t } = useTranslation();
@@ -45,7 +46,7 @@ export function RecentBundles({
 			actions={
 				<button
 					type="button"
-					onClick={() => onOpen("")}
+					onClick={onNew}
 					className={`${primaryButtonClass} flex min-h-9 items-center gap-1`}
 				>
 					<PlusGlyph />

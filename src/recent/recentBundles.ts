@@ -12,7 +12,7 @@ export interface RecentEntry {
 export interface RecentSnapshot {
 	/** The most recently edited first. */
 	list: RecentEntry[];
-	/** The fragment of the Bundle open in this tab, or null before one opens. */
+	/** The fragment of the Bundle open in this tab, or null while none is. */
 	current: string | null;
 }
 
@@ -119,6 +119,10 @@ export function createRecentStore(
 				(entry) => entry.fragment !== previous && entry.fragment !== fragment,
 			);
 			save(isBlank(bundle) ? others : [{ fragment, edited: now() }, ...others]);
+		},
+		closed() {
+			current = null;
+			refresh();
 		},
 		remove(fragment) {
 			save(read().filter((entry) => entry.fragment !== fragment));

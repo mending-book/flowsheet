@@ -290,11 +290,11 @@ export function searchItems(items: Item[], search: string): Item[] {
 }
 
 /**
- * Whether the Bundle has nothing in it to keep. Every Recipe and Target uses
- * listed Items, so a Bundle without Items has neither.
+ * Whether the Bundle has nothing in it to keep: no Items and no Flowsheet.
+ * Every Recipe uses listed Items, so a Bundle without Items has none.
  */
 export function isBlank(bundle: Bundle): boolean {
-	return bundle.items.length === 0;
+	return bundle.items.length === 0 && bundle.flowsheets.length === 0;
 }
 
 export function addRecipe(bundle: Bundle, recipe: Recipe): Bundle {

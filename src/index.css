@@ -27,10 +27,7 @@
 	--color-ink-soft: #334155;
 	--color-muted: #64748b;
 
-	/*
-	 * The borders of cards, and of fields and buttons. `line` also fills the
-	 * gray marker of a guide step not done yet.
-	 */
+	/* The borders of cards, and of fields and buttons. */
 	--color-line: #e2e8f0;
 	--color-line-strong: #d1d5db;
 	/* What says even less: a Leftover's dashed border and the line to its tag, and its line in a tooltip. */

@@ -4,6 +4,8 @@ import { decodeBundle, encodeBundle } from "./codec";
 
 export type BundleInUrl =
 	| { status: "opening" }
+	/** The bare address: the URL has no fragment, or only "#". */
+	| { status: "none" }
 	/** The URL's fragment isn't a Bundle. The URL is left as it is. */
 	| { status: "undecodable" }
 	| { status: "open"; bundle: Bundle; edited: boolean };
@@ -16,6 +18,8 @@ export interface UrlWatcher {
 	opened(fragment: string, bundle: Bundle): void;
 	/** An edit rewrote the fragment from `previous` to `fragment`, which holds `bundle`. */
 	rewrote(previous: string, fragment: string, bundle: Bundle): void;
+	/** The URL holds no Bundle to open: none, or one that can't be decoded. */
+	closed(): void;
 }
 
 /**
@@ -26,10 +30,27 @@ export interface UrlWatcher {
 const rewriteInterval = 400;
 
 /**
+ * What the URL fragment `fragment` (without the `#`) opens as: no Bundle at
+ * the bare address, else the Bundle it holds, or none when it can't be
+ * decoded.
+ */
+export async function openFragment(fragment: string): Promise<BundleInUrl> {
+	if (fragment === "") return { status: "none" };
+	try {
+		const bundle = await decodeBundle(fragment);
+		return { status: "open", bundle, edited: false };
+	} catch (error) {
+		console.error(error);
+		return { status: "undecodable" };
+	}
+}
+
+/**
  * The Bundle in the URL's `#` fragment (ADR-0002). It opens the fragment's
  * Bundle, again whenever the fragment changes, and rewrites the fragment after
  * every edit, replacing the current browser history entry instead of adding
- * one. It tells `watcher` about both.
+ * one. It tells `watcher` about both, and when the URL holds no Bundle to
+ * open.
  */
 export function useBundleInUrl(watcher: UrlWatcher): [BundleInUrl, Edit] {
 	const [state, setState] = useState<BundleInUrl>({ status: "opening" });
@@ -44,19 +65,14 @@ export function useBundleInUrl(watcher: UrlWatcher): [BundleInUrl, Edit] {
 			const attempt = ++latest;
 			const opening = location.hash.slice(1);
 			setState({ status: "opening" });
-			let opened: BundleInUrl;
-			try {
-				const bundle = await decodeBundle(opening);
-				opened = { status: "open", bundle, edited: false };
-			} catch (error) {
-				console.error(error);
-				opened = { status: "undecodable" };
-			}
+			const opened = await openFragment(opening);
 			if (!active || attempt !== latest) return;
 			setState(opened);
 			if (opened.status === "open") {
 				shownFragment.current = opening;
 				watcher.opened(opening, opened.bundle);
+			} else {
+				watcher.closed();
 			}
 		};
 		open();
