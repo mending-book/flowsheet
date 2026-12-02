@@ -17,7 +17,6 @@ import {
 	type ItemId,
 	moveDraw,
 	newStream,
-	processesRemovedWith,
 	type Recipe,
 	removeProcess,
 	removeTarget,
@@ -1367,30 +1366,6 @@ describe("removing a Process", () => {
 		});
 
 		expect(removeFirst(bundle, 0).flowsheets[0]?.processes).toEqual([]);
-	});
-
-	it("names the Processes it removes, for the player to confirm", () => {
-		const flowsheet = flowsheetOf(
-			{
-				targets: [target([pickaxe, 1], 1)],
-				processes: [
-					fills(
-						makePickaxe,
-						[pickaxe, 1],
-						[
-							[planks, 1],
-							[stick, 1],
-						],
-					),
-					fills(makePlanks, [planks, 1], [[log, 1]]),
-					fills(makeSticks, [stick, 1], [[planks, 1]]),
-				],
-			},
-			woodworking,
-		);
-
-		expect(processesRemovedWith(flowsheet, 2)).toEqual([2]);
-		expect(processesRemovedWith(flowsheet, 0)).toEqual([0, 1, 2]);
 	});
 });
 

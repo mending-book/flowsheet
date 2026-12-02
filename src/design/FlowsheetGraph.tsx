@@ -33,6 +33,7 @@ import {
 	type Flowsheet,
 	gatherIngredient,
 	type ItemId,
+	type MakingPlace,
 	newStream,
 	outputItems,
 	type ProcessIngredient,
@@ -40,6 +41,8 @@ import {
 	setOutputStream,
 } from "../bundle";
 import { FitGlyph, MinusGlyph, PlusGlyph } from "../glyphs";
+import { Popup } from "../Popup";
+import { RecipeEditor } from "../recipes/RecipeEditor";
 import { graphFrameClass } from "../styles";
 import { useItemText } from "../useItemText";
 import { elkInWorker } from "./elk";
@@ -66,20 +69,23 @@ import {
 import {
 	dropOn,
 	type Graph,
+	type GraphEdge,
 	type GraphNode,
 	type Port,
 	placeOf,
 } from "./graph";
 import {
+	fitPadding,
 	type GraphShape,
 	type Layout,
 	layOutGraph,
 	type Point,
 	type Size,
 	shapeOf,
+	targetsEndView,
 } from "./layout";
 import { ProcessPopup, StreamPopup } from "./NodePopup";
-import { type ResultActions, recipeAt } from "./ResultControls";
+import { type ResultActions, recipeAt, useResultText } from "./ResultControls";
 
 /**
  * A line as React Flow draws it: along the route the layout gave it, in its
@@ -129,8 +135,8 @@ type Menu = { at: MenuAnchor; frame: Size } & (
 const nodeTypes = { box: NodeBox };
 const edgeTypes = { line: Line };
 
-/** Padding in pixels. Small graphs aren't blown up past their real size. */
-const fitViewOptions: FitViewOptions = { padding: 32, maxZoom: 1 };
+/** Small graphs aren't blown up past their real size. */
+const fitViewOptions: FitViewOptions = { padding: fitPadding, maxZoom: 1 };
 
 /** How round a line's bends are at most, in pixels. */
 const bendRadius = 14;
@@ -143,13 +149,15 @@ const highlightedWidth = 3.5;
  * cards, Stream pills in their Items' colors, green Targets, and GATHER tags.
  * The layout is automatic. The player pans by dragging empty space and zooms
  * with the wheel, a pinch, or the buttons in the corner; the graph opens
- * showing all of it. Pointing at a Stream or a line highlights its Item.
+ * showing all of it, except read-only on a phone, where one too big to read
+ * whole opens at 100% on the Targets' end. Pointing at a Stream or a line
+ * highlights its Item.
  *
  * The player edits the Flowsheet in it: selects a card, a Target, or a line
  * and removes it; drags lines between ports and Streams; makes what a GATHER
- * tag gathers with a Recipe; and fixes a Process's Runs or a Stream's amount
- * in a popup opened by double-clicking it. A read-only graph only pans and
- * zooms.
+ * tag gathers with a Recipe, or with a new Recipe written for it in a popup
+ * when none makes it; and fixes a Process's Runs or a Stream's amount in a
+ * popup opened by double-clicking it. A read-only graph only pans and zooms.
  */
 export function FlowsheetGraph(props: GraphProps) {
 	return (
@@ -163,6 +171,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	const editable = actions !== null;
 	const { t } = useTranslation();
 	const { iconOf, nameOf } = useItemText(bundle.items);
+	const { processName } = useResultText(bundle, flowsheet);
 	const { sizes, onNodesChange } = useMeasuredSizes();
 	const { layout, fits } = useLayout(graph, sizes);
 	const [hover, setHover] = useState<Hover>(nothingHovered);
@@ -178,15 +187,58 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	const [menu, setMenu] = useState<Menu | null>(null);
 	/** The ID of the node whose popup is open. */
 	const [popup, setPopup] = useState<string | null>(null);
+	/**
+	 * Where the Item is made that the player is writing a new Recipe for, from
+	 * a menu where no Recipe made it: a Stream, or an Ingredient.
+	 */
+	const [newRecipeFor, setNewRecipeFor] = useState<MakingPlace | null>(null);
 
-	// Laid out anew with other nodes or lines, the graph is shown whole again.
-	const { fitView, flowToScreenPosition } = useReactFlow();
+	// Laid out anew with other nodes or lines, the graph is shown whole again,
+	// or, read-only on a phone, at 100% on the Targets' end when all of it
+	// wouldn't fit at 100%.
+	const { fitView, setViewport, flowToScreenPosition } = useReactFlow();
+	const openView = useEffectEvent(() => {
+		const box = frame.current;
+		const view =
+			editable || !layout || !box
+				? null
+				: targetsEndView(graph, layout, sizes, {
+						width: box.clientWidth,
+						height: box.clientHeight,
+					});
+		void (view ? setViewport(view) : fitView(fitViewOptions));
+	});
 	useEffect(() => {
-		if (fits > 0) void fitView(fitViewOptions);
-	}, [fits, fitView]);
+		if (fits > 0) openView();
+	}, [fits]);
 
 	const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
 	const edgeById = new Map(graph.edges.map((edge) => [edge.id, edge]));
+
+	/**
+	 * What a line is called for a screen reader: its Item, and the Process it
+	 * comes out of or goes into, or that it is gathered. A line's other end is
+	 * a Stream of that Item, which it doesn't name, as the player never sees a
+	 * Stream's number.
+	 */
+	const lineName = ({ from, to, item }: GraphEdge) => {
+		const source = nodeById.get(from.node);
+		const target = nodeById.get(to.node);
+		const named = { item: nameOf(item) };
+		if (source?.kind === "process") {
+			return t("graph.lineFrom", {
+				...named,
+				process: processName(source.index),
+			});
+		}
+		if (target?.kind === "process") {
+			return t(
+				source?.kind === "gather" ? "graph.lineGatheredFor" : "graph.lineInto",
+				{ ...named, process: processName(target.index) },
+			);
+		}
+		return t("graph.lineGathered", named);
+	};
 	const selected =
 		selection?.of === flowsheet &&
 		(nodeById.has(selection.id) || edgeById.has(selection.id))
@@ -195,30 +247,27 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	const select = (id: string | null) =>
 		setSelection(id === null ? null : { id, of: flowsheet });
 
-	/** Removes what is selected: a Process once the player confirms, a Target or a line, asking first when Processes would go with it. */
+	/** Removes what is selected, a Process, a Target, or a line, at once, with every Process that then leads to no Target. */
 	const removeSelected = () => {
 		if (selected === null || !actions) return;
 		const node = nodeById.get(selected);
 		const connection = edgeById.get(selected)?.connection;
-		let removed = false;
 		if (node?.kind === "process") {
-			removed = actions.remove(node.index);
+			actions.remove(node.index);
 		} else if (node?.kind === "stream") {
 			const stream = { item: node.item, stream: node.stream };
-			removed = actions.reconnect((flowsheet) =>
-				removeTargetsOf(flowsheet, stream),
-			);
+			actions.reconnect((flowsheet) => removeTargetsOf(flowsheet, stream));
 		} else if (connection) {
 			const { way, ...line } = connection;
-			removed = actions.reconnect((flowsheet) =>
+			actions.reconnect((flowsheet) =>
 				disconnect(flowsheet, bundle.recipes, way, line),
 			);
+		} else {
+			return;
 		}
-		if (removed) {
-			select(null);
-			// What the pointer was on may be gone, and wouldn't say it left.
-			setHover(nothingHovered);
-		}
+		select(null);
+		// What the pointer was on may be gone, and wouldn't say it left.
+		setHover(nothingHovered);
 	};
 
 	// Delete or Backspace removes what is selected, and Escape lets it go,
@@ -370,32 +419,39 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 			domAttributes: { "aria-roledescription": t(roleOf(node)) },
 		};
 	});
-	const edges = graph.edges.map(
-		({ id, from, to, item, invalid, connection }): FlowEdge => {
-			const route = layout?.edges.get(id) ?? [];
-			return {
-				id,
-				type: "line",
-				source: from.node,
-				sourceHandle: from.port,
-				target: to.node,
-				targetHandle: to.port,
-				data: {
-					route,
-					item,
-					color: iconOf(item).color,
-					gathers: tags.has(from.node),
-					invalid,
-					removable: editable && connection !== null,
-				},
-				hidden: route.length < 2,
-			};
-		},
-	);
+	const edges = graph.edges.map((edge): FlowEdge => {
+		const { id, from, to, item, invalid, connection } = edge;
+		const route = layout?.edges.get(id) ?? [];
+		return {
+			id,
+			type: "line",
+			source: from.node,
+			sourceHandle: from.port,
+			target: to.node,
+			targetHandle: to.port,
+			// In place of React Flow's own, which reads out the nodes' IDs.
+			ariaLabel: lineName(edge),
+			data: {
+				route,
+				item,
+				color: iconOf(item).color,
+				gathers: tags.has(from.node),
+				invalid,
+				removable: editable && connection !== null,
+			},
+			hidden: route.length < 2,
+		};
+	});
 
 	const closeMenu = () => setMenu(null);
+	/** Closes the menu and opens the Recipe editor for a new Recipe that makes the Item at `place`. */
+	const startNewRecipe = (place: MakingPlace) => {
+		closeMenu();
+		setNewRecipeFor(place);
+	};
 	const popupNode = popup === null ? undefined : nodeById.get(popup);
 	const closePopup = () => setPopup(null);
+	const closeNewRecipe = () => setNewRecipeFor(null);
 	/** The Recipe of the Process a line was dragged from onto empty space, which names the menu it opened. */
 	const draggedFrom =
 		menu && "place" in menu
@@ -503,6 +559,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 											closeMenu();
 											actions.expand(menu.tag.at, recipe, {});
 										}}
+										onNew={() => startNewRecipe(menu.tag.at)}
 									/>
 								</GraphMenu>
 							)}
@@ -534,6 +591,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 											closeMenu();
 											actions.remake(menu.place, recipe);
 										}}
+										onNew={() => startNewRecipe(menu.place)}
 									/>
 								</GraphMenu>
 							)}
@@ -578,6 +636,21 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 									onFix={actions.fixStream}
 									onClose={closePopup}
 								/>
+							)}
+							{/* Saving, cancelling, or × all close it, back to the graph. */}
+							{newRecipeFor && (
+								<Popup title={t("recipes.newTitle")} onClose={closeNewRecipe}>
+									<RecipeEditor
+										recipe={null}
+										starts={{ makes: newRecipeFor.item }}
+										items={bundle.items}
+										onSave={(saved) => {
+											closeNewRecipe();
+											actions.makeWithNewRecipe(newRecipeFor, saved);
+										}}
+										onCancel={closeNewRecipe}
+									/>
+								</Popup>
 							)}
 						</>
 					)}

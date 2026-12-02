@@ -46,10 +46,10 @@ export interface Recipe {
 
 /**
  * A flow of one Item in a Flowsheet, a node of its graph. An Item can have
- * several Streams, told apart by their numbers, from 1. The player sees a
- * Stream named by its Item's display name and its number: Iron Ingot 1, Iron
- * Ingot 2. A number never changes, so when a Stream goes, the numbers of the
- * others stay.
+ * several Streams, told apart by their numbers, from 1. The player never sees
+ * a number: a Stream shows only its Item's display name, and two Streams of
+ * one Item are told apart by where they sit in the graph. A number never
+ * changes, so when a Stream goes, the numbers of the others stay.
  */
 export interface Stream {
 	item: ItemId;
@@ -692,8 +692,17 @@ export function changeFlowsheet(
 	};
 }
 
-/** Adds `target`, and the Stream it takes from when the Flowsheet lacks it. */
-export function addTarget(flowsheet: Flowsheet, target: Target): Flowsheet {
+/**
+ * Adds a new Stream of `item` as a Target of `amount`. It never makes one of
+ * the Item's existing Streams wanted, so those and their connections stay as
+ * they are.
+ */
+export function addTarget(
+	flowsheet: Flowsheet,
+	item: ItemId,
+	amount: Fraction,
+): Flowsheet {
+	const target = { item, stream: newStream(flowsheet.streams, item), amount };
 	return withStreams(
 		{ ...flowsheet, targets: [...flowsheet.targets, target] },
 		[target],
@@ -867,21 +876,18 @@ export function expandIngredient(
  * (`gatherIngredient`), which removes every Process that then leads to no
  * Target, as `changeConnections` does, and is then made as `expandIngredient`
  * makes a gathered Ingredient, its new Process's own Ingredients drawing from
- * their Items' first Streams. `removed` lists the indexes the Processes that
- * go had, so the player can confirm them first. Nothing changes when the
- * Recipe doesn't make the Item.
+ * their Items' first Streams. Nothing changes when the Recipe doesn't make the
+ * Item.
  */
 export function remakeIngredient(
 	bundle: Bundle,
 	index: number,
 	ingredient: ProcessIngredient,
 	recipe: number,
-): { bundle: Bundle; removed: number[] } {
+): Bundle {
 	const used = bundle.recipes[recipe];
 	const flowsheet = flowsheetsOf(bundle)[index];
-	if (!used || !makes(used, ingredient.item) || !flowsheet) {
-		return { bundle, removed: [] };
-	}
+	if (!used || !makes(used, ingredient.item) || !flowsheet) return bundle;
 	const { flowsheet: gathered, removed } = changeConnections(
 		flowsheet,
 		(flowsheet) => gatherIngredient(flowsheet, ingredient),
@@ -890,16 +896,54 @@ export function remakeIngredient(
 	// leads where it led.
 	const process =
 		ingredient.process - removed.filter((i) => i < ingredient.process).length;
-	return {
-		bundle: expandIngredient(
-			changeFlowsheet(bundle, index, () => gathered),
-			index,
-			{ process, item: ingredient.item },
-			recipe,
-			{},
-		),
-		removed,
-	};
+	return expandIngredient(
+		changeFlowsheet(bundle, index, () => gathered),
+		index,
+		{ process, item: ingredient.item },
+		recipe,
+		{},
+	);
+}
+
+/**
+ * Where the player makes an Item in a Flowsheet: into a Stream, or at an
+ * Ingredient, in place of the Streams it draws from, if any.
+ */
+export type MakingPlace = Stream | ProcessIngredient;
+
+/**
+ * Adds `recipe` as the Bundle's last Recipe, with the Items new to the Bundle
+ * that it names (`newItems`).
+ */
+function addRecipeWithItems(
+	bundle: Bundle,
+	recipe: Recipe,
+	newItems: NewItem[],
+): Bundle {
+	return addRecipe(newItems.reduce(addItem, bundle), recipe);
+}
+
+/**
+ * Adds `recipe`, which the player wrote to make the Item at `place` in the
+ * Flowsheet at `index`, with the new Items it names (`addRecipeWithItems`),
+ * and makes the Item with it there, as when the player picks a Recipe that
+ * makes it: into the Stream `place` (`expandItem`), or at the Ingredient
+ * `place` in place of the Streams it draws from, if any
+ * (`remakeIngredient`). When `recipe` doesn't make the Item, it is only
+ * added.
+ */
+export function makeWithNewRecipe(
+	bundle: Bundle,
+	index: number,
+	place: MakingPlace,
+	recipe: Recipe,
+	newItems: NewItem[],
+): Bundle {
+	const added = addRecipeWithItems(bundle, recipe, newItems);
+	const newRecipe = added.recipes.length - 1;
+	return isAtIngredient(place)
+		? remakeIngredient(added, index, place, newRecipe)
+		: expandItem(added, index, place, newRecipe, {});
 }
 
 /**
@@ -1162,7 +1206,7 @@ export type FlowsheetChange = (flowsheet: Flowsheet) => Flowsheet;
  * and then removes every Process that led to a Target before the change and
  * no longer does. A Stream that a remaining Process still puts into stays,
  * and what nothing draws from it is a Leftover. `removed` lists the indexes of
- * the Processes that go, in order, so the player can confirm them first.
+ * the Processes that go, in order.
  */
 export function changeConnections(
 	flowsheet: Flowsheet,
@@ -1278,15 +1322,6 @@ export function streamsOfItem(streams: Stream[], item: ItemId): Stream[] {
 		.sort((a, b) => a.stream - b.stream);
 }
 
-/**
- * The number of the first of the Streams of `item` in `streams`, or 1 when
- * there are none: the Stream a new use of the Item draws from, unless the
- * player starts a new one.
- */
-export function firstStream(streams: Stream[], item: ItemId): number {
-	return streamsOfItem(streams, item)[0]?.stream ?? 1;
-}
-
 /** The number a new Stream of `item` gets: one above every number its Streams have. */
 export function newStream(streams: Stream[], item: ItemId): number {
 	const numbers = streamsOfItem(streams, item).map(({ stream }) => stream);
@@ -1300,20 +1335,11 @@ export function newStream(streams: Stream[], item: ItemId): number {
  * nothing connects to any more that isn't a Target's, which goes.
  */
 export function removeProcess(flowsheet: Flowsheet, index: number): Flowsheet {
-	return withoutProcesses(flowsheet, processesRemovedWith(flowsheet, index));
-}
-
-/**
- * The indexes of the Processes that removing the Process at `index` removes,
- * in the Flowsheet's order: it, and every Process that then no longer leads to
- * any Target.
- */
-export function processesRemovedWith(
-	flowsheet: Flowsheet,
-	index: number,
-): number[] {
 	const leading = processesLeadingToTargets(flowsheet, [index]);
-	return [...flowsheet.processes.keys()].filter((i) => !leading.has(i));
+	return withoutProcesses(
+		flowsheet,
+		[...flowsheet.processes.keys()].filter((i) => !leading.has(i)),
+	);
 }
 
 /**
