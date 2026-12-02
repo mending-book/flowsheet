@@ -6,7 +6,7 @@ import { IconTile } from "../IconTile";
 import type { Solution } from "../solver/solve";
 import { cardClass } from "../styles";
 import { ItemAmountList } from "../summary/GatherAndLeftovers";
-import { isTargetMet, type Summary, summarize } from "../summary/summary";
+import { isTargetMet, type Summary } from "../summary/summary";
 import { useItemText } from "../useItemText";
 import { flowsheetGraph } from "./graph";
 import { EmptyGraph, LazyFlowsheetGraph } from "./LazyFlowsheetGraph";
@@ -25,16 +25,16 @@ export function PhoneWorkspace({
 	bundle,
 	flowsheet,
 	solution,
+	summary,
 }: {
 	bundle: Bundle;
 	flowsheet: Flowsheet;
 	/** What `flowsheet` comes to, or null while it has nothing to solve. */
 	solution: Solution | null;
+	/** `solution` summed up per Item. */
+	summary: Summary;
 }) {
 	const { t } = useTranslation();
-	const summary: Summary = solution
-		? summarize(solution, bundle.items)
-		: { inputs: [], leftovers: [] };
 
 	return (
 		<div className="min-h-0 flex-1 overflow-y-auto">

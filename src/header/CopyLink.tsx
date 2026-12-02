@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LinkGlyph } from "../glyphs";
-import { headerButtonClass } from "../styles";
+import { headerButtonClass, headerIconButtonClass } from "../styles";
 
 /** How long, in milliseconds, the note that the link was copied stays. */
 const noteTime = 2500;
@@ -42,11 +42,7 @@ export function CopyLink({ iconOnly = false }: { iconOnly?: boolean }) {
 				onClick={copy}
 				aria-label={iconOnly ? t("app.copyLink") : undefined}
 				title={iconOnly ? t("app.copyLink") : undefined}
-				className={
-					iconOnly
-						? `${headerButtonClass} w-10 shrink-0 justify-center px-0`
-						: headerButtonClass
-				}
+				className={iconOnly ? headerIconButtonClass : headerButtonClass}
 			>
 				<LinkGlyph />
 				{!iconOnly && t("app.copyLink")}

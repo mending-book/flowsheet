@@ -157,7 +157,7 @@ export function FlowsheetGraph(props: GraphProps) {
 }
 
 function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
-	const readOnly = actions === null;
+	const editable = actions !== null;
 	const { t } = useTranslation();
 	const { iconOf, nameOf } = useItemText(bundle.items);
 	const { sizes, onNodesChange } = useMeasuredSizes();
@@ -383,7 +383,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 					color: iconOf(item).color,
 					gathers: tags.has(from.node),
 					invalid,
-					removable: !readOnly && connection !== null,
+					removable: editable && connection !== null,
 				},
 				hidden: route.length < 2,
 			};
@@ -403,7 +403,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	return (
 		<EditingContext
 			value={{
-				editable: !readOnly,
+				editable,
 				selected,
 				drag,
 				removeSelected,
@@ -419,7 +419,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 						edgeTypes={edgeTypes}
 						onNodesChange={onNodesChange}
 						nodesDraggable={false}
-						nodesConnectable={!readOnly}
+						nodesConnectable={editable}
 						nodesFocusable={false}
 						edgesFocusable={false}
 						elementsSelectable={false}
@@ -436,7 +436,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 						onNodeClick={(_, { data: { node } }) => {
 							setMenu(null);
 							select(
-								!readOnly &&
+								editable &&
 									(node.kind === "process" ||
 										(node.kind === "stream" && node.wanted))
 									? node.id
@@ -444,7 +444,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 							);
 						}}
 						onNodeDoubleClick={(_, { data: { node } }) => {
-							if (!readOnly && node.kind !== "gather") setPopup(node.id);
+							if (editable && node.kind !== "gather") setPopup(node.id);
 						}}
 						onEdgeClick={(_, { id, data }) => {
 							setMenu(null);
@@ -481,96 +481,101 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 						<ZoomButtons />
 					</ReactFlow>
 					{menu && "line" in menu && <DroppedLine {...menu.line} />}
-					{actions && menu?.kind === "make" && (
-						<GraphMenu
-							title={t("graph.makeWith", { item: nameOf(menu.tag.item) })}
-							at={menu.at}
-							frame={menu.frame}
-							onClose={closeMenu}
-						>
-							<RecipeChoices
-								bundle={bundle}
-								flowsheet={flowsheet}
-								item={menu.tag.item}
-								onPick={(recipe) => {
-									closeMenu();
-									actions.expand(menu.tag.at, recipe, {});
-								}}
-							/>
-						</GraphMenu>
-					)}
-					{actions && menu?.kind === "ingredient" && (
-						<GraphMenu
-							title={t("graph.ingredientFor", {
-								item: nameOf(menu.place.item),
-								process: draggedRecipe
-									? outputItems(draggedRecipe).map(nameOf).join(" + ")
-									: "",
-							})}
-							at={menu.at}
-							frame={menu.frame}
-							onClose={closeMenu}
-						>
-							<GatherChoice
-								onGather={() => {
-									closeMenu();
-									actions.reconnect((flowsheet) =>
-										gatherIngredient(flowsheet, menu.place),
-									);
-								}}
-							/>
-							<RecipeChoices
-								bundle={bundle}
-								flowsheet={flowsheet}
-								item={menu.place.item}
-								onPick={(recipe) => {
-									closeMenu();
-									actions.remake(menu.place, recipe);
-								}}
-							/>
-						</GraphMenu>
-					)}
-					{actions && menu?.kind === "output" && (
-						<GraphMenu
-							title={t("graph.outputFrom", {
-								item: nameOf(menu.place.item),
-								machine: draggedRecipe?.machine ?? "",
-							})}
-							at={menu.at}
-							frame={menu.frame}
-							onClose={closeMenu}
-						>
-							<NewStreamChoice
-								onPick={() => {
-									closeMenu();
-									const { process, item } = menu.place;
-									actions.reconnect((flowsheet) =>
-										setOutputStream(flowsheet, process, {
-											item,
-											stream: newStream(flowsheet.streams, item),
-										}),
-									);
-								}}
-							/>
-						</GraphMenu>
-					)}
-					{actions && popupNode?.kind === "process" && (
-						<ProcessPopup
-							bundle={bundle}
-							flowsheet={flowsheet}
-							node={popupNode}
-							onFix={actions.fixProcess}
-							onClose={closePopup}
-						/>
-					)}
-					{actions && popupNode?.kind === "stream" && (
-						<StreamPopup
-							bundle={bundle}
-							flowsheet={flowsheet}
-							node={popupNode}
-							onFix={actions.fixStream}
-							onClose={closePopup}
-						/>
+					{/* The menus and popups that edit, which a read-only graph never opens. */}
+					{actions && (
+						<>
+							{menu?.kind === "make" && (
+								<GraphMenu
+									title={t("graph.makeWith", { item: nameOf(menu.tag.item) })}
+									at={menu.at}
+									frame={menu.frame}
+									onClose={closeMenu}
+								>
+									<RecipeChoices
+										bundle={bundle}
+										flowsheet={flowsheet}
+										item={menu.tag.item}
+										onPick={(recipe) => {
+											closeMenu();
+											actions.expand(menu.tag.at, recipe, {});
+										}}
+									/>
+								</GraphMenu>
+							)}
+							{menu?.kind === "ingredient" && (
+								<GraphMenu
+									title={t("graph.ingredientFor", {
+										item: nameOf(menu.place.item),
+										process: draggedRecipe
+											? outputItems(draggedRecipe).map(nameOf).join(" + ")
+											: "",
+									})}
+									at={menu.at}
+									frame={menu.frame}
+									onClose={closeMenu}
+								>
+									<GatherChoice
+										onGather={() => {
+											closeMenu();
+											actions.reconnect((flowsheet) =>
+												gatherIngredient(flowsheet, menu.place),
+											);
+										}}
+									/>
+									<RecipeChoices
+										bundle={bundle}
+										flowsheet={flowsheet}
+										item={menu.place.item}
+										onPick={(recipe) => {
+											closeMenu();
+											actions.remake(menu.place, recipe);
+										}}
+									/>
+								</GraphMenu>
+							)}
+							{menu?.kind === "output" && (
+								<GraphMenu
+									title={t("graph.outputFrom", {
+										item: nameOf(menu.place.item),
+										machine: draggedRecipe?.machine ?? "",
+									})}
+									at={menu.at}
+									frame={menu.frame}
+									onClose={closeMenu}
+								>
+									<NewStreamChoice
+										onPick={() => {
+											closeMenu();
+											const { process, item } = menu.place;
+											actions.reconnect((flowsheet) =>
+												setOutputStream(flowsheet, process, {
+													item,
+													stream: newStream(flowsheet.streams, item),
+												}),
+											);
+										}}
+									/>
+								</GraphMenu>
+							)}
+							{popupNode?.kind === "process" && (
+								<ProcessPopup
+									bundle={bundle}
+									flowsheet={flowsheet}
+									node={popupNode}
+									onFix={actions.fixProcess}
+									onClose={closePopup}
+								/>
+							)}
+							{popupNode?.kind === "stream" && (
+								<StreamPopup
+									bundle={bundle}
+									flowsheet={flowsheet}
+									node={popupNode}
+									onFix={actions.fixStream}
+									onClose={closePopup}
+								/>
+							)}
+						</>
 					)}
 				</div>
 			</HoverContext>

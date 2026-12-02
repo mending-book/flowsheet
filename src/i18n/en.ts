@@ -247,6 +247,8 @@ export const en = {
 		leftOver: "Left over",
 		graphHint: "Pinch to zoom, drag to move",
 		editOnComputer: "To change this Flowsheet, open the link on a computer.",
+		graphFailed:
+			"The graph couldn't be drawn. Reload the page to try again; the summary above still shows the results.",
 	},
 };
 

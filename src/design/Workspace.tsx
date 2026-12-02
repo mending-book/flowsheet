@@ -17,7 +17,7 @@ import {
 import { ItemsGrid } from "../items/ItemsGrid";
 import { type Solution, solve } from "../solver/solve";
 import { GatherAndLeftovers } from "../summary/GatherAndLeftovers";
-import { summarize } from "../summary/summary";
+import { type Summary, summarize } from "../summary/summary";
 import { Targets } from "../summary/Targets";
 import type { Edit } from "../url/useBundleInUrl";
 import { flowsheetGraph } from "./graph";
@@ -55,15 +55,24 @@ export function Workspace({
 		flowsheet.targets.length > 0 || flowsheet.processes.length > 0
 			? solve(bundle, flowsheet)
 			: null;
+	const summary: Summary = solution
+		? summarize(solution, bundle.items)
+		: { inputs: [], leftovers: [] };
 
 	return phone ? (
-		<PhoneWorkspace bundle={bundle} flowsheet={flowsheet} solution={solution} />
+		<PhoneWorkspace
+			bundle={bundle}
+			flowsheet={flowsheet}
+			solution={solution}
+			summary={summary}
+		/>
 	) : (
 		<FlowsheetDesign
 			key={timesOpened}
 			bundle={bundle}
 			flowsheet={flowsheet}
 			solution={solution}
+			summary={summary}
 			at={at}
 			edit={edit}
 		/>
@@ -109,6 +118,7 @@ function FlowsheetDesign({
 	bundle,
 	flowsheet,
 	solution,
+	summary,
 	at,
 	edit,
 }: {
@@ -116,6 +126,8 @@ function FlowsheetDesign({
 	flowsheet: Flowsheet;
 	/** What `flowsheet` comes to, or null while it has nothing to solve. */
 	solution: Solution | null;
+	/** `solution` summed up per Item. */
+	summary: Summary;
 	/** The index of `flowsheet` among the Flowsheets the player designs. */
 	at: number;
 	edit: Edit;
@@ -151,11 +163,7 @@ function FlowsheetDesign({
 						}
 					/>
 					<GatherAndLeftovers
-						summary={
-							solution
-								? summarize(solution, bundle.items)
-								: { inputs: [], leftovers: [] }
-						}
+						summary={summary}
 						bundle={bundle}
 						flowsheet={flowsheet}
 					/>

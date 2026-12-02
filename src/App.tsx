@@ -27,7 +27,8 @@ export function App({
 	const { t } = useTranslation();
 	const [state, edit] = useBundleInUrl(recent);
 	const phone = usePhone();
-	const [recentOpen, setRecentOpen] = useState(showRecent);
+	// A phone doesn't show Recent Bundles, so it doesn't start on them either.
+	const [recentOpen, setRecentOpen] = useState(showRecent && !phone);
 	/**
 	 * The index of the Flowsheet the workspace shows, and how many times the
 	 * player opened one, including by adding or deleting one, so each time the
