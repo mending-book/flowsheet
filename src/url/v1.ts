@@ -25,8 +25,9 @@ import { Fraction } from "../fraction";
 import { deflateRaw, fromBase64Url, inflateRaw, toBase64Url } from "./bytes";
 
 /**
- * URL format version 1 (not frozen yet): the compact JSON form below,
- * compressed with raw DEFLATE (ADR-0005), written as base64url.
+ * URL format version 1, frozen (ADR-0004): the compact JSON form below,
+ * compressed with raw DEFLATE (ADR-0005), written as base64url. The fragments
+ * in `v1Samples.test.ts` must keep opening as the Bundles beside them.
  *
  * Each Item ID is listed once, and Recipes and Flowsheets refer to Items by
  * their index in that list. Processes refer to Recipes by their index in
