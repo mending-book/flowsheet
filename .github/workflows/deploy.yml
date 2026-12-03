@@ -1,0 +1,50 @@
+name: Deploy
+
+# Deploys the app to GitHub Pages when a full release is published.
+# `released` fires when a release is published, or when a pre-release is
+# changed to a release; it never fires for a pre-release. Pushes to main don't
+# deploy. The steps only a person can do are in docs/releasing.md.
+on:
+  release:
+    types: [released]
+
+permissions:
+  contents: read
+
+# One deployment at a time, and never cancel one that has started.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Check and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # Type check, lint, test and build, as CI does on every pull request.
+      - run: npm run check
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
