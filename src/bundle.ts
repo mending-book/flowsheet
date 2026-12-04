@@ -1045,26 +1045,6 @@ export function setOutputStream(
 }
 
 /**
- * Makes the Ingredient that `draw` connects draw from the Stream of its Item
- * numbered `stream` in place of `draw`'s, in the same place among the Streams
- * it draws from. When it draws from that Stream already, it just stops
- * drawing from `draw`'s. A Stream nothing connects to any more goes.
- */
-export function moveDraw(
-	flowsheet: Flowsheet,
-	draw: Connection,
-	stream: number,
-): Flowsheet {
-	const moved: Connection = { ...draw, stream };
-	const draws = flowsheet.draws.map((connection) =>
-		isSame(connection, draw) ? moved : connection,
-	);
-	return withoutLooseStreams(
-		withStreams({ ...flowsheet, draws: withoutRepeats(draws) }, [moved]),
-	);
-}
-
-/**
  * Makes the Ingredient of `draw`'s Item draw from `draw`'s Stream too, after
  * the Streams it draws from already. The Stream is added when it is new.
  */
@@ -1145,42 +1125,9 @@ export function disconnect(
 	return withoutLooseStreams({ ...flowsheet, [way]: kept });
 }
 
-/**
- * Makes each Ingredient that draws from `from`, and each Target that takes
- * from it, use the Stream of its Item numbered `stream` instead, all at once.
- * The Outputs that go into `from` stay, so it goes only when no Output does.
- */
-export function drawFrom(
-	flowsheet: Flowsheet,
-	from: Stream,
-	stream: number,
-): Flowsheet {
-	const key = streamKey(from);
-	const moved = <T extends Stream>(use: T): T =>
-		streamKey(use) === key ? { ...use, stream } : use;
-	return withoutLooseStreams(
-		withStreams(
-			{
-				...flowsheet,
-				targets: flowsheet.targets.map(moved),
-				draws: withoutRepeats(flowsheet.draws.map(moved)),
-			},
-			[{ item: from.item, stream }],
-		),
-	);
-}
-
 /** Whether `a` and `b` connect the same Process and Stream. */
 function isSame(a: Connection, b: Connection): boolean {
 	return a.process === b.process && streamKey(a) === streamKey(b);
-}
-
-/** `connections` with only the first of any that connect the same Process and Stream. */
-function withoutRepeats(connections: Connection[]): Connection[] {
-	return connections.filter(
-		(connection, i) =>
-			connections.findIndex((other) => isSame(other, connection)) === i,
-	);
 }
 
 /** A change to a Flowsheet. */
@@ -1301,7 +1248,7 @@ export function withoutLooseStreams(flowsheet: Flowsheet): Flowsheet {
 }
 
 /** The Streams of `item` in `streams`, by number. */
-export function streamsOfItem(streams: Stream[], item: ItemId): Stream[] {
+function streamsOfItem(streams: Stream[], item: ItemId): Stream[] {
 	return streams
 		.filter((stream) => stream.item === item)
 		.sort((a, b) => a.stream - b.stream);
