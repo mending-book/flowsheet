@@ -13,7 +13,7 @@ import {
 	useContext,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { Bundle, Flowsheet, ItemId } from "../bundle";
+import type { Bundle, Flowsheet, ItemId, MakingPlace } from "../bundle";
 import { formatAmount } from "../format";
 import type { Fraction } from "../fraction";
 import { BullseyeGlyph, RemoveGlyph } from "../glyphs";
@@ -29,6 +29,7 @@ import {
 	type Port,
 	pillPorts,
 	type Row,
+	takesLines,
 } from "./graph";
 import {
 	cardHeaderHeight,
@@ -99,8 +100,8 @@ export interface Editing {
 	drag: Drag | null;
 	/** Removes what is selected, asking first where removing it asks. */
 	removeSelected: () => void;
-	/** Shows the Recipes that make what `tag` gathers, under the tag, which is at `anchor` on the screen. */
-	openMake: (tag: NodeOf<"gather">, anchor: DOMRect) => void;
+	/** Shows the Recipes that make what a GATHER tag gathers at `place`, under the tag, which is at `anchor` on the screen. */
+	openMake: (place: MakingPlace, anchor: DOMRect) => void;
 }
 
 export const EditingContext = createContext<Editing>({
@@ -159,7 +160,7 @@ function ProcessCard({ node, bundle, flowsheet }: BoxProps<"process">) {
 	const { t } = useTranslation();
 	const { editable, selected, drag, removeSelected } =
 		useContext(EditingContext);
-	const { iconOf } = useItemText(bundle.items);
+	const { iconOf } = useItemText(bundle.items, bundle.tags);
 	const { runsText, processName } = useResultText(bundle, flowsheet);
 	const { id, index, machine, runs, ingredients, outputs } = node;
 	const opacity = useShown(id);
@@ -181,10 +182,8 @@ function ProcessCard({ node, bundle, flowsheet }: BoxProps<"process">) {
 				id={row.port}
 				type={type}
 				y={y}
-				color={
-					row.invalid ? "var(--color-danger-line)" : iconOf(row.item).color
-				}
-				connectable={editable && !row.invalid}
+				color={row.invalid ? "var(--color-danger-line)" : iconOf(row).color}
+				connectable={editable && takesLines(row)}
 				opacity={opacity}
 			>
 				{dropPort === row.port && (
@@ -257,9 +256,10 @@ function ProcessCard({ node, bundle, flowsheet }: BoxProps<"process">) {
 }
 
 /**
- * A row's Item and how much of it, such as "**2** Oak Log": an Ingredient's
- * at the left, an Output's at the right with its icon after it. A row only an
- * invalid connection has shows its Item in red, without an amount.
+ * A row's Item or Tag and how much of it, such as "**2** Oak Log": an
+ * Ingredient's at the left, an Output's at the right with its icon after it. A
+ * row only an invalid connection has shows its Item or Tag in red, without an
+ * amount.
  */
 function RowText({
 	row,
@@ -268,9 +268,9 @@ function RowText({
 	flowsheet,
 }: { row: Row; side: "in" | "out" } & Drawn) {
 	const { t } = useTranslation();
-	const { nameOf, iconOf } = useItemText(bundle.items);
+	const { nameOf, iconOf } = useItemText(bundle.items, bundle.tags);
 	const { quantityText } = useResultText(bundle, flowsheet);
-	const name = nameOf(row.item);
+	const name = nameOf(row);
 	return (
 		<div
 			className={`flex items-center gap-[5px] text-xs whitespace-nowrap ${
@@ -278,12 +278,10 @@ function RowText({
 			} ${row.invalid ? "text-danger" : "text-ink-soft"}`}
 			style={{ height: rowHeight }}
 		>
-			<IconTile icon={iconOf(row.item)} size={16} />
+			<IconTile icon={iconOf(row)} size={16} />
 			<span className="flex gap-1">
 				{!row.invalid && (
-					<span className="font-bold">
-						{quantityText(row.item, row.amount)}
-					</span>
+					<span className="font-bold">{quantityText(row, row.amount)}</span>
 				)}
 				<span>{name}</span>
 				{/* Why it is red, for screen readers. */}
@@ -654,41 +652,41 @@ function StreamTip({ node, bundle, flowsheet }: BoxProps<"stream">) {
 }
 
 /**
- * What the player gathers: a GATHER tag with its Item's icon and amount.
- * Clicking it shows the Recipes that make its Item, unless the graph is only
- * read, where it is just a tag.
+ * What the player gathers: a GATHER tag with the icon of its Item or Tag, and
+ * the amount. Clicking it shows the Recipes that make its Item, unless it
+ * gathers a Tag or the graph is only read, where it is just a tag.
  */
 function GatherTag({ node, bundle, flowsheet }: BoxProps<"gather">) {
 	const { t } = useTranslation();
 	const { editable, drag, openMake } = useContext(EditingContext);
-	const { nameOf, iconOf } = useItemText(bundle.items);
+	const { nameOf, iconOf } = useItemText(bundle.items, bundle.tags);
 	const { quantityText } = useResultText(bundle, flowsheet);
-	const { id, item, amount } = node;
-	const name = nameOf(item);
+	const { id, at, amount } = node;
+	const name = nameOf(node);
 	const opacity = useShown(id);
 	const look =
 		"flex items-center gap-1.5 rounded-[11px] border-[1.2px] border-gather-border bg-gather-soft pr-1.5 pl-[5px]";
 	const size = { minWidth: tagSize.width, height: tagSize.height };
 	const content = (
 		<>
-			<IconTile icon={iconOf(item)} size={16} />
+			<IconTile icon={iconOf(node)} size={16} />
 			<span className="text-[9.5px] font-bold tracking-[0.04em] text-gather-ink">
 				{t("graph.gather")}
 			</span>
 			<span className="sr-only">{name}</span>
 			<span className="ml-auto text-[11.5px] font-bold text-ink">
-				{quantityText(item, amount)}
+				{quantityText(node, amount)}
 			</span>
 		</>
 	);
 	return (
 		<div className="transition-opacity" style={{ opacity }}>
-			{editable ? (
+			{editable && "item" in at ? (
 				<button
 					type="button"
 					onClick={(event) => {
 						event.stopPropagation();
-						openMake(node, event.currentTarget.getBoundingClientRect());
+						openMake(at, event.currentTarget.getBoundingClientRect());
 					}}
 					disabled={!!drag}
 					aria-haspopup="dialog"

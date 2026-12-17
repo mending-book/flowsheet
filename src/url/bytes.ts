@@ -35,3 +35,39 @@ export function fromBase64Url(text: string): Uint8Array<ArrayBuffer> {
 	const binary = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
 	return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 }
+
+/**
+ * `numbers`, whole numbers of 0 or above, as bytes: each in base 128, its
+ * lowest digit first, with 128 added to every digit but its last. A number
+ * below 128 is one byte.
+ */
+export function numbersToBytes(numbers: number[]): number[] {
+	return numbers.flatMap((number) => {
+		const digits: number[] = [];
+		// A bit shift would cut a number down to 32 bits.
+		let rest = number;
+		while (rest >= 128) {
+			digits.push((rest % 128) + 128);
+			rest = Math.floor(rest / 128);
+		}
+		return [...digits, rest];
+	});
+}
+
+/** Reads the numbers `numbersToBytes` wrote. Throws when `bytes` isn't whole numbers JavaScript can hold exactly. */
+export function bytesToNumbers(bytes: Uint8Array): number[] {
+	const numbers: number[] = [];
+	let number = 0;
+	let digit = 1;
+	for (const byte of bytes) {
+		number += (byte % 128) * digit;
+		digit *= 128;
+		if (byte >= 128) continue;
+		if (!Number.isSafeInteger(number)) throw new Error("A number is too large");
+		numbers.push(number);
+		number = 0;
+		digit = 1;
+	}
+	if (digit !== 1) throw new Error("The last number is cut off");
+	return numbers;
+}

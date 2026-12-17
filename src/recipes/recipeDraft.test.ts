@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Item } from "../bundle";
-import { log, planks, stick } from "../testing/woodworking";
+import { log, planks, planksTag, stick } from "../testing/woodworking";
 import {
 	type IngredientRow,
 	itemChoices,
@@ -49,6 +49,27 @@ describe("recipeFromDraft", () => {
 			recipe: {
 				machine: "Sawmill",
 				ingredients: [{ item: log, amount: 1 }],
+				outputs: [{ item: planks, amount: 6 }],
+			},
+			newItems: [],
+		});
+	});
+
+	it("keeps an Ingredient that is a Tag, with the amount the player changes", () => {
+		const draft = sawmill({
+			ingredients: [
+				ingredient(coal, "1"),
+				{ item: { tag: planksTag.id }, amount: "3" },
+				{ item: { tag: planksTag.id }, amount: "0" },
+			],
+		});
+		expect(recipeFromDraft(items, draft)).toEqual({
+			recipe: {
+				machine: "Sawmill",
+				ingredients: [
+					{ item: coal, amount: 1 },
+					{ tag: planksTag.id, amount: 3 },
+				],
 				outputs: [{ item: planks, amount: 6 }],
 			},
 			newItems: [],

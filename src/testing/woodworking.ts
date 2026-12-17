@@ -7,6 +7,8 @@ import {
 	type ItemId,
 	type Recipe,
 	streamKey,
+	type Tag,
+	type TagId,
 	type Target,
 } from "../bundle";
 import { Fraction } from "../fraction";
@@ -49,8 +51,37 @@ export const woodworking = [
 ];
 export const [makePlanks, makeSticks, makePickaxe, makeSword] = [0, 1, 2, 3];
 
+export const spruceLog = "minecraft:spruce_log";
+export const sprucePlanks = "minecraft:spruce_planks";
+
+/** Oak Planks and Spruce Planks, which stand in for each other. */
+export const planksTag: Tag = {
+	id: "#minecraft:planks",
+	name: "Planks",
+	unit: "pieces",
+	items: [planks, sprucePlanks],
+};
+
+/** Sticks from any Planks, and both Planks from their Logs, each Recipe at the index named below. */
+export const anyPlanks: Recipe[] = [
+	{
+		machine: "Crafting Table",
+		ingredients: [{ tag: planksTag.id, amount: 2 }],
+		outputs: [{ item: stick, amount: 4 }],
+	},
+	crafting([[log, 1]], [[planks, 4]]),
+	crafting([[spruceLog, 1]], [[sprucePlanks, 4]]),
+];
+export const [sticksFromAny, planksFromOak, planksFromSpruce] = [0, 1, 2];
+
 /** A Stream, written as its Item and its number among that Item's Streams. */
 export type StreamTuple = [ItemId, number];
+
+/**
+ * A Stream an Ingredient draws from, written as the Stream is, then the Tag
+ * the Ingredient is of, if it is one.
+ */
+export type DrawTuple = [...StreamTuple, TagId?];
 
 /** A Target of `amount` that draws from `stream`. */
 export function target(
@@ -68,7 +99,7 @@ export function target(
 export interface ProcessSketch {
 	/** The index of its Recipe. */
 	recipe: number;
-	draws: StreamTuple[];
+	draws: DrawTuple[];
 	puts: StreamTuple[];
 }
 
@@ -81,7 +112,7 @@ export interface ProcessSketch {
 export function fills(
 	recipe: number,
 	put: StreamTuple,
-	draws: StreamTuple[],
+	draws: DrawTuple[],
 ): ProcessSketch {
 	return { recipe, draws, puts: [put] };
 }
@@ -89,7 +120,7 @@ export function fills(
 /** A Process of the Recipe at index `recipe` that draws from `draws` and puts into `puts`. */
 export function process(
 	recipe: number,
-	draws: StreamTuple[],
+	draws: DrawTuple[],
 	puts: StreamTuple[],
 ): ProcessSketch {
 	return { recipe, draws, puts };
@@ -108,12 +139,17 @@ export type FlowsheetSketch = Partial<
  */
 export function flowsheetOf(sketch: FlowsheetSketch): Flowsheet {
 	const { processes = [], targets = [], ...rest } = sketch;
-	const connections = (way: "draws" | "puts") =>
-		processes.flatMap((process, index) =>
-			process[way].map(([item, stream]) => ({ process: index, item, stream })),
-		);
-	const draws = connections("draws");
-	const puts = connections("puts");
+	const draws = processes.flatMap((sketched, process) =>
+		sketched.draws.map(([item, stream, tag]) => ({
+			process,
+			item,
+			stream,
+			...(tag !== undefined && { tag }),
+		})),
+	);
+	const puts = processes.flatMap((sketched, process) =>
+		sketched.puts.map(([item, stream]) => ({ process, item, stream })),
+	);
 	const named = [
 		...targets,
 		...processes.flatMap((_, index) =>
@@ -140,11 +176,15 @@ export function flowsheetOf(sketch: FlowsheetSketch): Flowsheet {
 }
 
 /**
- * A Bundle of `recipes` whose one Flowsheet is the one `sketch` describes, in
- * total mode unless it says otherwise.
+ * A Bundle of `recipes` and `tags` whose one Flowsheet is the one `sketch`
+ * describes, in total mode unless it says otherwise.
  */
-export function bundleOf(recipes: Recipe[], sketch: FlowsheetSketch): Bundle {
-	const bundle = recipes.reduce(addRecipe, emptyBundle);
+export function bundleOf(
+	recipes: Recipe[],
+	sketch: FlowsheetSketch,
+	tags: Tag[] = [],
+): Bundle {
+	const bundle = recipes.reduce(addRecipe, { ...emptyBundle, tags });
 	return { ...bundle, flowsheets: [flowsheetOf(sketch)] };
 }
 
@@ -240,5 +280,25 @@ export const finishedWoodenTools: FlowsheetSketch = {
 		),
 		fills(makeSticks, [stick, 1], [[planks, 1]]),
 		fills(makePlanks, [planks, 1], []),
+	],
+};
+
+/**
+ * 16 Sticks from any Planks, drawn from a Stream of Oak Planks and one of
+ * Spruce Planks, each made from its Logs. Its Recipes are `anyPlanks`.
+ */
+export const sticksFromBoth: FlowsheetSketch = {
+	targets: [target([stick, 1], 16)],
+	processes: [
+		fills(
+			sticksFromAny,
+			[stick, 1],
+			[
+				[planks, 1, planksTag.id],
+				[sprucePlanks, 1, planksTag.id],
+			],
+		),
+		fills(planksFromOak, [planks, 1], []),
+		fills(planksFromSpruce, [sprucePlanks, 1], []),
 	],
 };

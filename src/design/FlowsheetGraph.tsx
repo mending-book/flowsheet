@@ -32,11 +32,10 @@ import {
 	disconnect,
 	type Flowsheet,
 	gatherIngredient,
-	type InputPlace,
+	type ItemId,
 	type MakingPlace,
 	newStream,
 	outputItems,
-	type ProcessIngredient,
 	removeTargetsOf,
 	setOutputStream,
 } from "../bundle";
@@ -60,7 +59,6 @@ import {
 	faded,
 	LightingContext,
 	NodeBox,
-	type NodeOf,
 	RemoveMark,
 } from "./GraphNodes";
 import {
@@ -131,8 +129,11 @@ type Menu = {
 	/** The line dropped, from its port to where it was dropped, in the frame, if one opened the menu. */
 	line: { from: Point; to: Point } | null;
 } & (
-	| { kind: "make"; input: InputPlace }
-	| { kind: "ingredient" | "output"; place: ProcessIngredient }
+	| { kind: "make"; input: MakingPlace }
+	| {
+			kind: "ingredient" | "output";
+			place: { process: number; item: ItemId };
+	  }
 );
 
 const nodeTypes = { box: NodeBox };
@@ -176,7 +177,7 @@ export function FlowsheetGraph(props: GraphProps) {
 function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	const editable = actions !== null;
 	const { t } = useTranslation();
-	const { iconOf, nameOf } = useItemText(bundle.items);
+	const { iconOf, nameOf } = useItemText(bundle.items, bundle.tags);
 	const { processName } = useResultText(bundle, flowsheet);
 	const { sizes, onNodesChange } = useMeasuredSizes();
 	const { layout, fits } = useLayout(graph, sizes);
@@ -254,10 +255,10 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	 * a Stream of that Item, which it doesn't name, as the player never sees a
 	 * Stream's number.
 	 */
-	const lineName = ({ from, to, item }: GraphEdge) => {
-		const source = nodeById.get(from.node);
-		const target = nodeById.get(to.node);
-		const named = { item: nameOf(item) };
+	const lineName = (edge: GraphEdge) => {
+		const source = nodeById.get(edge.from.node);
+		const target = nodeById.get(edge.to.node);
+		const named = { item: nameOf(edge) };
 		if (source?.kind === "process") {
 			return t("graph.lineFrom", {
 				...named,
@@ -331,13 +332,13 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 		height: rect.height,
 	});
 
-	const openMake = (tag: NodeOf<"gather">, anchor: DOMRect) => {
+	const openMake = (input: MakingPlace, anchor: DOMRect) => {
 		const rect = frameRect();
 		if (!rect) return;
 		select(null);
 		setMenu({
 			kind: "make",
-			input: tag.at,
+			input,
 			at: {
 				x: anchor.left - rect.left,
 				top: anchor.top - rect.top,
@@ -470,7 +471,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 		};
 	});
 	const edges = graph.edges.map((edge): FlowEdge => {
-		const { id, from, to, item, invalid, connection } = edge;
+		const { id, from, to, invalid, connection } = edge;
 		const route = layout?.edges.get(id) ?? [];
 		return {
 			id,
@@ -483,7 +484,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 			ariaLabel: lineName(edge),
 			data: {
 				route,
-				color: iconOf(item).color,
+				color: iconOf(edge).color,
 				tag: tags.get(from.node) ?? tags.get(to.node) ?? null,
 				invalid,
 				removable: editable && connection !== null,
@@ -638,7 +639,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 										onGather={() => {
 											closeMenu();
 											actions.reconnect((flowsheet) =>
-												gatherIngredient(flowsheet, menu.place),
+												gatherIngredient(bundle.tags, flowsheet, menu.place),
 											);
 										}}
 									/>
@@ -703,6 +704,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 										recipe={null}
 										starts={{ makes: newRecipeFor.item }}
 										items={bundle.items}
+										tags={bundle.tags}
 										onSave={(saved) => {
 											closeNewRecipe();
 											actions.makeWithNewRecipe(newRecipeFor, saved);

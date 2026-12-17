@@ -1,5 +1,6 @@
 import { type Bundle, emptyBundle } from "../bundle";
-import { decodeV1, encodeV1 } from "./v1";
+import { decodeV1 } from "./v1";
+import { decodeV2, encodeV2 } from "./v2";
 
 /** A URL fragment that the app can't decode into a Bundle. */
 export class DecodeError extends Error {
@@ -7,14 +8,15 @@ export class DecodeError extends Error {
 }
 
 /** The URL format version the app writes. */
-const currentVersion = "1";
+const currentVersion = "2";
 
 /**
  * One decoder per URL format version, each turning its format into the
  * current Bundle (ADR-0004).
  */
 const decoders = new Map<string, (payload: string) => Promise<Bundle>>([
-	[currentVersion, decodeV1],
+	["1", decodeV1],
+	["2", decodeV2],
 ]);
 
 /**
@@ -22,7 +24,7 @@ const decoders = new Map<string, (payload: string) => Promise<Bundle>>([
  * version, a `.`, then the Bundle in that format version.
  */
 export async function encodeBundle(bundle: Bundle): Promise<string> {
-	return `${currentVersion}.${await encodeV1(bundle)}`;
+	return `${currentVersion}.${await encodeV2(bundle)}`;
 }
 
 /**

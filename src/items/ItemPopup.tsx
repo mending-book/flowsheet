@@ -11,6 +11,7 @@ import {
 	displayName,
 	type Item,
 	type ItemId,
+	type ItemOrTag,
 	isItemName,
 	itemIdProblem,
 	nameAndId,
@@ -21,6 +22,7 @@ import {
 	replaceRecipe,
 	setDefaultRecipe,
 	setItemUnit,
+	type Tag,
 	type Unit,
 } from "../bundle";
 import { PlusGlyph } from "../glyphs";
@@ -110,6 +112,7 @@ export function ItemPopup({
 					recipe={recipe}
 					starts={"starts" in editing ? editing.starts : undefined}
 					items={bundle.items}
+					tags={bundle.tags}
 					onSave={save}
 					onCancel={() => setEditing(null)}
 					onDelete={at === null ? undefined : () => remove(at)}
@@ -379,6 +382,7 @@ function RecipeTabs({
 									<RecipeCard
 										recipe={recipe}
 										items={bundle.items}
+										tags={bundle.tags}
 										isDefault={
 											tab === "madeBy" ? defaultIndex === index : undefined
 										}
@@ -411,30 +415,35 @@ function RecipeTabs({
 function RecipeCard({
 	recipe,
 	items,
+	tags,
 	isDefault,
 	onEdit,
 	onSetDefault,
 }: {
 	recipe: Recipe;
 	items: Item[];
+	tags: Tag[];
 	/** Whether it is the Item's Default Recipe; undefined in Used in, which doesn't say. */
 	isDefault: boolean | undefined;
 	onEdit: () => void;
 	onSetDefault: () => void;
 }) {
 	const { t } = useTranslation();
-	const { nameAndIdOf, iconOf, amountText, outputText } = useItemText(items);
+	const { nameAndIdOf, iconOf, amountText, outputText } = useItemText(
+		items,
+		tags,
+	);
 
-	const chips = (entries: { item: ItemId; text: string }[], label: string) => (
+	const chips = (entries: { of: ItemOrTag; text: string }[], label: string) => (
 		<ul aria-label={label} className="flex flex-wrap gap-1.5">
-			{entries.map(({ item, text }, i) => (
+			{entries.map(({ of, text }, i) => (
 				// biome-ignore lint/suspicious/noArrayIndexKey: a Recipe can list the same Item twice, and these chips keep no state.
 				<li key={i}>
 					<span
-						title={nameAndIdOf(item)}
+						title={nameAndIdOf(of)}
 						className="flex items-center gap-1.5 rounded-md border border-line bg-canvas py-0.5 pr-2 pl-0.5 text-sm"
 					>
-						<IconTile icon={iconOf(item)} size={24} />
+						<IconTile icon={iconOf(of)} size={24} />
 						{text}
 					</span>
 				</li>
@@ -464,9 +473,9 @@ function RecipeCard({
 			<div className="flex flex-wrap items-center gap-2">
 				{recipe.ingredients.length > 0 ? (
 					chips(
-						recipe.ingredients.map(({ item, amount }) => ({
-							item,
-							text: amountText(amount, item),
+						recipe.ingredients.map((ingredient) => ({
+							of: ingredient,
+							text: amountText(ingredient.amount, ingredient),
 						})),
 						t("recipe.ingredients"),
 					)
@@ -487,7 +496,7 @@ function RecipeCard({
 				</svg>
 				{chips(
 					recipe.outputs.map((output) => ({
-						item: output.item,
+						of: output,
 						text: outputText(output),
 					})),
 					t("recipe.outputs"),

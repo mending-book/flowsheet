@@ -12,6 +12,7 @@ import {
 	parseChance,
 	type Recipe,
 	searchItems,
+	type TagId,
 } from "../bundle";
 
 /**
@@ -23,14 +24,19 @@ export type NamedItem = { id: ItemId } | { newName: string };
 /** The Item a row of the Recipe editor names, or none yet. */
 export type RowItem = NamedItem | null;
 
+/** What an Ingredient row names: an Item, or a Tag the Recipe has already. */
+export type RowItemOrTag = RowItem | { tag: TagId };
+
 /** An Ingredient as the player is typing it. */
 export interface IngredientRow {
-	item: RowItem;
+	item: RowItemOrTag;
 	amount: string;
 }
 
 /** An Output as the player is typing it, with its chance in percent. */
-export interface OutputRow extends IngredientRow {
+export interface OutputRow {
+	item: RowItem;
+	amount: string;
 	chance: string;
 }
 
@@ -70,7 +76,7 @@ export type LeftOutReason = "item" | "amount" | "chance";
 
 /** A row as saving reads it: what it saves, why it is left out, or what is wrong with it. */
 type RowReading =
-	| { kept: Output }
+	| { kept: Ingredient | Output }
 	| { leftOut: LeftOutReason }
 	| { wrong: ("amount" | "chance")[] };
 
@@ -89,13 +95,13 @@ export function recipeFromDraft(
 	const idOf = newItemIds(items, rowItems(draft));
 	const newItems = new Map<ItemId, Item>();
 	const read = (rows: RowKind, drafted: (IngredientRow | OutputRow)[]) =>
-		drafted.flatMap((row, index): Output[] => {
+		drafted.flatMap((row, index): (Ingredient | Output)[] => {
 			const reading = readRow(row, idOf);
 			if ("kept" in reading) {
-				const { item } = reading.kept;
-				if (row.item && "newName" in row.item && !newItems.has(item)) {
+				if (row.item && "newName" in row.item) {
+					const id = idOf(row.item.newName);
 					const name = row.item.newName.trim();
-					newItems.set(item, { id: item, name, unit: "pieces" });
+					if (!newItems.has(id)) newItems.set(id, { id, name, unit: "pieces" });
 				}
 				return [reading.kept];
 			}
@@ -111,7 +117,8 @@ export function recipeFromDraft(
 			return [];
 		});
 	const ingredients: Ingredient[] = read("ingredients", draft.ingredients);
-	const outputs = read("outputs", draft.outputs);
+	// An Output row never names a Tag.
+	const outputs = read("outputs", draft.outputs).filter((use) => "item" in use);
 	if (draft.outputs.every((row) => leftOut(row) !== null)) {
 		problems.push({ problem: "output" });
 	}
@@ -151,7 +158,9 @@ export function newItemIds(
 
 /** The Items the rows of `draft` name, Ingredients first. */
 export function rowItems(draft: RecipeDraft): RowItem[] {
-	return [...draft.ingredients, ...draft.outputs].map(({ item }) => item);
+	return [...draft.ingredients, ...draft.outputs].flatMap(({ item }) =>
+		item && "tag" in item ? [] : [item],
+	);
 }
 
 /**
@@ -181,6 +190,7 @@ function readRow(
 		...(chance === null ? (["chance"] as const) : []),
 	];
 	if (amount === null || chance === null) return { wrong };
+	if ("tag" in item) return { kept: { tag: item.tag, amount } };
 	const id = "id" in item ? item.id : idOf(item.newName);
 	return {
 		kept:

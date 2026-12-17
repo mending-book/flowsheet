@@ -13,20 +13,30 @@ import {
 	type ProcessFix,
 	type RateUnit,
 	type Recipe,
+	removeItemFromTag,
 	replaceRecipe,
 	setDefaultRecipe,
 	setItemUnit,
+	type Tag,
 } from "../bundle";
 import { Fraction } from "../fraction";
 import { type StreamAmount, solve } from "../solver/solve";
 import {
+	anyPlanks,
 	bundleOf,
 	fills,
 	flowsheetOf,
+	log,
 	makePickaxe,
 	pickaxe,
 	pickaxeFlowsheet,
+	planks,
+	planksTag,
 	process,
+	spruceLog,
+	sprucePlanks,
+	stick,
+	sticksFromBoth,
 	target,
 	woodworking,
 } from "../testing/woodworking";
@@ -52,6 +62,7 @@ const brass: Bundle = {
 		{ id: "create:zinc_ingot", name: "", unit: "pieces" },
 		{ id: "create:brass_ingot", name: "Brass Ingot", unit: "pieces" },
 	],
+	tags: [],
 	recipes: [mixing],
 	flowsheets: [],
 };
@@ -69,7 +80,7 @@ async function roundTrip(bundle: Bundle): Promise<Bundle> {
 
 /** A Bundle of `count` smelting Recipes, `ore_0` → `ingot_0` and so on. */
 function smeltery(count: number): Bundle {
-	const bundle: Bundle = { name: "", items: [], recipes: [], flowsheets: [] };
+	const bundle: Bundle = { ...emptyBundle, items: [], recipes: [] };
 	for (let i = 0; i < count; i++) {
 		bundle.items.push(
 			{ id: `test:ore_${i}`, name: `Ore ${i}`, unit: "pieces" },
@@ -108,18 +119,135 @@ describe("URL fragment", () => {
 		expect(await roundTrip(named)).toEqual(named);
 	});
 
-	it("writes a Bundle's name, and leaves it off while the Bundle is unnamed", async () => {
-		const named = await readVersion1(
-			await encodeBundle({ ...brass, name: "Wooden tools" }),
+	it("keeps the Tags, the Ingredients that are Tags, and which Ingredient each draw is for", async () => {
+		const fuel: Tag = {
+			id: "#fuel",
+			name: "연료",
+			unit: "mB",
+			items: [spruceLog, log, stick],
+		};
+		const empty: Tag = {
+			id: "#c:ores/tin",
+			name: "",
+			unit: "pieces",
+			items: [],
+		};
+		const tagged = bundleOf(
+			[
+				...anyPlanks,
+				{
+					machine: "Barrel",
+					ingredients: [
+						{ item: planks, amount: 6 },
+						{ tag: fuel.id, amount: 250 },
+						{ tag: planksTag.id, amount: 2 },
+					],
+					outputs: [{ item: "minecraft:barrel", amount: 1 }],
+				},
+			],
+			{
+				targets: [target([stick, 1], 16), target(["minecraft:barrel", 1], 1)],
+				processes: [
+					fills(
+						3,
+						["minecraft:barrel", 1],
+						[
+							[planks, 1],
+							[planks, 1, planksTag.id],
+							[sprucePlanks, 1, planksTag.id],
+						],
+					),
+					...(sticksFromBoth.processes ?? []),
+				],
+			},
+			[planksTag, fuel, empty],
 		);
-		const unnamed = await readVersion1(await encodeBundle(brass));
-		expect(JSON.parse(named).name).toBe("Wooden tools");
-		expect(JSON.parse(unnamed)).not.toHaveProperty("name");
+
+		expect(await roundTrip(tagged)).toEqual(tagged);
+	});
+
+	it("keeps a draw whose Item has left its Tag, which carries nothing", async () => {
+		const changed = removeItemFromTag(
+			bundleOf(anyPlanks, sticksFromBoth, [planksTag]),
+			planksTag.id,
+			sprucePlanks,
+		);
+
+		expect(changed.flowsheets[0]?.draws).toContainEqual({
+			process: 0,
+			item: sprucePlanks,
+			stream: 1,
+			tag: planksTag.id,
+		});
+		expect(await roundTrip(changed)).toEqual(changed);
+	});
+
+	it("tells a name that can be made from the ID from no name and from any other", async () => {
+		const names = [
+			["minecraft:oak_planks", "Oak Planks"],
+			["minecraft:oak_log", ""],
+			["minecraft:stick", "stick"],
+			["create:crushed_raw_iron", "Crushed Raw Iron "],
+			["mekanism:block/élan_vital", "élan Vital"],
+			["mekanism:block/œuvre", "Œuvre"],
+			["test:", ""],
+			["iron__Ingot_2", "Iron  Ingot 2"],
+			["#minecraft:planks", "Planks"],
+		];
+		const named: Bundle = {
+			...emptyBundle,
+			items: names.map(([id = "", name = ""]) => ({
+				id,
+				name,
+				unit: "pieces",
+			})),
+			tags: names
+				.map(([id = "", name = ""]) => ({ id: `#${id}`, name }))
+				.map((tag) => ({ ...tag, unit: "pieces", items: [] })),
+		};
+
+		expect(await roundTrip(named)).toEqual(named);
+	});
+
+	it("keeps any text as it is, and any size of number", async () => {
+		const odd = '\u0000\n"\\\ud83d 🔶';
+		const { MAX_SAFE_INTEGER: huge } = Number;
+		const amount = Fraction.of(huge)
+			.times(Fraction.of(huge))
+			.dividedBy(Fraction.of(7));
+		const item = `item ${odd}`;
+		const tag = `#tag ${odd}`;
+		const strange: Bundle = {
+			name: `bundle ${odd}`,
+			items: [{ id: item, name: `name ${odd}`, unit: "mB", chosenRecipe: 0 }],
+			tags: [{ id: tag, name: `tag name ${odd}`, unit: "mB", items: [item] }],
+			recipes: [
+				{
+					machine: `machine ${odd}`,
+					ingredients: [{ tag, amount: huge }],
+					outputs: [{ item, amount: huge, chance: 33.333333 }],
+				},
+			],
+			flowsheets: [
+				{
+					...emptyFlowsheet,
+					name: `flowsheet ${odd}`,
+					mode: "rate",
+					rateUnit: "hour",
+					streams: [{ item, stream: huge, fixed: amount }],
+					targets: [{ item, stream: huge, amount }],
+					processes: [{ recipe: 0, fixed: { output: item, rate: amount } }],
+					draws: [{ process: 0, item, stream: huge, tag }],
+					puts: [{ process: 0, item, stream: huge }],
+				},
+			],
+		};
+
+		expect(await roundTrip(strange)).toEqual(strange);
 	});
 
 	it("keeps an empty Bundle", async () => {
-		const empty: Bundle = { name: "", items: [], recipes: [], flowsheets: [] };
-		expect(await roundTrip(empty)).toEqual(empty);
+		expect(await roundTrip(emptyBundle)).toEqual(emptyBundle);
 	});
 
 	it("keeps display names in Korean", async () => {
@@ -146,6 +274,7 @@ describe("URL fragment", () => {
 				{ id: "raw_iron", name: "Raw Iron", unit: "pieces" },
 				{ id: "Iron Ingot", name: "", unit: "pieces" },
 			],
+			tags: [],
 			recipes: [
 				{
 					machine: "Furnace",
@@ -174,6 +303,7 @@ describe("URL fragment", () => {
 				{ id: "create:andesite_alloy", name: "안산암 합금", unit: "pieces" },
 				{ id: "minecraft:iron_nugget", name: "", unit: "pieces" },
 			],
+			tags: [],
 			recipes: brass.recipes,
 			flowsheets: [],
 		};
@@ -261,32 +391,6 @@ describe("URL fragment", () => {
 		it("keeps the fixed amounts of Streams and Processes, in total and in rate mode", async () => {
 			expect(await roundTrip(planned)).toEqual(planned);
 		});
-
-		it("writes a Stream's fixed amount after its number, and a Process's after its Recipe, followed by the Output's Item in rate mode", async () => {
-			const json = JSON.parse(await readVersion1(await encodeBundle(planned)));
-			const entries = (flowsheet: number) =>
-				json.flowsheets[flowsheet].slice(1, 4);
-			expect(entries(0)).toEqual([
-				[
-					[2, 1, "70"],
-					[0, 1],
-					[1, 1],
-				],
-				[[0, "64"]],
-				[[0, "36"]],
-			]);
-			// Brass Ingots, Item 2, at 5/2 per minute
-			expect(entries(1)[2]).toEqual([[0, "5/2", 2]]);
-			expect(entries(3)).toEqual([
-				[
-					[2, 1],
-					[0, 1],
-					[1, 1],
-				],
-				[[0, "64"]],
-				[[0]],
-			]);
-		});
 	});
 
 	it("keeps separate Streams of the same Item", async () => {
@@ -351,6 +455,7 @@ describe("URL fragment", () => {
 				name: "",
 				unit: "pieces",
 			})),
+			tags: [],
 			recipes,
 			flowsheets: [
 				flowsheetOf({
@@ -436,6 +541,7 @@ describe("URL fragment", () => {
 				name: "",
 				unit: "pieces",
 			})),
+			tags: [],
 			recipes,
 			flowsheets: [
 				flowsheetOf({
@@ -567,16 +673,6 @@ describe("URL fragment", () => {
 		expect(await roundTrip(chosen)).toEqual(chosen);
 	});
 
-	it("writes an Item's Default Recipe after its unit, with null for pieces", async () => {
-		const json = await readVersion1(await encodeBundle(chosenRecipes()));
-		expect(JSON.parse(json).items).toEqual([
-			["minecraft:copper_ingot", "Copper Ingot"],
-			["create:zinc_ingot", ""],
-			["create:brass_ingot", "Brass Ingot", null, 1],
-			["tconstruct:molten_brass", "", "mB", 2],
-		]);
-	});
-
 	it("keeps Chance Outputs and the Items counted in mB", async () => {
 		const washing: Bundle = {
 			name: "",
@@ -586,6 +682,7 @@ describe("URL fragment", () => {
 				{ id: "minecraft:iron_nugget", name: "", unit: "pieces" },
 				{ id: "minecraft:water", name: "물", unit: "mB" },
 			],
+			tags: [],
 			recipes: [
 				{
 					machine: "Bulk Washing",
@@ -650,29 +747,18 @@ describe("URL fragment", () => {
 	});
 
 	it("starts with the format version, followed by URL-safe text", async () => {
-		expect(await encodeBundle(brass)).toMatch(/^1\.[A-Za-z0-9_-]+$/);
+		expect(await encodeBundle(brass)).toMatch(/^2\.[A-Za-z0-9_-]+$/);
 	});
 
 	it("is empty for a URL without a Bundle, which opens an empty one", async () => {
 		expect(await decodeBundle("")).toEqual(emptyBundle);
-	});
-
-	it("lists each Item ID once, however many Recipes use it", async () => {
-		const reused: Bundle = {
-			...brass,
-			recipes: [brass.recipes[0], brass.recipes[0], brass.recipes[0]].filter(
-				(recipe) => recipe !== undefined,
-			),
-		};
-		const json = await readVersion1(await encodeBundle(reused));
-		expect(json.split("minecraft:copper_ingot")).toHaveLength(2);
 	});
 });
 
 describe("decoding a URL fragment that isn't a Bundle", () => {
 	it.each([
 		["no format version", "q1YKzSvJLMlJVbJSUoJJGRgYGAEA"],
-		["a format version the app doesn't have", "2.q1YKzSvJLMlJVbJSUoJJGRgYGAEA"],
+		["a format version the app doesn't have", "0.q1YKzSvJLMlJVbJSUoJJGRgYGAEA"],
 		["text that isn't base64url", "1.q1YKzSvJ!LMlJVbJSUoJJGRgYGAEA"],
 		["data that isn't raw DEFLATE", "1.________"],
 	])("fails with %s", async (_, fragment) => {
@@ -709,6 +795,7 @@ describe("decoding a URL fragment that isn't a Bundle", () => {
 				{ id: "minecraft:log", name: "", unit: "pieces" },
 				{ id: "minecraft:planks", name: "", unit: "pieces" },
 			],
+			tags: [],
 			recipes: [
 				{
 					machine: "Crafting Table",
@@ -1139,22 +1226,6 @@ async function version1(json: unknown): Promise<string> {
 	const bytes = new Uint8Array(await new Response(compressed).arrayBuffer());
 	const base64 = btoa(String.fromCharCode(...bytes));
 	return `1.${base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
-}
-
-/**
- * Reads the JSON inside a format-version-1 fragment the way ADR-0005 describes
- * it: base64url, then raw DEFLATE.
- */
-async function readVersion1(fragment: string): Promise<string> {
-	const base64 = fragment
-		.replace(/^1\./, "")
-		.replace(/-/g, "+")
-		.replace(/_/g, "/");
-	const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
-	const json = new Blob([bytes])
-		.stream()
-		.pipeThrough(new DecompressionStream("deflate-raw"));
-	return new Response(json).text();
 }
 
 describe("a URL made before Ingredients could be gathered (ADR-0010)", () => {

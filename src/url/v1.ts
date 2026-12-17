@@ -22,19 +22,20 @@ import {
 	withoutLooseStreams,
 } from "../bundle";
 import { Fraction } from "../fraction";
-import { deflateRaw, fromBase64Url, inflateRaw, toBase64Url } from "./bytes";
+import { fromBase64Url, inflateRaw } from "./bytes";
 
 /**
  * URL format version 1, frozen (ADR-0004): the compact JSON form below,
  * compressed with raw DEFLATE (ADR-0005), written as base64url. The fragments
- * in `v1Samples.test.ts` must keep opening as the Bundles beside them.
+ * in `v1Samples.test.ts` must keep opening as the Bundles beside them. The app
+ * writes version 2 now, so it only reads this one.
  *
  * Each Item ID is listed once, and Recipes and Flowsheets refer to Items by
  * their index in that list. Processes refer to Recipes by their index in
  * `recipes`. Amounts that can be fractions are written as `Fraction.toString`
  * writes them, in lowest terms, such as `"3"` or `"7/2"`.
  */
-type Compact = {
+export type Compact = {
 	/**
 	 * The name the player gave the Bundle, left off while it is unnamed. A
 	 * link made before Bundles had names has none, and opens unnamed.
@@ -85,85 +86,6 @@ type Compact = {
 
 /** An Output: [Item index, amount], or [Item index, amount, chance in percent]. */
 type CompactOutput = [number, number] | [number, number, number];
-
-/** Writes `bundle` in format version 1, without the version. */
-export async function encodeV1(bundle: Bundle): Promise<string> {
-	const indexes = new Map(bundle.items.map((item, i) => [item.id, i]));
-	const indexOf = (id: ItemId) => {
-		const index = indexes.get(id);
-		if (index === undefined) throw new Error(`The Bundle has no Item ${id}`);
-		return index;
-	};
-	const compact: Compact = {
-		...(bundle.name === "" ? {} : { name: bundle.name }),
-		items: bundle.items.map(
-			({ id, name, unit, chosenRecipe }): Compact["items"][number] => {
-				const mB = unit === "mB" ? "mB" : null;
-				if (chosenRecipe !== undefined) return [id, name, mB, chosenRecipe];
-				return mB ? [id, name, mB] : [id, name];
-			},
-		),
-		recipes: bundle.recipes.map((recipe) => {
-			const ingredients = recipe.ingredients.map(
-				({ item, amount }): [number, number] => [indexOf(item), amount],
-			);
-			const outputs = recipe.outputs.map(
-				({ item, amount, chance }): CompactOutput =>
-					chance === undefined
-						? [indexOf(item), amount]
-						: [indexOf(item), amount, chance],
-			);
-			return [recipe.machine, ingredients, outputs];
-		}),
-		flowsheets: bundle.flowsheets.map((flowsheet) => {
-			const streamIndexes = new Map(
-				flowsheet.streams.map((stream, i) => [streamKey(stream), i]),
-			);
-			const streamIndexOf = (stream: Stream) => {
-				const index = streamIndexes.get(streamKey(stream));
-				if (index === undefined) {
-					throw new Error(`The Flowsheet has no Stream ${streamKey(stream)}`);
-				}
-				return index;
-			};
-			const connections = (list: Connection[]) =>
-				list.map((connection): [number, number] => [
-					connection.process,
-					streamIndexOf(connection),
-				]);
-			return [
-				flowsheet.name,
-				flowsheet.streams.map(
-					({
-						item,
-						stream,
-						fixed,
-					}): [number, number] | [number, number, string] =>
-						fixed
-							? [indexOf(item), stream, `${fixed}`]
-							: [indexOf(item), stream],
-				),
-				flowsheet.targets.map((target): [number, string] => [
-					streamIndexOf(target),
-					`${target.amount}`,
-				]),
-				flowsheet.processes.map(
-					({ recipe, fixed }): Compact["flowsheets"][number][3][number] => {
-						if (!fixed) return [recipe];
-						if ("runs" in fixed) return [recipe, `${fixed.runs}`];
-						return [recipe, `${fixed.rate}`, indexOf(fixed.output)];
-					},
-				),
-				connections(flowsheet.draws),
-				connections(flowsheet.puts),
-				flowsheet.mode,
-				flowsheet.rateUnit,
-			];
-		}),
-	};
-	const json = new TextEncoder().encode(JSON.stringify(compact));
-	return toBase64Url(await deflateRaw(json));
-}
 
 /** Reads a Bundle written in format version 1. Throws when `payload` isn't one. */
 export async function decodeV1(payload: string): Promise<Bundle> {
@@ -336,7 +258,7 @@ export async function decodeV1(payload: string): Promise<Bundle> {
 		return flowsheet;
 	});
 
-	return { name: bundleName, items, recipes, flowsheets };
+	return { name: bundleName, items, tags: [], recipes, flowsheets };
 }
 
 function fail(reason: string): never {

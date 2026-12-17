@@ -7,16 +7,19 @@ import {
 	expandItem,
 	type Flowsheet,
 	fixProcess,
-	type InputPlace,
 	type ItemId,
+	type ItemOrTag,
 	isAtIngredient,
+	type MakingPlace,
 	remakeIngredient,
+	removeItemFromTag,
 	removeProcess,
 	replaceRecipe,
 } from "../bundle";
 import { Fraction } from "../fraction";
 import { solve } from "../solver/solve";
 import {
+	anyPlanks,
 	bundleOf,
 	crafting,
 	fills,
@@ -29,9 +32,14 @@ import {
 	pickaxe,
 	pickaxeFlowsheet,
 	planks,
+	planksTag,
 	process,
 	separateSticks,
+	spruceLog,
+	sprucePlanks,
 	stick,
+	sticksFromAny,
+	sticksFromBoth,
 	sword,
 	target,
 	woodworking,
@@ -46,6 +54,7 @@ import {
 	nodeAfterEdit,
 	type Port,
 	pillPorts,
+	type Row,
 	whatMakes,
 } from "./graph";
 
@@ -56,21 +65,26 @@ function graphFor(bundle: Bundle) {
 	return flowsheetGraph(bundle, flowsheet, solve(bundle, flowsheet));
 }
 
+/** The ID of the Item or Tag `of` is of. */
+function idOf(of: ItemOrTag): string {
+	return "tag" in of ? of.tag : of.item;
+}
+
 /**
  * A node as the player reads it: a Process card named by the Items it makes,
- * a Stream pill by its Item and number, and a GATHER tag by its Item.
+ * a Stream pill by its Item and number, and a GATHER tag by its Item or Tag.
  */
 function nameOf(node: GraphNode): string {
 	switch (node.kind) {
 		case "process":
 			return `card ${node.outputs
 				.filter(({ invalid }) => !invalid)
-				.map(({ item }) => item)
+				.map(idOf)
 				.join(" + ")}`;
 		case "stream":
 			return `${node.wanted ? "target" : "pill"} ${node.item} ${node.stream}`;
 		case "gather":
-			return `gather ${node.item}`;
+			return `gather ${idOf(node)}`;
 		case "leftover":
 			return `leftover ${node.item}`;
 	}
@@ -98,7 +112,7 @@ function endAt(graph: Graph, { node, port }: Port): string {
 		(row) => row.port === port,
 	);
 	if (!row) throw new Error(`No row for port ${port} of ${node}`);
-	return `${nameOf(at)}[${row.item}]`;
+	return `${nameOf(at)}[${idOf(row)}]`;
 }
 
 /**
@@ -109,11 +123,10 @@ function drawingOf(bundle: Bundle) {
 	const graph = graphFor(bundle);
 	const name = nameOf;
 	const end = (port: Port) => endAt(graph, port);
-	const rows = (rows: { item: string; amount: unknown; invalid: boolean }[]) =>
+	const rows = (rows: Row[]) =>
 		rows
 			.map(
-				({ item, amount, invalid }) =>
-					`${amount} ${item}${invalid ? " (invalid)" : ""}`,
+				(row) => `${row.amount} ${idOf(row)}${row.invalid ? " (invalid)" : ""}`,
 			)
 			.join(" + ");
 	const shown = (node: GraphNode) => {
@@ -517,7 +530,7 @@ function rowOf(
 		(node) => node.kind === "process" && node.index === index,
 	);
 	if (card?.kind !== "process") throw new Error(`No card ${index}`);
-	const row = card[side].find((row) => row.item === item);
+	const row = card[side].find((row) => "item" in row && row.item === item);
 	if (!row) throw new Error(`No row ${item} on card ${index}`);
 	return { node: card.id, port: row.port };
 }
@@ -875,7 +888,7 @@ describe("dragging a line", () => {
 
 describe("editing the wooden tools in the graph", () => {
 	/** `bundle` with the Input at the GATHER tag `at` made with the Recipe at `recipe`, as picking it from the tag's popover does. */
-	const make = (bundle: Bundle, at: InputPlace, recipe: number) =>
+	const make = (bundle: Bundle, at: MakingPlace, recipe: number) =>
 		isAtIngredient(at)
 			? remakeIngredient(bundle, 0, at, recipe)
 			: expandItem(bundle, 0, at, recipe, {});
@@ -1248,5 +1261,72 @@ describe("a node once its Flowsheet is edited", () => {
 				removeProcess(flowsheet, 1),
 			),
 		).toBe(`pill ${stick} 1`);
+	});
+});
+
+describe("a card with an Ingredient that is a Tag", () => {
+	it("has one row for the Tag, gathered as the Tag", () => {
+		const bundle = bundleOf(
+			anyPlanks,
+			{
+				targets: [target([stick, 1], 8)],
+				processes: [fills(sticksFromAny, [stick, 1], [])],
+			},
+			[planksTag],
+		);
+
+		expect(drawingOf(bundle)).toEqual({
+			nodes: [
+				`card ${stick}: ×2, 4 ${planksTag.id} → 8 ${stick}`,
+				`gather ${planksTag.id}: 4`,
+				`target ${stick} 1: 8 wanted, 8 put in, 0 left over`,
+			],
+			lines: [
+				`card ${stick}[${stick}] → target ${stick} 1`,
+				`gather ${planksTag.id} → card ${stick}[${planksTag.id}]`,
+			],
+		});
+	});
+
+	it("is joined at that row by the lines of every Item it draws, and a line whose Item has left the Tag is invalid", () => {
+		const bundle = removeItemFromTag(
+			bundleOf(anyPlanks, sticksFromBoth, [planksTag]),
+			planksTag.id,
+			sprucePlanks,
+		);
+
+		const { nodes, lines } = drawingOf(bundle);
+
+		expect(nodes).toContain(
+			`card ${stick}: ×4, 8 ${planksTag.id} → 16 ${stick}`,
+		);
+		expect(lines).toEqual([
+			`card ${planks}[${planks}] → pill ${planks} 1`,
+			`card ${sprucePlanks}[${sprucePlanks}] → pill ${sprucePlanks} 1`,
+			`card ${stick}[${stick}] → target ${stick} 1`,
+			`gather ${log} → card ${planks}[${log}]`,
+			`gather ${spruceLog} → card ${sprucePlanks}[${spruceLog}]`,
+			`pill ${planks} 1 → card ${stick}[${planksTag.id}]`,
+			`pill ${sprucePlanks} 1 → card ${stick}[${planksTag.id}] (invalid)`,
+		]);
+	});
+
+	it("keeps a row of the Tag, carrying nothing, for the lines left once the Recipe uses an Item instead", () => {
+		const bundle = replaceRecipe(
+			bundleOf(anyPlanks, sticksFromBoth, [planksTag]),
+			sticksFromAny,
+			crafting([[planks, 2]], [[stick, 4]]),
+		);
+
+		const { nodes, lines } = drawingOf(bundle);
+
+		expect(nodes).toContain(
+			`card ${stick}: ×4, 8 ${planks} + 0 ${planksTag.id} (invalid) → 16 ${stick}`,
+		);
+		expect(lines.filter((line) => line.startsWith("pill "))).toEqual([
+			`pill ${planks} 1 → card ${stick}[${planksTag.id}] (invalid)`,
+			`pill ${planks} 1 → card ${stick}[${planks}]`,
+			`pill ${sprucePlanks} 1 → card ${stick}[${planksTag.id}] (invalid)`,
+		]);
 	});
 });
