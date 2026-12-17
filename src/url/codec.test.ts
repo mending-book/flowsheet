@@ -40,7 +40,14 @@ import {
 	target,
 	woodworking,
 } from "../testing/woodworking";
-import { DecodeError, decodeBundle, encodeBundle } from "./codec";
+import {
+	addressFragment,
+	DecodeError,
+	decodeBundle,
+	encodeBundle,
+	linkFragment,
+} from "./codec";
+import { encodeV3 } from "./v3";
 
 const copper = "minecraft:copper_ingot";
 const zinc = "create:zinc_ingot";
@@ -74,8 +81,14 @@ function decimal(text: string): Fraction {
 	return amount;
 }
 
+/**
+ * What `bundle` opens as from the address bar, which a link Copy link writes
+ * in version 3 must open as too.
+ */
 async function roundTrip(bundle: Bundle): Promise<Bundle> {
-	return decodeBundle(await encodeBundle(bundle));
+	const opened = await decodeBundle(await encodeBundle(bundle));
+	expect(await decodeBundle(`3.${encodeV3(bundle)}`)).toEqual(opened);
+	return opened;
 }
 
 /** A Bundle of `count` smelting Recipes, `ore_0` → `ingot_0` and so on. */
@@ -1326,5 +1339,58 @@ describe("a URL made before an Output could go into no Stream (ADR-0012)", () =>
 			{ item: sawdust, stream: 1, amount: Fraction.of(1) },
 		]);
 		expect(solution.outputLeftovers).toEqual([]);
+	});
+});
+
+describe("the link Copy link copies", () => {
+	it("is in version 3 when that is shorter, and opens as the Bundle in the address bar", async () => {
+		const bundle = smeltery(100);
+		const address = await encodeBundle(bundle);
+
+		const link = await linkFragment(address);
+
+		expect(link).toMatch(/^3\./);
+		expect(link.length).toBeLessThan(address.length / 2);
+		expect(await decodeBundle(link)).toEqual(bundle);
+	});
+
+	it("is in the address bar's version when version 3 can't hold the Bundle", async () => {
+		const sameRecipes: Bundle = {
+			...brass,
+			recipes: Array.from({ length: 20000 }, () => mixing),
+		};
+		const address = await encodeBundle(sameRecipes);
+
+		expect(await linkFragment(address)).toBe(address);
+	});
+
+	it("is made from a link of any version", async () => {
+		const link = await linkFragment(`3.${encodeV3(brass)}`);
+
+		expect(await decodeBundle(link)).toEqual(brass);
+	});
+});
+
+describe("the address bar after a link opens", () => {
+	it("shows a version-3 link in version 2, which opens as the same Bundle", async () => {
+		const bundle = smeltery(20);
+
+		const address = await addressFragment(`3.${encodeV3(bundle)}`);
+
+		expect(address).toBe(await encodeBundle(bundle));
+	});
+
+	it("keeps a link in another version as it is", async () => {
+		const address = await encodeBundle(brass);
+
+		expect(await addressFragment(address)).toBe(address);
+	});
+
+	it("can't show a version-3 link that was changed", async () => {
+		const link = `3.${encodeV3(brass)}`;
+
+		await expect(addressFragment(`${link.slice(0, -3)}AAA`)).rejects.toThrow(
+			DecodeError,
+		);
 	});
 });

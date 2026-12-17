@@ -353,7 +353,7 @@ export async function decodeV2(payload: string): Promise<Bundle> {
  * same as this one, so this is part of the format. Only a to z get a capital
  * letter: browsers may differ in how they write the others.
  */
-function nameFromId(id: string): string {
+export function nameFromId(id: string): string {
 	const last = id.split(/[#:/]/).at(-1) ?? "";
 	return last
 		.replace(/(^|_)[a-z]/g, (start) => start.toUpperCase())
@@ -501,7 +501,7 @@ function asIndex(list: unknown[], index: number, what: string): number {
 }
 
 /** `flowsheet`, when the app could have made it with `recipes`. */
-function asWhole(flowsheet: Flowsheet, recipes: Recipe[]): Flowsheet {
+export function asWhole(flowsheet: Flowsheet, recipes: Recipe[]): Flowsheet {
 	const { mode, streams, targets, processes, draws, puts } = flowsheet;
 	if (!areDistinct(streams.map(streamKey))) fail("A Stream is listed twice");
 	for (const connections of [draws, puts]) {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Bundle } from "../bundle";
 import { decodeBundle, encodeBundle } from "./codec";
+import { addressInWorker } from "./inWorker";
 
 export type BundleInUrl =
 	| { status: "opening" }
@@ -32,24 +33,33 @@ const rewriteInterval = 400;
 /**
  * What the URL fragment `fragment` (without the `#`) opens as: no Bundle at
  * the bare address, else the Bundle it holds, or that it can't be decoded.
+ * With it, `address`: the fragment the address bar is to show. For a link in
+ * the format version made for links, that is the same Bundle in the address
+ * bar's own version (ADR-0015), as reading such a link is slow; for any other
+ * fragment, the fragment itself. A large Bundle takes most of a second to
+ * read in that version, so it is read in a web worker.
  */
-export async function openFragment(fragment: string): Promise<BundleInUrl> {
-	if (fragment === "") return { status: "none" };
+export async function openFragment(
+	fragment: string,
+): Promise<{ state: BundleInUrl; address: string }> {
+	if (fragment === "") return { state: { status: "none" }, address: "" };
 	try {
-		const bundle = await decodeBundle(fragment);
-		return { status: "open", bundle, edited: false };
+		const address = await addressInWorker(fragment);
+		const bundle = await decodeBundle(address);
+		return { state: { status: "open", bundle, edited: false }, address };
 	} catch (error) {
 		console.error(error);
-		return { status: "undecodable" };
+		return { state: { status: "undecodable" }, address: fragment };
 	}
 }
 
 /**
  * The Bundle in the URL's `#` fragment (ADR-0002). It opens the fragment's
- * Bundle, again whenever the fragment changes, and rewrites the fragment after
- * every edit, replacing the current browser history entry instead of adding
- * one. It tells `watcher` about both, and when the URL holds no Bundle to
- * open.
+ * Bundle, again whenever the fragment changes. It rewrites the fragment after
+ * every edit, and after opening a link the address bar shows in another
+ * format version, replacing the current browser history entry instead of
+ * adding one. It tells `watcher` about openings and edits, and when the URL
+ * holds no Bundle to open.
  */
 export function useBundleInUrl(watcher: UrlWatcher): [BundleInUrl, Edit] {
 	const [state, setState] = useState<BundleInUrl>({ status: "opening" });
@@ -64,12 +74,15 @@ export function useBundleInUrl(watcher: UrlWatcher): [BundleInUrl, Edit] {
 			const attempt = ++latest;
 			const opening = location.hash.slice(1);
 			setState({ status: "opening" });
-			const opened = await openFragment(opening);
+			const { state: opened, address } = await openFragment(opening);
 			if (!active || attempt !== latest) return;
 			setState(opened);
 			if (opened.status === "open") {
-				shownFragment.current = opening;
-				watcher.opened(opening, opened.bundle);
+				if (address !== opening) {
+					history.replaceState(history.state, "", `#${address}`);
+				}
+				shownFragment.current = address;
+				watcher.opened(address, opened.bundle);
 			} else {
 				watcher.closed();
 			}
