@@ -1,20 +1,23 @@
 import {
 	addDraw,
 	type Bundle,
-	type Connection,
 	carries,
 	connectThroughStream,
+	type Draw as DrawConnection,
 	type Flowsheet,
 	type FlowsheetChange,
 	type InputPlace,
 	type ItemId,
-	ingredientItems,
+	type ItemOrTag,
+	ingredientsOf,
+	isSame,
+	itemOrTag,
 	outputItems,
-	type ProcessIngredient,
 	type ProcessOutput,
 	type Stream,
 	setOutputStream,
 	streamKey,
+	uniqueItemsOrTags,
 	type Way,
 } from "../bundle";
 import { Fraction } from "../fraction";
@@ -35,20 +38,27 @@ export interface Port {
 }
 
 /**
- * A row of a Process card: one of its Ingredients or Outputs, and how much of
- * it the Process draws or makes in all its Runs (in rate mode, per the rate
- * unit).
+ * A row of a Process card: one of its Ingredients, of an Item or a Tag, or
+ * Outputs, and how much of it the Process draws or makes in all its Runs (in
+ * rate mode, per the rate unit).
  */
-export interface Row {
-	item: ItemId;
+export type Row = ItemOrTag & {
 	amount: Fraction;
 	/** Its port's ID among the card's ports. */
 	port: string;
 	/**
-	 * Whether the row is there only for a connection to an Item the Recipe no
-	 * longer has. It carries nothing.
+	 * Whether the row is there only for a connection to an Ingredient or Output
+	 * the Recipe no longer has. It carries nothing.
 	 */
 	invalid: boolean;
+};
+
+/**
+ * Whether lines can be dragged from `row` and dropped on it: it is of an Item,
+ * not a Tag, and carries something.
+ */
+export function takesLines(row: Row): row is Extract<Row, { item: ItemId }> {
+	return "item" in row && !row.invalid;
 }
 
 /** What a Process draws from a Stream. */
@@ -90,19 +100,18 @@ export type GraphNode =
 			/** Each Process that draws from the Stream, and how much. */
 			draws: Draw[];
 	  } & StreamBalance)
-	| {
+	| ({
 			/**
-			 * What the player gathers, drawn as a GATHER tag beside the Ingredient or
-			 * the Stream it goes into. It is no node of the Flowsheet (ADR-0010),
-			 * but takes up room like one.
+			 * What the player gathers, of an Item or a Tag, drawn as a GATHER tag
+			 * beside the Ingredient or the Stream it goes into. It is no node of the
+			 * Flowsheet (ADR-0010), but takes up room like one.
 			 */
 			kind: "gather";
 			id: string;
-			item: ItemId;
 			amount: Fraction;
 			/** Where the Input enters: into a Stream, or at an Ingredient. */
 			at: InputPlace;
-	  }
+	  } & ItemOrTag)
 	| {
 			/**
 			 * What an Output that goes into no Stream leaves over, all it makes,
@@ -117,15 +126,15 @@ export type GraphNode =
 	  };
 
 /**
- * A line along which an Item flows, from a port of one node to a port of
- * another. An invalid one connects a Process to an Item its Recipe no longer
- * has, and carries nothing.
+ * A line along which an Item flows, or from the GATHER tag of a Tag, any of
+ * the Tag's, from a port of one node to a port of another. An invalid one
+ * carries nothing: its Process's Recipe no longer has the Ingredient or Output
+ * it joins, or its Item has left the Tag that Ingredient is of.
  */
-export interface GraphEdge {
+export type GraphEdge = ItemOrTag & {
 	id: string;
 	from: Port;
 	to: Port;
-	item: ItemId;
 	invalid: boolean;
 	/**
 	 * The connection the line draws between a card and a Stream, which the
@@ -133,10 +142,10 @@ export interface GraphEdge {
 	 * is no connection.
 	 */
 	connection: RemovableConnection | null;
-}
+};
 
 /** A connection of a Flowsheet, and which of its connections it is. */
-export interface RemovableConnection extends Connection {
+export interface RemovableConnection extends DrawConnection {
 	way: Way;
 }
 
@@ -167,9 +176,10 @@ function cardId(process: number): string {
 	return `process:${process}`;
 }
 
-/** The ID of the port of the row of `item` on the side `way` of a Process card. */
-function rowPort(way: Way, item: ItemId): string {
-	return `${way === "draws" ? "in" : "out"}:${item}`;
+/** The ID of the port of the row of `of` on the side `way` of a Process card. */
+function rowPort(way: Way, of: ItemOrTag): string {
+	if ("tag" in of) return `in-tag:${of.tag}`;
+	return `${way === "draws" ? "in" : "out"}:${of.item}`;
 }
 
 /**
@@ -191,12 +201,12 @@ export function flowsheetGraph(
 	const connect = (
 		from: Port,
 		to: Port,
-		item: ItemId,
+		of: ItemOrTag,
 		invalid = false,
 		connection: RemovableConnection | null = null,
 	) => {
 		const id = `${from.node}/${from.port}->${to.node}/${to.port}`;
-		edges.set(id, { id, from, to, item, invalid, connection });
+		edges.set(id, { id, from, to, ...of, invalid, connection });
 	};
 	/** The Streams to draw, by `streamKey`. */
 	const streams = new Map<string, StreamBalance>(
@@ -235,29 +245,27 @@ export function flowsheetGraph(
 		if (!result) throw new Error(`No result for Process ${index}`);
 		const { runs } = result;
 		const id = cardId(index);
-		const rows = (
+		const rows = <Of extends ItemOrTag>(
 			way: Way,
-			items: ItemId[],
-			perRun: (item: ItemId) => Fraction,
+			has: Of[],
+			perRun: (of: Of) => Fraction,
 		) => {
-			const connected = flowsheet[way]
-				.filter((connection) => connection.process === index)
-				.map(({ item }) => item);
-			/** Items connected that the Recipe no longer has. */
-			const lost = [...new Set(connected)].filter(
-				(item) => !carries(recipe, way, item),
-			);
+			const ports = new Set(has.map((of) => rowPort(way, of)));
+			/** What is connected that the Recipe no longer has. */
+			const lost = uniqueItemsOrTags(
+				flowsheet[way].filter(({ process }) => process === index),
+			).filter((of) => !ports.has(rowPort(way, of)));
 			return [
-				...items.map((item) => ({
-					item,
-					amount: runs.times(perRun(item)),
-					port: rowPort(way, item),
+				...has.map((of) => ({
+					...of,
+					amount: runs.times(perRun(of)),
+					port: rowPort(way, of),
 					invalid: false,
 				})),
-				...lost.map((item) => ({
-					item,
+				...lost.map((of) => ({
+					...of,
 					amount: Fraction.zero,
-					port: rowPort(way, item),
+					port: rowPort(way, of),
 					invalid: true,
 				})),
 			];
@@ -268,30 +276,32 @@ export function flowsheetGraph(
 			index,
 			machine: recipe.machine,
 			runs,
-			ingredients: rows("draws", ingredientItems(recipe), (item) =>
-				usedPerRun(recipe, item),
+			ingredients: rows("draws", ingredientsOf(recipe), (of) =>
+				usedPerRun(recipe, of),
 			),
-			outputs: rows("puts", outputItems(recipe), (item) =>
-				madePerRun(recipe, item),
+			outputs: rows(
+				"puts",
+				outputItems(recipe).map((item) => ({ item })),
+				({ item }) => madePerRun(recipe, item),
 			),
 		};
 	});
 
-	const card = (process: number, way: Way, item: ItemId): Port => ({
+	const card = (process: number, way: Way, of: ItemOrTag): Port => ({
 		node: cardId(process),
-		port: rowPort(way, item),
+		port: rowPort(way, of),
 	});
 	const pill = (stream: Stream, port: string): Port => ({
 		node: streamId(stream),
 		port,
 	});
-	const isInvalid = ({ process, item }: Connection, way: Way) =>
-		!carries(recipeOf(process), way, item);
+	const isInvalid = (connection: DrawConnection, way: Way) =>
+		!carries(bundle.tags, recipeOf(connection.process), way, connection);
 	for (const put of flowsheet.puts) {
 		connect(
-			card(put.process, "puts", put.item),
+			card(put.process, "puts", put),
 			pill(put, pillPorts.in),
-			put.item,
+			{ item: put.item },
 			isInvalid(put, "puts"),
 			{ way: "puts", ...put },
 		);
@@ -299,8 +309,8 @@ export function flowsheetGraph(
 	for (const draw of flowsheet.draws) {
 		connect(
 			pill(draw, pillPorts.out),
-			card(draw.process, "draws", draw.item),
-			draw.item,
+			card(draw.process, "draws", draw),
+			{ item: draw.item },
 			isInvalid(draw, "draws"),
 			{ way: "draws", ...draw },
 		);
@@ -309,20 +319,20 @@ export function flowsheetGraph(
 	const tags: GraphNode[] = [];
 	const gather = (at: InputPlace, amount: Fraction, into: Port) => {
 		const id = `gather:${into.node}/${into.port}`;
-		tags.push({ kind: "gather", id, item: at.item, amount, at });
-		connect({ node: id, port: gatherPort }, into, at.item);
+		tags.push({ kind: "gather", id, ...itemOrTag(at), amount, at });
+		connect({ node: id, port: gatherPort }, into, itemOrTag(at));
 	};
 	for (const { item, stream, amount } of solution.inputs) {
 		gather({ item, stream }, amount, pill({ item, stream }, pillPorts.in));
 	}
-	for (const { process, item, amount } of solution.gathered) {
-		gather({ process, item }, amount, card(process, "draws", item));
+	for (const { amount, ...at } of solution.gathered) {
+		gather(at, amount, card(at.process, "draws", at));
 	}
 	for (const { process, item, amount } of solution.outputLeftovers) {
-		const from = card(process, "puts", item);
+		const from = card(process, "puts", { item });
 		const id = `leftover:${from.node}/${from.port}`;
 		tags.push({ kind: "leftover", id, item, amount, at: { process, item } });
-		connect(from, { node: id, port: leftoverPort }, item);
+		connect(from, { node: id, port: leftoverPort }, { item });
 	}
 
 	/** What the Targets want out of each Stream, by `streamKey`. */
@@ -355,22 +365,23 @@ export function flowsheetGraph(
 
 /**
  * What a port of the graph is in the Flowsheet: the row of an Ingredient or an
- * Output on a Process card, or a side of a Stream's pill.
+ * Output on a Process card, of an Item, or a side of a Stream's pill.
  */
 export type PortPlace =
-	| ({ kind: "ingredient" | "output" } & ProcessIngredient)
+	| { kind: "ingredient" | "output"; process: number; item: ItemId }
 	| ({ kind: "stream"; side: "in" | "out" } & Stream);
 
 /**
  * What the port `port` of `graph` is, or null when lines are neither dragged
- * from it nor dropped on it: a GATHER tag's, or a row that carries nothing.
+ * from it nor dropped on it: a GATHER tag's, a Tag's row, or a row that
+ * carries nothing.
  */
 export function placeOf(graph: Graph, { node, port }: Port): PortPlace | null {
 	const at = graph.nodes.find(({ id }) => id === node);
 	switch (at?.kind) {
 		case "process": {
 			const row = (rows: Row[]) =>
-				rows.find((row) => row.port === port && !row.invalid);
+				rows.filter(takesLines).find((row) => row.port === port);
 			const ingredient = row(at.ingredients);
 			if (ingredient) {
 				return { kind: "ingredient", process: at.index, item: ingredient.item };
@@ -463,15 +474,10 @@ export function dropAt(graph: Graph, from: Port, at: LetGo): Drop | null {
 }
 
 /** Whether `graph` draws a line for `connection`. */
-function hasLine(
-	graph: Graph,
-	{ way, process, ...stream }: RemovableConnection,
-): boolean {
+function hasLine(graph: Graph, connection: RemovableConnection): boolean {
 	return graph.edges.some(
-		({ connection }) =>
-			connection?.way === way &&
-			connection.process === process &&
-			streamKey(connection) === streamKey(stream),
+		({ connection: drawn }) =>
+			drawn?.way === connection.way && isSame(drawn, connection),
 	);
 }
 
@@ -542,17 +548,17 @@ function lineOnto(
 }
 
 /**
- * The row of `item` on `card`'s side `way`, its Ingredients' or its Outputs',
- * unless the Recipe no longer has it.
+ * The row of `item` itself on `card`'s side `way`, its Ingredients' or its
+ * Outputs', unless the Recipe no longer has it.
  */
 function cardRow(
 	card: Extract<GraphNode, { kind: "process" }>,
 	way: Way,
 	item: ItemId,
 ): Row | undefined {
-	return (way === "draws" ? card.ingredients : card.outputs).find(
-		(row) => row.item === item && !row.invalid,
-	);
+	return (way === "draws" ? card.ingredients : card.outputs)
+		.filter(takesLines)
+		.find((row) => row.item === item);
 }
 
 /** What lights up in a graph: the IDs of its nodes and of its lines. */

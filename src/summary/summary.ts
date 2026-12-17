@@ -1,4 +1,10 @@
-import { type Item, type ItemId, type Stream, streamKey } from "../bundle";
+import {
+	type Bundle,
+	type ItemId,
+	type ItemOrTag,
+	type Stream,
+	streamKey,
+} from "../bundle";
 import { Fraction } from "../fraction";
 import type { Solution } from "../solver/solve";
 
@@ -8,50 +14,76 @@ export interface ItemAmount {
 	amount: Fraction;
 }
 
+/** An amount of an Item, or of a Tag when any of its Items will do. */
+export type InputAmount = ItemOrTag & { amount: Fraction };
+
 /**
  * A solved Flowsheet as the left panel sums it up, per Item: what the player
  * gathers and what is left over.
  */
 export interface Summary {
-	/** What the player gathers: the Inputs into Streams and at Ingredients. */
-	inputs: ItemAmount[];
+	/**
+	 * What the player gathers: the Inputs into Streams and at Ingredients. Those
+	 * of Tags come after those of Items.
+	 */
+	inputs: InputAmount[];
 	/** What is left over: in Streams, and at Outputs that go into no Stream. */
 	leftovers: ItemAmount[];
 }
 
 /**
- * Sums up `solution` per Item, listed in the order of the Bundle's `items`:
- * two Streams of Sticks with 1 left over each come to 2 Sticks left over.
+ * Sums up `solution` per Item and per Tag, each listed in the order of
+ * `bundle`, the Bundle it is of: two Streams of Sticks with 1 left over each
+ * come to 2 Sticks left over. An Input of a Tag isn't one of its Items.
  */
-export function summarize(solution: Solution, items: Item[]): Summary {
-	const order = new Map(items.map(({ id }, index) => [id, index]));
-	const perItem = (amounts: ItemAmount[]) =>
-		sumPerItem(amounts).sort(
-			(a, b) => placeOf(order, a.item) - placeOf(order, b.item),
-		);
+export function summarize(
+	solution: Solution,
+	bundle: Pick<Bundle, "items" | "tags">,
+): Summary {
+	const perItem = (amounts: InputAmount[]) =>
+		sumPerId(
+			amounts.flatMap((of) =>
+				"tag" in of ? [] : [{ id: of.item, amount: of.amount }],
+			),
+			bundle.items,
+		).map(({ id, amount }): ItemAmount => ({ item: id, amount }));
+	const perTag = (amounts: InputAmount[]) =>
+		sumPerId(
+			amounts.flatMap((of) =>
+				"tag" in of ? [{ id: of.tag, amount: of.amount }] : [],
+			),
+			bundle.tags,
+		).map(({ id, amount }) => ({ tag: id, amount }));
+	const inputs = [...solution.inputs, ...solution.gathered];
 	return {
-		inputs: perItem([...solution.inputs, ...solution.gathered]),
+		inputs: [...perItem(inputs), ...perTag(inputs)],
 		leftovers: perItem([...solution.leftovers, ...solution.outputLeftovers]),
 	};
 }
 
-/** Where the Item `item` is listed, or after every listed Item when it isn't. */
-function placeOf(order: Map<ItemId, number>, item: ItemId): number {
-	return order.get(item) ?? order.size;
+/** An amount of the Item or the Tag whose ID is `id`. */
+interface AmountOfId {
+	id: string;
+	amount: Fraction;
 }
 
 /**
- * `amounts` summed per Item. An Item that comes to nothing is left out, such
- * as what a Process that runs 0 times would gather.
+ * `amounts` summed per ID, in the order of `listed`, which has every ID. One
+ * that comes to nothing is left out, such as what a Process that runs 0 times
+ * would gather.
  */
-function sumPerItem(amounts: ItemAmount[]): ItemAmount[] {
-	const sums = new Map<ItemId, Fraction>();
-	for (const { item, amount } of amounts) {
-		sums.set(item, (sums.get(item) ?? Fraction.zero).plus(amount));
+function sumPerId(
+	amounts: AmountOfId[],
+	listed: { id: string }[],
+): AmountOfId[] {
+	const sums = new Map<string, Fraction>();
+	for (const { id, amount } of amounts) {
+		sums.set(id, (sums.get(id) ?? Fraction.zero).plus(amount));
 	}
-	return [...sums]
-		.filter(([, amount]) => !amount.isZero())
-		.map(([item, amount]) => ({ item, amount }));
+	return listed.flatMap(({ id }) => {
+		const amount = sums.get(id);
+		return amount && !amount.isZero() ? [{ id, amount }] : [];
+	});
 }
 
 /**

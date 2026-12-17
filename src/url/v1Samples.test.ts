@@ -69,6 +69,7 @@ const samples: { title: string; fragment: string; bundle: Bundle }[] = [
 				{ id: pickaxe, name: "Wooden Pickaxe", unit: "pieces" },
 				{ id: sword, name: "", unit: "pieces" },
 			],
+			tags: [],
 			recipes: [
 				{
 					machine: "Crafting Table",
@@ -220,6 +221,7 @@ const samples: { title: string; fragment: string; bundle: Bundle }[] = [
 				{ id: ironChunk, name: "Iron Chunk", unit: "pieces" },
 				{ id: moltenIron, name: "Molten Iron", unit: "mB" },
 			],
+			tags: [],
 			recipes: [
 				{
 					machine: "Crushing Wheels",
@@ -313,6 +315,7 @@ const samples: { title: string; fragment: string; bundle: Bundle }[] = [
 				{ id: seeds, name: "", unit: "pieces" },
 				{ id: bone, name: "", unit: "pieces" },
 			],
+			tags: [],
 			recipes: [
 				{
 					machine: "Tree Farm",
@@ -405,6 +408,7 @@ const samples: { title: string; fragment: string; bundle: Bundle }[] = [
 				{ id: ironSheet, name: "", unit: "pieces" },
 				{ id: copperSheet, name: "", unit: "pieces" },
 			],
+			tags: [],
 			recipes: [
 				{
 					machine: "Mixing (Heated)",

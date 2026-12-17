@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Bundle, fixProcess, type Recipe } from "../bundle";
+import { type Bundle, fixProcess, type Recipe, type Tag } from "../bundle";
 import { Fraction } from "../fraction";
 import { solve } from "../solver/solve";
 import {
@@ -14,13 +14,14 @@ import {
 	pickaxe,
 	pickaxeFlowsheet,
 	planks,
+	planksTag,
 	process,
 	stick,
 	sword,
 	target,
 	woodworking,
 } from "../testing/woodworking";
-import { isTargetMet, summarize } from "./summary";
+import { type InputAmount, isTargetMet, summarize } from "./summary";
 
 /** The summary of the Flowsheet `sketch` describes, made with `recipes`, with each amount written out. */
 function summaryOf(sketch: FlowsheetSketch, recipes: Recipe[] = woodworking) {
@@ -31,12 +32,12 @@ function summaryOf(sketch: FlowsheetSketch, recipes: Recipe[] = woodworking) {
 function summaryOfBundle(bundle: Bundle) {
 	const [flowsheet] = bundle.flowsheets;
 	if (!flowsheet) throw new Error("No Flowsheet");
-	const { inputs, leftovers } = summarize(
-		solve(bundle, flowsheet),
-		bundle.items,
-	);
-	const written = (amounts: { item: string; amount: Fraction }[]) =>
-		amounts.map(({ item, amount }) => [item, amount.toString()]);
+	const { inputs, leftovers } = summarize(solve(bundle, flowsheet), bundle);
+	const written = (amounts: InputAmount[]) =>
+		amounts.map((amount) => [
+			"tag" in amount ? amount.tag : amount.item,
+			`${amount.amount}`,
+		]);
 	return { inputs: written(inputs), leftovers: written(leftovers) };
 }
 
@@ -149,6 +150,54 @@ function metOf(bundle: Bundle): boolean[] {
 	const solution = solve(bundle, flowsheet);
 	return flowsheet.targets.map((target) => isTargetMet(solution, target));
 }
+
+describe("summarize a Flowsheet that gathers Tags", () => {
+	const logs: Tag = {
+		id: "#minecraft:logs",
+		name: "Logs",
+		unit: "pieces",
+		items: [log],
+	};
+	const [ladder, fire] = ["test:ladder", "test:fire"];
+	/** A Ladder of any Planks, any Logs, and Oak Planks, and a Fire of any Logs. */
+	const recipes: Recipe[] = [
+		{
+			machine: "Crafting Table",
+			ingredients: [
+				{ tag: logs.id, amount: 1 },
+				{ tag: planksTag.id, amount: 2 },
+				{ item: planks, amount: 3 },
+			],
+			outputs: [{ item: ladder, amount: 1 }],
+		},
+		{
+			machine: "Campfire",
+			ingredients: [{ tag: logs.id, amount: 4 }],
+			outputs: [{ item: fire, amount: 1 }],
+		},
+	];
+	const sketch: FlowsheetSketch = {
+		targets: [target([ladder, 1], 1), target([fire, 1], 1)],
+		processes: [fills(0, [ladder, 1], []), fills(1, [fire, 1], [])],
+	};
+
+	it("lists each Tag once, apart from its Items and after every Item, in the Bundle's order of Tags", () => {
+		expect(
+			summaryOfBundle(bundleOf(recipes, sketch, [planksTag, logs])).inputs,
+		).toEqual([
+			[planks, "3"],
+			[planksTag.id, "2"],
+			[logs.id, "5"],
+		]);
+		expect(
+			summaryOfBundle(bundleOf(recipes, sketch, [logs, planksTag])).inputs,
+		).toEqual([
+			[planks, "3"],
+			[logs.id, "5"],
+			[planksTag.id, "2"],
+		]);
+	});
+});
 
 describe("isTargetMet", () => {
 	it("meets the finished wooden tools' Targets", () => {

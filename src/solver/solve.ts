@@ -1,9 +1,14 @@
 import {
 	type Bundle,
 	type Connection,
-	connects,
+	carries,
+	type Draw,
 	type Flowsheet,
 	type ItemId,
+	type ItemOrTag,
+	ingredientKey,
+	ingredientsOf,
+	isFor,
 	type Output,
 	type ProcessIngredient,
 	type ProcessOutput,
@@ -19,10 +24,8 @@ export interface StreamAmount extends Stream {
 	amount: Fraction;
 }
 
-/** An amount of an Item for the Ingredient of it of the Process at index `process`. */
-export interface IngredientAmount extends ProcessIngredient {
-	amount: Fraction;
-}
+/** An amount of an Item or a Tag for the Ingredient of it of the Process at index `process`. */
+export type IngredientAmount = ProcessIngredient & { amount: Fraction };
 
 /** An amount of an Item at the Output of it of the Process at index `process`. */
 export interface OutputAmount extends ProcessOutput {
@@ -44,14 +47,15 @@ export interface Solution {
 	inputs: StreamAmount[];
 	/**
 	 * What the player has to gather at Ingredients: all that each Ingredient
-	 * that draws from no Stream uses, even when that is nothing. In the order
-	 * of the Processes, and of each one's Ingredients.
+	 * that draws from no Stream uses, even when that is nothing. One that is a
+	 * Tag gathers the Tag, not one of its Items. In the order of the Processes,
+	 * and of each one's Ingredients.
 	 */
 	gathered: IngredientAmount[];
 	/**
 	 * What each connection an Ingredient draws carries out of its Stream, in
-	 * the order of the Flowsheet's `draws`. A connection whose Item the
-	 * Recipe no longer has carries nothing and is left out.
+	 * the order of the Flowsheet's `draws`. A connection that carries nothing
+	 * (`carries`) is left out.
 	 */
 	draws: DrawAmount[];
 	/** What the Flowsheet makes beyond what it uses, by Stream. */
@@ -66,8 +70,8 @@ export interface Solution {
 	streams: StreamBalance[];
 }
 
-/** An amount of an Item that the Process at index `process` draws from a Stream. */
-export interface DrawAmount extends Connection {
+/** An amount of an Item that an Ingredient of the Process at index `process` draws from a Stream. */
+export interface DrawAmount extends Draw {
 	amount: Fraction;
 }
 
@@ -96,7 +100,10 @@ export interface ProcessResult {
  * gathered, all of it, as if from a Stream of its own that nothing puts into
  * (ADR-0010). An Output that goes into no Stream is left over, all of it, as
  * if into a Stream of its own that nothing draws from (ADR-0012). A
- * connection whose Item the Process's Recipe no longer has carries nothing.
+ * connection that no longer fits its Process's Recipe, or a draw for a Tag
+ * its Stream's Item has left, carries nothing (`carries`). An Ingredient that
+ * is a Tag draws from its Streams, of any of the Tag's Items, as any other
+ * that draws from several does (ADR-0014).
  *
  * A fixed Process runs exactly as fixed: in rate mode, as often as makes its
  * fixed rate of its fixed Output. The Targets usually leave many ways to run
@@ -111,7 +118,7 @@ export interface ProcessResult {
  *    than it makes. The Streams nearer the Targets are covered first, so such
  *    Input goes as far from the Targets as it can.
  * 2. The least Input in all, into Streams and at Ingredients, counting
- *    1000 mB of a fluid as one.
+ *    1000 mB of a fluid as one, and of a Tag by its own unit.
  * 3. The fewest Runs in all.
  * 4. The Process added first covers the need, then the one added next.
  * 5. An Ingredient that draws from several Streams draws from the one it was
@@ -123,15 +130,20 @@ export interface ProcessResult {
  */
 export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 	const { processes, streams, targets } = flowsheet;
-	/** What one Run of each Process draws and makes of each Item. */
+	/**
+	 * What one Run of each Process draws for each Ingredient, by its
+	 * `ingredientKey`, and makes of each Item.
+	 */
 	const perRun = processes.map((process, index) => {
 		const recipe = bundle.recipes[process.recipe];
 		if (!recipe) throw new Error(`No Recipe for Process ${index}`);
-		const ingredients = new Map<ItemId, Fraction>();
+		const ingredients = new Map(
+			ingredientsOf(recipe).map((of) => [
+				ingredientKey(of),
+				{ of, amount: usedPerRun(recipe, of) },
+			]),
+		);
 		const outputs = new Map<ItemId, Fraction>();
-		for (const { item, amount } of recipe.ingredients) {
-			addTo(ingredients, item, Fraction.of(amount));
-		}
 		for (const output of recipe.outputs) {
 			addTo(outputs, output.item, outputPerRun(output));
 		}
@@ -142,25 +154,30 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 		if (!entry) throw new Error(`No Process ${process}`);
 		return entry;
 	};
-	/** The connections whose Items the Recipes have. */
-	const draws = flowsheet.draws.filter(({ process, item }) =>
-		perRunAt(process).ingredients.has(item),
+	/** How much a Run of its Process draws for the Ingredient `draw` is for. */
+	const drawnPerRun = (draw: Draw) =>
+		perRunAt(draw.process).ingredients.get(ingredientKey(draw))?.amount ??
+		Fraction.zero;
+	/** The connections that carry anything. */
+	const draws = flowsheet.draws.filter((draw) =>
+		carries(bundle.tags, perRunAt(draw.process).recipe, "draws", draw),
 	);
-	const puts = flowsheet.puts.filter(({ process, item }) =>
-		perRunAt(process).outputs.has(item),
+	const puts = flowsheet.puts.filter((put) =>
+		carries(bundle.tags, perRunAt(put.process).recipe, "puts", put),
 	);
 	/** Each Ingredient that draws from no Stream, and how much a Run uses of it. */
 	const gatheredPerRun: IngredientAmount[] = [];
 	/** Each Output that goes into no Stream, and how much a Run makes of it. */
 	const leftOverPerRun: OutputAmount[] = [];
 	perRun.forEach(({ ingredients, outputs }, process) => {
-		for (const [item, amount] of ingredients) {
-			if (!connects(draws, process, item)) {
-				gatheredPerRun.push({ process, item, amount });
+		for (const { of, amount } of ingredients.values()) {
+			const ingredient = { process, ...of };
+			if (!draws.some((draw) => isFor(draw, ingredient))) {
+				gatheredPerRun.push({ ...ingredient, amount });
 			}
 		}
 		for (const [item, amount] of outputs) {
-			if (!connects(puts, process, item)) {
+			if (!puts.some((put) => isFor(put, { process, item }))) {
 				leftOverPerRun.push({ process, item, amount });
 			}
 		}
@@ -173,9 +190,7 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 	/** The variable of each connection an Ingredient shares with others, by its index in `draws`. */
 	const shares = new Map<number, number>();
 	draws.forEach((draw, index) => {
-		const others = draws.filter(
-			(other) => other.process === draw.process && other.item === draw.item,
-		);
+		const others = draws.filter((other) => isFor(other, draw));
 		if (others.length > 1) shares.set(index, variables++);
 	});
 	const firstOfStreams = variables;
@@ -224,8 +239,7 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 	/** The rows that make an Ingredient's shares add up to what it draws. */
 	const shareRows = new Map<string, Linear>();
 	draws.forEach((draw, index) => {
-		const amount =
-			perRunAt(draw.process).ingredients.get(draw.item) ?? Fraction.zero;
+		const amount = drawnPerRun(draw);
 		const share = shares.get(index);
 		const { expression } = balanceOf(draw);
 		if (share === undefined) {
@@ -233,7 +247,7 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 			return;
 		}
 		addTo(expression, share, Fraction.of(-1));
-		const key = `${draw.process} ${draw.item}`;
+		const key = `${draw.process} ${ingredientKey(draw)}`;
 		const row = shareRows.get(key) ?? new Map([[runsOf(draw.process), amount]]);
 		shareRows.set(key, addTo(row, share, Fraction.of(-1)));
 	});
@@ -290,11 +304,14 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 		solved(inputOf(stream)).times(stepOf(stream));
 
 	const covered = new Set(puts.map(streamKey));
-	/** What one of `item` counts for as Input. */
-	const weightOf = ({ item }: { item: ItemId }) =>
-		bundle.items.find(({ id }) => id === item)?.unit === "mB"
-			? one.dividedBy(Fraction.of(1000))
-			: one;
+	/** What one of `of` counts for as Input: of an Item or a Tag, by its own unit. */
+	const weightOf = (of: ItemOrTag) => {
+		const counted =
+			"tag" in of
+				? bundle.tags.find(({ id }) => id === of.tag)
+				: bundle.items.find(({ id }) => id === of.item);
+		return counted?.unit === "mB" ? one.dividedBy(Fraction.of(1000)) : one;
+	};
 	/** The Input of each of `of`, each by what one of its Items counts for. */
 	const inputOfAll = (of: Stream[]): Linear =>
 		new Map(
@@ -329,10 +346,14 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 				return [variables[which], weightOf(stream)];
 			}),
 		);
-	/** All Input, into Streams and at Ingredients, each by what one of its Items counts for. */
+	/** All Input, into Streams and at Ingredients, each by what one of its Item or Tag counts for. */
 	const allInput = gatheredPerRun.reduce(
-		(all, { process, item, amount }) =>
-			addTo(all, runsOf(process), weightOf({ item }).times(amount)),
+		(all, gathered) =>
+			addTo(
+				all,
+				runsOf(gathered.process),
+				weightOf(gathered).times(gathered.amount),
+			),
 		inputOfAll(streams),
 	);
 	const objectives: Linear[] = [
@@ -409,10 +430,9 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 				input.amount.isPositive() ||
 				(drawn.has(streamKey(input)) && !covered.has(streamKey(input))),
 		),
-		gathered: gatheredPerRun.map(({ process, item, amount }) => ({
-			process,
-			item,
-			amount: solved(runsOf(process)).times(amount),
+		gathered: gatheredPerRun.map((gathered) => ({
+			...gathered,
+			amount: solved(runsOf(gathered.process)).times(gathered.amount),
 		})),
 		leftovers: amountsOf(leftoverAt).filter(({ amount }) =>
 			amount.isPositive(),
@@ -422,15 +442,13 @@ export function solve(bundle: Bundle, flowsheet: Flowsheet): Solution {
 			item,
 			amount: solved(runsOf(process)).times(amount),
 		})),
-		draws: draws.map(({ process, item, stream }, index): DrawAmount => {
+		draws: draws.map((draw, index): DrawAmount => {
 			const share = shares.get(index);
 			const amount =
 				share === undefined
-					? solved(runsOf(process)).times(
-							perRunAt(process).ingredients.get(item) ?? Fraction.zero,
-						)
+					? solved(runsOf(draw.process)).times(drawnPerRun(draw))
 					: solved(share);
-			return { process, item, stream, amount };
+			return { ...draw, amount };
 		}),
 		streams: ordered.map((stream): StreamBalance => {
 			const key = streamKey(stream);
@@ -474,10 +492,10 @@ export function madePerRun(recipe: Recipe, item: ItemId): Fraction {
 		.reduce((made, output) => made.plus(outputPerRun(output)), Fraction.zero);
 }
 
-/** How much of `item` a Run of `recipe` uses, adding up its Ingredients of the Item. */
-export function usedPerRun(recipe: Recipe, item: ItemId): Fraction {
+/** How much of the Item or Tag `of` a Run of `recipe` uses, adding up its Ingredients of it. */
+export function usedPerRun(recipe: Recipe, of: ItemOrTag): Fraction {
 	return recipe.ingredients
-		.filter((ingredient) => ingredient.item === item)
+		.filter((ingredient) => ingredientKey(ingredient) === ingredientKey(of))
 		.reduce(
 			(used, { amount }) => used.plus(Fraction.of(amount)),
 			Fraction.zero,

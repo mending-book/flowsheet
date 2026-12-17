@@ -1,17 +1,23 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { displayName, type Item, type ItemId } from "../bundle";
+import { displayName, type Item, type ItemId, type Tag } from "../bundle";
 import { IconTile } from "../IconTile";
 import { itemIcon } from "../icon";
 import { fieldClass } from "../styles";
 import { useItemText } from "../useItemText";
-import { itemChoices, type NamedItem, type RowItem } from "./recipeDraft";
+import {
+	itemChoices,
+	type NamedItem,
+	type RowItem,
+	type RowItemOrTag,
+} from "./recipeDraft";
 
 /**
  * The Item of a row in the Recipe editor: a field showing the chosen Item,
  * which opens a panel to choose another. The panel is a search box that starts
  * empty, so a chosen Item never filters the list, above every Item. A search
- * that isn't an Item's name or ID offers to add a new Item by that name.
+ * that isn't an Item's name or ID offers to add a new Item by that name. An
+ * Ingredient row that has a Tag shows it, until the player chooses an Item.
  *
  * Put it in a wrapping flex row: the field fills what the row's other fields
  * leave, and the panel takes a line of its own below them.
@@ -19,13 +25,15 @@ import { itemChoices, type NamedItem, type RowItem } from "./recipeDraft";
 export function ItemDropdown({
 	item,
 	items,
+	tags,
 	newItemId,
 	open,
 	onOpenChange,
 	onChoose,
 }: {
-	item: RowItem;
+	item: RowItemOrTag;
 	items: Item[];
+	tags: Tag[];
 	/** The ID a new Item named `name` gets when the Recipe is saved. */
 	newItemId: (name: string) => ItemId;
 	open: boolean;
@@ -50,7 +58,12 @@ export function ItemDropdown({
 				aria-controls={open ? panelId : undefined}
 				className={`${fieldClass()} flex min-w-0 flex-1 basis-48 items-center gap-2 text-left`}
 			>
-				<ChosenItem item={item} items={items} newItemId={newItemId} />
+				<ChosenItem
+					item={item}
+					items={items}
+					tags={tags}
+					newItemId={newItemId}
+				/>
 				<svg
 					viewBox="0 0 16 16"
 					aria-hidden="true"
@@ -68,7 +81,7 @@ export function ItemDropdown({
 				<ItemPanel
 					id={panelId}
 					items={items}
-					chosen={item}
+					chosen={item && "tag" in item ? null : item}
 					newItemId={newItemId}
 					onChoose={(chosen) => {
 						onChoose(chosen);
@@ -82,20 +95,22 @@ export function ItemDropdown({
 }
 
 /**
- * What the field shows: the Item's icon and "Name (ID)", a new Item's name
- * with the icon and the ID it will get, or a prompt to choose.
+ * What the field shows: the Item's or Tag's icon and "Name (ID)", a new Item's
+ * name with the icon and the ID it will get, or a prompt to choose.
  */
 function ChosenItem({
 	item,
 	items,
+	tags,
 	newItemId,
 }: {
-	item: RowItem;
+	item: RowItemOrTag;
 	items: Item[];
+	tags: Tag[];
 	newItemId: (name: string) => ItemId;
 }) {
 	const { t } = useTranslation();
-	const { nameAndIdOf, iconOf } = useItemText(items);
+	const { nameAndIdOf, iconOf } = useItemText(items, tags);
 
 	if (item === null) {
 		return (
@@ -104,11 +119,12 @@ function ChosenItem({
 			</span>
 		);
 	}
-	if ("id" in item) {
+	if (!("newName" in item)) {
+		const of = "tag" in item ? item : item.id;
 		return (
 			<span className="flex min-w-0 flex-1 items-center gap-2">
-				<IconTile icon={iconOf(item.id)} />
-				<span className="truncate">{nameAndIdOf(item.id)}</span>
+				<IconTile icon={iconOf(of)} />
+				<span className="truncate">{nameAndIdOf(of)}</span>
 			</span>
 		);
 	}

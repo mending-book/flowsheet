@@ -22,10 +22,28 @@ export interface Item {
 	chosenRecipe?: number;
 }
 
-export interface Ingredient {
-	item: ItemId;
-	amount: number;
+/**
+ * What tells a Tag apart from every other Tag in its Bundle: a `#` and then
+ * any text, such as `#minecraft:planks`. An Item's ID may be any text, one
+ * like this too, so the ID alone never says that something is a Tag.
+ */
+export type TagId = string;
+
+/** A named set of Items that can stand in for each other as an Ingredient (ADR-0014). */
+export interface Tag {
+	id: TagId;
+	/** The name the player gave the Tag. Empty shows the ID instead. */
+	name: string;
+	/** How the Tag's amounts read. Its Items' units don't have to match it. */
+	unit: Unit;
+	/** Items of the Bundle, each once, in the order they were added. */
+	items: ItemId[];
 }
+
+/** What an Ingredient is of: one Item, or a Tag, any of whose Items will do. */
+export type ItemOrTag = { item: ItemId } | { tag: TagId };
+
+export type Ingredient = ItemOrTag & { amount: number };
 
 export interface Output {
 	item: ItemId;
@@ -118,6 +136,17 @@ export interface Connection extends Stream {
 }
 
 /**
+ * A connection an Ingredient draws through, which says which Ingredient it is
+ * for: the one of `tag`, or without a `tag`, the one of the Stream's Item
+ * itself. A Process can draw from one Stream twice, for an Item and for a Tag
+ * that has it. A draw for a Tag carries nothing while the Stream's Item isn't
+ * in the Tag.
+ */
+export interface Draw extends Connection {
+	tag?: TagId;
+}
+
+/**
  * In total mode, Targets are totals and Runs are whole numbers. In rate mode,
  * Targets, Runs, Inputs, and Leftovers are rates per the Flowsheet's rate
  * unit, and Runs aren't rounded.
@@ -142,11 +171,11 @@ export const secondsPer: Record<RateUnit, number> = {
  * ADR-0010): Streams and Processes are its nodes, `draws` and `puts` its
  * edges, and Targets are the Streams the player wants. Any number of
  * Processes can put into a Stream and draw from it. Each Ingredient of a
- * Process draws from one or more Streams of its Item, or from none, and is
- * then gathered; each Output goes into one Stream of its Item, or into none,
- * and is then left over (ADR-0012). Two Streams of the same Item never pass
- * Items to each other. Every Stream has a connection or a Target: one with
- * neither is gone.
+ * Process draws from one or more Streams of its Item, or of any of its Tag's
+ * Items, or from none, and is then gathered; each Output goes into one Stream
+ * of its Item, or into none, and is then left over (ADR-0012). Two Streams of
+ * the same Item never pass Items to each other. Every Stream has a connection
+ * or a Target: one with neither is gone.
  */
 export interface Flowsheet {
 	/** The name the player gave the Flowsheet. Empty shows its place in the Bundle instead, such as "Flowsheet 2". */
@@ -159,7 +188,7 @@ export interface Flowsheet {
 	streams: FlowsheetStream[];
 	processes: Process[];
 	/** Each Stream an Ingredient of a Process draws from. */
-	draws: Connection[];
+	draws: Draw[];
 	/** The Stream each Output of a Process goes into, if it goes into one. */
 	puts: Connection[];
 }
@@ -185,6 +214,8 @@ export interface Bundle {
 	/** The name the player gave the Bundle. Empty while the player hasn't named it. */
 	name: string;
 	items: Item[];
+	/** Every Tag its Recipes use, and any other Tag the player added, in the order they were added. */
+	tags: Tag[];
 	recipes: Recipe[];
 	flowsheets: Flowsheet[];
 }
@@ -192,6 +223,7 @@ export interface Bundle {
 export const emptyBundle: Bundle = {
 	name: "",
 	items: [],
+	tags: [],
 	recipes: [],
 	flowsheets: [],
 };
@@ -213,9 +245,14 @@ export function isItemId(id: string): boolean {
 	return id.trim() !== "";
 }
 
-/** Whether `name` can be an Item's display name: any text with more than spaces in it. */
+/** Whether `name` can be the display name of an Item or a Tag: any text with more than spaces in it. */
 export function isItemName(name: string): boolean {
 	return name.trim() !== "";
+}
+
+/** Whether `id` can be a Tag's ID: a `#`, then any text with more than spaces in it. */
+export function isTagId(id: string): boolean {
+	return id.startsWith("#") && id.slice(1).trim() !== "";
 }
 
 /** Whether `amount` can be the amount of an Ingredient or an Output: a whole number above 0. */
@@ -267,20 +304,20 @@ export function parseChance(text: string): number {
 	return /^(\d+\.?\d*|\.\d+)$/.test(text.trim()) ? Number(text) : Number.NaN;
 }
 
-/** What the player sees for an Item: its display name, or its ID when the name is empty. */
-export function displayName(item: Item): string {
-	return item.name.trim() || item.id;
+/** What the player sees for an Item or a Tag: its display name, or its ID when the name is empty. */
+export function displayName({ id, name }: Item | Tag): string {
+	return name.trim() || id;
 }
 
 /**
- * An Item as the player sees it where Items are listed for choosing: its
- * display name and its ID, such as "Oak Planks (minecraft:oak_planks)", so
- * Items of the same name differ. Its ID alone when the name is empty or is
+ * An Item or a Tag as the player sees it where they are listed for choosing:
+ * its display name and its ID, such as "Oak Planks (minecraft:oak_planks)",
+ * so those of the same name differ. Its ID alone when the name is empty or is
  * the ID.
  */
-export function nameAndId(item: Item): string {
-	const name = displayName(item);
-	return name === item.id ? name : `${name} (${item.id})`;
+export function nameAndId(of: Item | Tag): string {
+	const name = displayName(of);
+	return name === of.id ? name : `${name} (${of.id})`;
 }
 
 /**
@@ -305,11 +342,16 @@ export function searchItems(items: Item[], search: string): Item[] {
 }
 
 /**
- * Whether the Bundle has nothing in it to keep: no Items and no Flowsheet.
- * Every Recipe uses listed Items, so a Bundle without Items has none.
+ * Whether the Bundle has nothing in it to keep: no Items, no Tags, and no
+ * Flowsheet. Every Recipe makes a listed Item, so a Bundle without Items has
+ * none.
  */
 export function isBlank(bundle: Bundle): boolean {
-	return bundle.items.length === 0 && bundle.flowsheets.length === 0;
+	return (
+		bundle.items.length === 0 &&
+		bundle.tags.length === 0 &&
+		bundle.flowsheets.length === 0
+	);
 }
 
 export function addRecipe(bundle: Bundle, recipe: Recipe): Bundle {
@@ -319,11 +361,12 @@ export function addRecipe(bundle: Bundle, recipe: Recipe): Bundle {
 /**
  * Puts `recipe` in place of the Recipe at `index`. Each Process that uses it
  * connects an Ingredient or Output the Recipe gains as when the Process was
- * added: the Ingredient to its Item's first Stream, or gathered when the Item
- * has none; the Output into no Stream, so it is left over (ADR-0012). An
- * Ingredient the Recipe had already stays as it was, gathered or not. A
- * connection whose Item the Recipe no longer has stays, carrying nothing, and
- * carries again once the Recipe has the Item again. A Process fixed by an
+ * added: the Ingredient to the first Stream of its Item or of its Tag's Items,
+ * or gathered when there is none; the Output into no Stream, so it is left
+ * over (ADR-0012). An Ingredient the Recipe had already stays as it was,
+ * gathered or not. A connection for an Ingredient or Output the Recipe no
+ * longer has stays, carrying nothing, and carries again once the Recipe has it
+ * again. A Process fixed by an
  * Output the Recipe no longer makes is unfixed.
  */
 export function replaceRecipe(
@@ -331,10 +374,10 @@ export function replaceRecipe(
 	index: number,
 	recipe: Recipe,
 ): Bundle {
-	const had = new Set(
-		bundle.recipes[index] ? ingredientItems(bundle.recipes[index]) : [],
+	const old = bundle.recipes[index];
+	const gained = ingredientsOf(recipe).filter(
+		(ingredient) => !old || !hasIngredient(old, ingredient),
 	);
-	const gained = ingredientItems(recipe).filter((item) => !had.has(item));
 	const replaced = withRecipes(
 		bundle,
 		bundle.recipes.map((old, i) => (i === index ? recipe : old)),
@@ -345,7 +388,7 @@ export function replaceRecipe(
 			const gainedConnected = flowsheet.processes.reduce(
 				(connected, process, p) =>
 					process.recipe === index
-						? connectIngredients(connected, p, gained, {})
+						? connectIngredients(connected, bundle.tags, p, gained, {})
 						: connected,
 				flowsheet,
 			);
@@ -365,11 +408,11 @@ export function deleteRecipe(bundle: Bundle, index: number): Bundle {
 }
 
 /**
- * Deletes the Item `id` with what uses it: every Recipe that makes or uses it,
- * as `deleteRecipe` does, and then, in each Flowsheet, its Targets and every
- * connection to a Stream of it, even one that carries nothing, as when the
- * player removes them. The other Items stay listed, even those only the
- * deleted Recipes used.
+ * Deletes the Item `id` with what uses it: every Recipe that makes or uses it
+ * itself, as `deleteRecipe` does, and then, in each Flowsheet, its Targets and
+ * every connection to a Stream of it, even one that carries nothing, as when
+ * the player removes them. It leaves its Tags, and the Recipes that use those
+ * stay. The other Items stay listed, even those only the deleted Recipes used.
  */
 export function deleteItem(bundle: Bundle, id: ItemId): Bundle {
 	const recipesUsing = bundle.recipes.flatMap((recipe, index) =>
@@ -379,9 +422,38 @@ export function deleteItem(bundle: Bundle, id: ItemId): Bundle {
 	return {
 		...deleted,
 		items: deleted.items.filter((item) => item.id !== id),
+		tags: deleted.tags.map((tag) => ({
+			...tag,
+			items: tag.items.filter((item) => item !== id),
+		})),
 		flowsheets: deleted.flowsheets.map(
 			(flowsheet) =>
 				changeConnections(flowsheet, (kept) => withoutItem(kept, id)).flowsheet,
+		),
+	};
+}
+
+/**
+ * Deletes the Tag `id` with what uses it: every Recipe that uses it, as
+ * `deleteRecipe` does, and then, in each Flowsheet, every draw for it, which
+ * carries nothing by then, as when the player removes them. Its Items stay.
+ */
+export function deleteTag(bundle: Bundle, id: TagId): Bundle {
+	const deleted = withoutRecipes(
+		bundle,
+		recipesWithIngredient(bundle, { tag: id }),
+	);
+	return {
+		...deleted,
+		tags: deleted.tags.filter((tag) => tag.id !== id),
+		flowsheets: deleted.flowsheets.map(
+			(flowsheet) =>
+				changeConnections(flowsheet, (kept) =>
+					withoutLooseStreams({
+						...kept,
+						draws: kept.draws.filter(({ tag }) => tag !== id),
+					}),
+				).flowsheet,
 		),
 	};
 }
@@ -471,9 +543,18 @@ export function itemIdProblem(
  * Empty when the name is.
  */
 export function idFromName(items: Item[], name: string): ItemId {
-	const made = name.trim().toLowerCase().replace(/\s/g, "_");
-	if (made === "") return "";
-	const taken = new Set(items.map(({ id }) => id));
+	const made = idText(name);
+	return made === "" ? "" : unusedId(items, made);
+}
+
+/** `name` as a made ID has it: in lower case, with `_` for each space. */
+function idText(name: string): string {
+	return name.trim().toLowerCase().replace(/\s/g, "_");
+}
+
+/** `made`, or when one of `listed` has that ID already, `made` followed by `_2`, `_3`, and so on. */
+function unusedId(listed: { id: string }[], made: string): string {
+	const taken = new Set(listed.map(({ id }) => id));
 	if (!taken.has(made)) return made;
 	let number = 2;
 	while (taken.has(`${made}_${number}`)) number++;
@@ -496,20 +577,24 @@ export function renameItem(bundle: Bundle, id: ItemId, name: string): Bundle {
 
 /**
  * Changes the ID of the Item `from` to `to` everywhere the Bundle refers to
- * it: its Recipes, and in each Flowsheet its Targets, Streams, connections,
- * and the Processes fixed by it. The Item keeps its place, its display name,
- * its unit, and its Default Recipe. Nothing changes when `to` can't be its ID
- * (`itemIdProblem`).
+ * it: its Tags, its Recipes, and in each Flowsheet its Targets, Streams,
+ * connections, and the Processes fixed by it. The Item keeps its place, its
+ * display name, its unit, and its Default Recipe. Nothing changes when `to`
+ * can't be its ID (`itemIdProblem`).
  */
 export function changeItemId(bundle: Bundle, from: ItemId, to: ItemId): Bundle {
 	if (from === to || itemIdProblem(bundle.items, to, from)) return bundle;
-	const withNewId = <T extends { item: ItemId }>(use: T): T =>
-		use.item === from ? { ...use, item: to } : use;
+	const withNewId = <T extends ItemOrTag>(use: T): T =>
+		"item" in use && use.item === from ? { ...use, item: to } : use;
 	return {
 		...bundle,
 		items: bundle.items.map((item) =>
 			item.id === from ? { ...item, id: to } : item,
 		),
+		tags: bundle.tags.map((tag) => ({
+			...tag,
+			items: tag.items.map((item) => (item === from ? to : item)),
+		})),
 		recipes: bundle.recipes.map((recipe) => ({
 			...recipe,
 			ingredients: recipe.ingredients.map(withNewId),
@@ -545,12 +630,147 @@ export function setItemUnit(bundle: Bundle, id: ItemId, unit: Unit): Bundle {
 	};
 }
 
-/** The Items `recipes` use, as Ingredients or Outputs, in the order they're first used. */
+/** A Tag the player adds: its display name, its unit, and the ID the player typed, if any. */
+export type NewTag = Pick<Tag, "name" | "unit"> & { id?: TagId };
+
+/**
+ * Adds `tag` to the Bundle's Tags, with no Items in it and, when it has no
+ * ID, one made from its name (`tagIdFromName`). Nothing changes when its name
+ * is empty, or when that can't be its ID (`tagIdProblem`).
+ */
+export function addTag(bundle: Bundle, tag: NewTag): Bundle {
+	const id = tag.id ?? tagIdFromName(bundle.tags, tag.name);
+	if (!isItemName(tag.name) || tagIdProblem(bundle.tags, id)) return bundle;
+	return {
+		...bundle,
+		tags: [...bundle.tags, { id, name: tag.name, unit: tag.unit, items: [] }],
+	};
+}
+
+/**
+ * Why some text can't be a Tag's ID: it isn't one at all (`isTagId`), or
+ * another Tag has it.
+ */
+export type TagIdProblem = "invalid" | "taken";
+
+/**
+ * Why `id` can't be the ID of a Tag among `tags`, if given the one whose ID
+ * is `current`. Null when it can be. An Item may have the same ID.
+ */
+export function tagIdProblem(
+	tags: Tag[],
+	id: TagId,
+	current?: TagId,
+): TagIdProblem | null {
+	if (!isTagId(id)) return "invalid";
+	return id !== current && tags.some((tag) => tag.id === id) ? "taken" : null;
+}
+
+/**
+ * The ID a new Tag named `name` gets when the player types none: a `#`, then
+ * the ID an Item of that name would get (`idFromName`), such as `#oak_logs`
+ * for Oak Logs. Empty when the name is.
+ */
+export function tagIdFromName(tags: Tag[], name: string): TagId {
+	const made = idText(name);
+	return made === "" ? "" : unusedId(tags, `#${made}`);
+}
+
+/** `bundle` with the Tag `id` changed by `change`. */
+function changeTag(
+	bundle: Bundle,
+	id: TagId,
+	change: (tag: Tag) => Tag,
+): Bundle {
+	return {
+		...bundle,
+		tags: bundle.tags.map((tag) => (tag.id === id ? change(tag) : tag)),
+	};
+}
+
+/**
+ * Changes a Tag's display name. Another Tag can have the same name. Nothing
+ * changes when the name is empty.
+ */
+export function renameTag(bundle: Bundle, id: TagId, name: string): Bundle {
+	if (!isItemName(name)) return bundle;
+	return changeTag(bundle, id, (tag) => ({ ...tag, name }));
+}
+
+/**
+ * Changes the ID of the Tag `from` to `to` everywhere the Bundle refers to
+ * it: its Ingredients, and in each Flowsheet the draws for it. The Tag keeps
+ * its place, its display name, its unit, and its Items. Nothing changes when
+ * `to` can't be its ID (`tagIdProblem`).
+ */
+export function changeTagId(bundle: Bundle, from: TagId, to: TagId): Bundle {
+	if (from === to || tagIdProblem(bundle.tags, to, from)) return bundle;
+	const withNewId = <T extends ItemOrTag>(use: T): T =>
+		"tag" in use && use.tag === from ? { ...use, tag: to } : use;
+	return {
+		...changeTag(bundle, from, (tag) => ({ ...tag, id: to })),
+		recipes: bundle.recipes.map((recipe) => ({
+			...recipe,
+			ingredients: recipe.ingredients.map(withNewId),
+		})),
+		flowsheets: bundle.flowsheets.map((flowsheet) => ({
+			...flowsheet,
+			draws: flowsheet.draws.map(withNewId),
+		})),
+	};
+}
+
+/** Changes how a Tag's amounts read. They keep their numbers, and its Items their own units. */
+export function setTagUnit(bundle: Bundle, id: TagId, unit: Unit): Bundle {
+	return changeTag(bundle, id, (tag) => ({ ...tag, unit }));
+}
+
+/**
+ * Puts `item` in the Tag `id`, after the Items it has. Nothing changes when
+ * the Tag has it already, or the Bundle doesn't. A draw for the Tag from a
+ * Stream of the Item, which stayed when the Item was taken out, carries again.
+ */
+export function addItemToTag(bundle: Bundle, id: TagId, item: ItemId): Bundle {
+	if (!bundle.items.some((listed) => listed.id === item)) return bundle;
+	return changeTag(bundle, id, (tag) =>
+		tag.items.includes(item) ? tag : { ...tag, items: [...tag.items, item] },
+	);
+}
+
+/**
+ * Takes `item` out of the Tag `id`, which stays even with no Items left. The
+ * Item stays in the Bundle, and a draw for the Tag from a Stream of it stays
+ * too, carrying nothing.
+ */
+export function removeItemFromTag(
+	bundle: Bundle,
+	id: TagId,
+	item: ItemId,
+): Bundle {
+	return changeTag(bundle, id, (tag) => ({
+		...tag,
+		items: tag.items.filter((other) => other !== item),
+	}));
+}
+
+/**
+ * The Items `recipes` use themselves, as Ingredients or Outputs, in the order
+ * they're first used. The Items of a Tag they use aren't among them.
+ */
 export function usedItems(recipes: Recipe[]): Set<ItemId> {
 	return new Set(
-		recipes.flatMap((recipe) =>
-			[...recipe.ingredients, ...recipe.outputs].map(({ item }) => item),
-		),
+		recipes
+			.flatMap((recipe) => [...recipe.ingredients, ...recipe.outputs])
+			.flatMap((use) => ("item" in use ? [use.item] : [])),
+	);
+}
+
+/** The Tags `recipes` use, in the order they're first used. */
+function usedTags(recipes: Recipe[]): Set<TagId> {
+	return new Set(
+		recipes
+			.flatMap(({ ingredients }) => ingredients)
+			.flatMap((use) => ("tag" in use ? [use.tag] : [])),
 	);
 }
 
@@ -566,10 +786,18 @@ export function recipesMaking(bundle: Bundle, item: ItemId): number[] {
 	);
 }
 
-/** The indexes of the Recipes that have `item` as an Ingredient, each once. */
+/**
+ * The indexes of the Recipes that have `item` itself as an Ingredient, not
+ * only a Tag that has it, each once.
+ */
 export function recipesUsing(bundle: Bundle, item: ItemId): number[] {
+	return recipesWithIngredient(bundle, { item });
+}
+
+/** The indexes of the Recipes that have an Ingredient of `of`, each once. */
+function recipesWithIngredient(bundle: Bundle, of: ItemOrTag): number[] {
 	return bundle.recipes.flatMap((recipe, index) =>
-		ingredientItems(recipe).includes(item) ? [index] : [],
+		hasIngredient(recipe, of) ? [index] : [],
 	);
 }
 
@@ -755,8 +983,10 @@ export function removeTargetsOf(
  * into `stream` and leaves every other Output in no Stream, so it is left
  * over (ADR-0012). Each Ingredient draws from the Stream of its Item numbered
  * in `draws`, or else from its Item's first Stream, or is gathered when the
- * Item has none. The Recipe becomes the Item's Default Recipe. Nothing
- * changes when the Recipe doesn't make the Item.
+ * Item has none. One that is a Tag draws from the first Stream, in the
+ * Flowsheet's order, of any of the Tag's Items, or is gathered when they have
+ * none. The Recipe becomes the Item's Default Recipe. Nothing changes when the
+ * Recipe doesn't make the Item.
  */
 export function expandItem(
 	bundle: Bundle,
@@ -774,7 +1004,13 @@ export function expandItem(
 			[stream],
 		);
 		return putOutput(
-			connectIngredients(added, process, ingredientItems(used), draws),
+			connectIngredients(
+				added,
+				bundle.tags,
+				process,
+				ingredientsOf(used),
+				draws,
+			),
 			process,
 			stream,
 		);
@@ -795,10 +1031,18 @@ function putOutput(
 	return withStreams({ ...flowsheet, puts: [...flowsheet.puts, put] }, [put]);
 }
 
-/** The Ingredient of `item` of the Process at index `process`. */
-export interface ProcessIngredient {
+/** The Ingredient of an Item or a Tag of the Process at index `process`. */
+export type ProcessIngredient = ItemOrTag & { process: number };
+
+/**
+ * An Ingredient of the Process at index `process`, and the Item `item` for
+ * it: the Ingredient is the one of `tag`, `item` being one of the Tag's
+ * Items, or without a `tag`, the one of `item` itself.
+ */
+export interface IngredientItem {
 	process: number;
 	item: ItemId;
+	tag?: TagId;
 }
 
 /**
@@ -813,41 +1057,56 @@ export interface ProcessOutput {
 	item: ItemId;
 }
 
-/** Whether `input` is gathered at an Ingredient rather than into a Stream. */
-export function isAtIngredient(input: InputPlace): input is ProcessIngredient {
-	return "process" in input;
+/** Whether `place` is at an Ingredient rather than into a Stream. */
+export function isAtIngredient<Place extends InputPlace | MakingPlace>(
+	place: Place,
+): place is Extract<Place, { process: number }> {
+	return "process" in place;
 }
 
 /**
- * Whether the Ingredient of `ingredient.item` of a Process in `flowsheet`,
- * whose Recipe is among `recipes`, draws from no Stream, so it is gathered.
+ * Whether `ingredient`, of a Process in `flowsheet`, one of the Bundle's, is
+ * gathered: no draw carries anything to it.
  */
 export function isGathered(
+	{ recipes, tags }: Bundle,
 	flowsheet: Flowsheet,
-	recipes: Recipe[],
-	{ process, item }: ProcessIngredient,
+	ingredient: ProcessIngredient,
 ): boolean {
-	const recipe = recipes[flowsheet.processes[process]?.recipe ?? -1];
+	const recipe = recipes[flowsheet.processes[ingredient.process]?.recipe ?? -1];
 	return (
 		!!recipe &&
-		carries(recipe, "draws", item) &&
-		!connects(flowsheet.draws, process, item)
+		hasIngredient(recipe, ingredient) &&
+		!isDrawn(tags, flowsheet, ingredient)
+	);
+}
+
+/** Whether a draw of `flowsheet` is for `ingredient` and, for a Tag, from a Stream of one of its Items. */
+function isDrawn(
+	tags: Tag[],
+	{ draws }: Flowsheet,
+	ingredient: ProcessIngredient,
+): boolean {
+	return draws.some(
+		(draw) => isFor(draw, ingredient) && isOfItsTag(tags, draw),
 	);
 }
 
 /**
- * Makes `ingredient`, gathered in the Flowsheet at `index`, with the Recipe
- * at index `recipe` (ADR-0010): adds a Process of it that puts the Output it
- * is made for into a new Stream that only `ingredient` draws from, and leaves
- * every other Output in no Stream (ADR-0012). Other Ingredients that gather
- * the same Item keep gathering. The new Process's own Ingredients draw as in
- * `expandItem`. The Recipe becomes the Item's Default Recipe. Nothing changes
- * when the Recipe doesn't make the Item, or the Ingredient isn't gathered.
+ * Makes `ingredient.item` for that Ingredient, gathered in the Flowsheet at
+ * `index`, with the Recipe at index `recipe` (ADR-0010): adds a Process of it
+ * that puts the Output it is made for into a new Stream that only
+ * `ingredient` draws from, and leaves every other Output in no Stream
+ * (ADR-0012). Other Ingredients that gather the same Item or Tag keep
+ * gathering. The new Process's own Ingredients draw as in `expandItem`. The
+ * Recipe becomes the Item's Default Recipe. Nothing changes when the Recipe
+ * doesn't make the Item, the Ingredient's Tag doesn't have it, or the
+ * Ingredient isn't gathered.
  */
 export function expandIngredient(
 	bundle: Bundle,
 	index: number,
-	ingredient: ProcessIngredient,
+	ingredient: IngredientItem,
 	recipe: number,
 	draws: Record<ItemId, number>,
 ): Bundle {
@@ -857,7 +1116,8 @@ export function expandIngredient(
 		!used ||
 		!makes(used, ingredient.item) ||
 		!gathering ||
-		!isGathered(gathering, bundle.recipes, ingredient)
+		!isOfItsTag(bundle.tags, ingredient) ||
+		!isGathered(bundle, gathering, ingredient)
 	) {
 		return bundle;
 	}
@@ -867,8 +1127,9 @@ export function expandIngredient(
 		// from the Stream that is only `ingredient`'s.
 		const added = connectIngredients(
 			{ ...flowsheet, processes: [...flowsheet.processes, { recipe }] },
+			bundle.tags,
 			process,
-			ingredientItems(used),
+			ingredientsOf(used),
 			draws,
 		);
 		const { item } = ingredient;
@@ -879,26 +1140,33 @@ export function expandIngredient(
 }
 
 /**
- * Makes `ingredient`, in the Flowsheet at `index`, with the Recipe at index
- * `recipe`, in place of the Streams it draws from: it stops drawing from them
- * (`gatherIngredient`), which removes every Process that then leads to no
- * Target, as `changeConnections` does, and is then made as `expandIngredient`
- * makes a gathered Ingredient, its new Process's own Ingredients drawing from
- * their Items' first Streams. Nothing changes when the Recipe doesn't make the
- * Item.
+ * Makes `ingredient.item` for that Ingredient, in the Flowsheet at `index`,
+ * with the Recipe at index `recipe`, in place of the Streams it draws from: it
+ * stops drawing from them (`gatherIngredient`), which removes every Process
+ * that then leads to no Target, as `changeConnections` does, and is then made
+ * as `expandIngredient` makes a gathered Ingredient, its new Process's own
+ * Ingredients drawing from the first Streams they can. Nothing changes when
+ * the Recipe doesn't make the Item, or the Ingredient's Tag doesn't have it.
  */
 export function remakeIngredient(
 	bundle: Bundle,
 	index: number,
-	ingredient: ProcessIngredient,
+	ingredient: IngredientItem,
 	recipe: number,
 ): Bundle {
 	const used = bundle.recipes[recipe];
 	const flowsheet = bundle.flowsheets[index];
-	if (!used || !makes(used, ingredient.item) || !flowsheet) return bundle;
+	if (
+		!used ||
+		!makes(used, ingredient.item) ||
+		!isOfItsTag(bundle.tags, ingredient) ||
+		!flowsheet
+	) {
+		return bundle;
+	}
 	const { flowsheet: gathered, removed } = changeConnections(
 		flowsheet,
-		(flowsheet) => gatherIngredient(flowsheet, ingredient),
+		(flowsheet) => gatherIngredient(bundle.tags, flowsheet, ingredient),
 	);
 	// Removing what fed only it never removes its own Process, which still
 	// leads where it led.
@@ -907,7 +1175,7 @@ export function remakeIngredient(
 	return expandIngredient(
 		changeFlowsheet(bundle, index, () => gathered),
 		index,
-		{ process, item: ingredient.item },
+		{ ...ingredient, process },
 		recipe,
 		{},
 	);
@@ -915,9 +1183,10 @@ export function remakeIngredient(
 
 /**
  * Where the player makes an Item in a Flowsheet: into a Stream, or at an
- * Ingredient, in place of the Streams it draws from, if any.
+ * Ingredient of it or of a Tag that has it, in place of the Streams that
+ * draws from, if any.
  */
-export type MakingPlace = Stream | ProcessIngredient;
+export type MakingPlace = Stream | IngredientItem;
 
 /**
  * Adds `recipe` as the Bundle's last Recipe, with the Items new to the Bundle
@@ -954,9 +1223,59 @@ export function makeWithNewRecipe(
 		: expandItem(added, index, place, newRecipe, {});
 }
 
-/** The Items `recipe` has as Ingredients, each once, in order. */
-export function ingredientItems(recipe: Recipe): ItemId[] {
-	return [...new Set(recipe.ingredients.map(({ item }) => item))];
+/**
+ * Names what an Ingredient is of in text, unlike any other Item or Tag, even
+ * when an Item has a Tag's ID. A draw, or an Item for an Ingredient, counts as
+ * the Ingredient it is for.
+ */
+export function ingredientKey(of: ItemOrTag): string {
+	return "tag" in of ? `tag ${of.tag}` : `item ${of.item}`;
+}
+
+/** The Item or Tag that `of` is of, as `ingredientKey` tells it, without what else `of` says. */
+export function itemOrTag(of: ItemOrTag): ItemOrTag {
+	return "tag" in of ? { tag: of.tag } : { item: of.item };
+}
+
+/** What the Ingredients of `recipe` are of, each once, in order. */
+export function ingredientsOf(recipe: Recipe): ItemOrTag[] {
+	return uniqueItemsOrTags(recipe.ingredients);
+}
+
+/** What each of `list` is of, each once, in order. */
+export function uniqueItemsOrTags(list: ItemOrTag[]): ItemOrTag[] {
+	const byKey = new Map(list.map((of) => [ingredientKey(of), itemOrTag(of)]));
+	return [...byKey.values()];
+}
+
+/** Whether `recipe` has an Ingredient of `of`: of that Item itself, or of that Tag. */
+export function hasIngredient(recipe: Recipe, of: ItemOrTag): boolean {
+	const key = ingredientKey(of);
+	return recipe.ingredients.some(
+		(ingredient) => ingredientKey(ingredient) === key,
+	);
+}
+
+/** Whether `draw` is for `ingredient`, whether or not it carries anything. */
+export function isFor(draw: Draw, ingredient: ProcessIngredient): boolean {
+	return (
+		draw.process === ingredient.process &&
+		ingredientKey(draw) === ingredientKey(ingredient)
+	);
+}
+
+/**
+ * Whether `item` can be used for the Ingredient it is for: an Item always for
+ * one of itself, but for one of a Tag only while the Tag has it.
+ */
+function isOfItsTag(
+	tags: Tag[],
+	{ item, tag }: { item: ItemId; tag?: TagId },
+): boolean {
+	return (
+		tag === undefined ||
+		!!tags.find(({ id }) => id === tag)?.items.includes(item)
+	);
 }
 
 /** The Items `recipe` has as Outputs, each once, in order. */
@@ -964,39 +1283,43 @@ export function outputItems(recipe: Recipe): ItemId[] {
 	return [...new Set(recipe.outputs.map(({ item }) => item))];
 }
 
-/** Whether `connections` has one between the Process at `process` and a Stream of `item`. */
-export function connects(
-	connections: Connection[],
-	process: number,
-	item: ItemId,
-): boolean {
-	return connections.some(
-		(connection) => connection.process === process && connection.item === item,
-	);
-}
-
 /**
- * Connects each Ingredient of the Process at `process` whose Item is in
- * `items` and that draws from no Stream yet: to the Stream of its Item
- * numbered in `draws`, or else to its Item's first Stream. When the Item has
- * no Stream, the Ingredient stays gathered.
+ * Connects each of `ingredients`, Ingredients of the Process at `process`,
+ * that nothing is drawn for yet: to the Stream of its Item numbered in
+ * `draws`, or else to its Item's first Stream; for a Tag among `tags`, to the
+ * first Stream, in the Flowsheet's order, of any of its Items. With no such
+ * Stream, the Ingredient stays gathered.
  */
 function connectIngredients(
 	flowsheet: Flowsheet,
+	tags: Tag[],
 	process: number,
-	items: ItemId[],
+	ingredients: ItemOrTag[],
 	draws: Record<ItemId, number>,
 ): Flowsheet {
+	const streamFor = (
+		streams: Stream[],
+		ingredient: ItemOrTag,
+	): Stream | undefined => {
+		if ("tag" in ingredient) {
+			return streams.find(({ item }) =>
+				isOfItsTag(tags, { item, tag: ingredient.tag }),
+			);
+		}
+		const { item } = ingredient;
+		const picked = draws[item];
+		return picked === undefined
+			? streamsOfItem(streams, item)[0]
+			: { item, stream: picked };
+	};
 	let connected = flowsheet;
-	for (const item of items) {
-		if (connects(connected.draws, process, item)) continue;
-		const stream =
-			draws[item] ?? streamsOfItem(connected.streams, item)[0]?.stream;
-		if (stream === undefined) continue;
-		connected = withStreams(
-			{ ...connected, draws: [...connected.draws, { process, item, stream }] },
-			[{ item, stream }],
-		);
+	for (const itemOrTag of ingredients) {
+		const ingredient = { process, ...itemOrTag };
+		if (isDrawn(tags, connected, ingredient)) continue;
+		const from = streamFor(connected.streams, itemOrTag);
+		if (!from) continue;
+		const { item, stream } = from;
+		connected = addDraw(connected, { ...ingredient, item, stream });
 	}
 	return connected;
 }
@@ -1045,10 +1368,10 @@ export function setOutputStream(
 }
 
 /**
- * Makes the Ingredient of `draw`'s Item draw from `draw`'s Stream too, after
- * the Streams it draws from already. The Stream is added when it is new.
+ * Makes the Ingredient `draw` is for draw from `draw`'s Stream too, after the
+ * Streams it draws from already. The Stream is added when it is new.
  */
-export function addDraw(flowsheet: Flowsheet, draw: Connection): Flowsheet {
+export function addDraw(flowsheet: Flowsheet, draw: Draw): Flowsheet {
 	if (flowsheet.draws.some((connection) => isSame(connection, draw))) {
 		return flowsheet;
 	}
@@ -1062,33 +1385,36 @@ export function addDraw(flowsheet: Flowsheet, draw: Connection): Flowsheet {
  * goes into, or else through a new Stream of its Item that the Output then
  * goes into, so it is no longer left over. The Ingredient draws from that
  * Stream too, after any Streams it draws from already; a gathered one is no
- * longer gathered. No Output moves. Nothing changes when the two are of
- * different Items.
+ * longer gathered. No Output moves. Nothing changes when `ingredient` is for
+ * another Item than the Output's.
  */
 export function connectThroughStream(
 	flowsheet: Flowsheet,
 	output: ProcessOutput,
-	ingredient: ProcessIngredient,
+	ingredient: IngredientItem,
 ): Flowsheet {
 	const { item } = output;
 	if (ingredient.item !== item) return flowsheet;
 	const into = outputStream(flowsheet, output.process, item);
 	const stream = into ?? { item, stream: newStream(flowsheet.streams, item) };
 	const put = into ? flowsheet : putOutput(flowsheet, output.process, stream);
-	return addDraw(put, { process: ingredient.process, ...stream });
+	return addDraw(put, { ...ingredient, ...stream });
 }
 
 /**
  * Makes `ingredient` draw from no Stream, so it is gathered (ADR-0010). A
- * Stream nothing connects to any more goes, unless it is a Target's. Returns
- * `flowsheet` itself when the Ingredient is gathered already.
+ * Stream nothing connects to any more goes, unless it is a Target's. A draw
+ * from a Stream whose Item has left the Ingredient's Tag carries nothing to it,
+ * and stays. Returns `flowsheet` itself when the Ingredient is gathered
+ * already. `tags` are the Bundle's.
  */
 export function gatherIngredient(
+	tags: Tag[],
 	flowsheet: Flowsheet,
-	{ process, item }: ProcessIngredient,
+	ingredient: ProcessIngredient,
 ): Flowsheet {
 	const draws = flowsheet.draws.filter(
-		(draw) => draw.process !== process || draw.item !== item,
+		(draw) => !isFor(draw, ingredient) || !isOfItsTag(tags, draw),
 	);
 	return draws.length === flowsheet.draws.length
 		? flowsheet
@@ -1099,14 +1425,20 @@ export function gatherIngredient(
 export type Way = "draws" | "puts";
 
 /**
- * Whether `recipe` has the Item `item` of a connection that goes `way`: as an
- * Ingredient for one a Process draws, as an Output for one it puts. A
- * connection whose Item its Process's Recipe no longer has carries nothing,
- * and shows as invalid.
+ * Whether `connection`, which goes `way`, carries anything between its Stream
+ * and its Process, whose Recipe is `recipe`: the Recipe has the Ingredient it
+ * is for, and a Tag's still has the Stream's Item, or it has the Output. One
+ * that carries nothing shows as invalid.
  */
-export function carries(recipe: Recipe, way: Way, item: ItemId): boolean {
-	const uses = way === "draws" ? recipe.ingredients : recipe.outputs;
-	return uses.some((use) => use.item === item);
+export function carries(
+	tags: Tag[],
+	recipe: Recipe,
+	way: Way,
+	connection: Draw,
+): boolean {
+	return way === "puts"
+		? makes(recipe, connection.item)
+		: hasIngredient(recipe, connection) && isOfItsTag(tags, connection);
 }
 
 /**
@@ -1119,15 +1451,15 @@ export function carries(recipe: Recipe, way: Way, item: ItemId): boolean {
 export function disconnect(
 	flowsheet: Flowsheet,
 	way: Way,
-	connection: Connection,
+	connection: Draw,
 ): Flowsheet {
 	const kept = flowsheet[way].filter((other) => !isSame(other, connection));
 	return withoutLooseStreams({ ...flowsheet, [way]: kept });
 }
 
-/** Whether `a` and `b` connect the same Process and Stream. */
-function isSame(a: Connection, b: Connection): boolean {
-	return a.process === b.process && streamKey(a) === streamKey(b);
+/** Whether `a` and `b` connect the same Process and Stream, for the same Ingredient when they are draws. */
+export function isSame(a: Draw, b: Draw): boolean {
+	return isFor(a, b) && streamKey(a) === streamKey(b);
 }
 
 /** A change to a Flowsheet. */
@@ -1313,7 +1645,7 @@ function withoutProcesses(flowsheet: Flowsheet, removed: number[]): Flowsheet {
 	const kept = [...flowsheet.processes.keys()].filter((i) => !gone.has(i));
 	/** The index each Process that stays moves to. */
 	const moved = new Map(kept.map((old, i) => [old, i]));
-	const reconnected = (connections: Connection[]) =>
+	const reconnected = <C extends Connection>(connections: C[]) =>
 		connections.flatMap((connection) => {
 			const process = moved.get(connection.process);
 			return process === undefined ? [] : [{ ...connection, process }];
@@ -1456,10 +1788,10 @@ export function fixStream(
 }
 
 /**
- * Puts `recipes` in the Bundle. An Item they use that isn't listed yet is
- * added with an empty display name, counted in pieces. Items they no longer
- * use stay listed. An Item whose chosen Recipe no longer makes it forgets
- * that choice.
+ * Puts `recipes` in the Bundle. An Item or a Tag they use that isn't listed
+ * yet is added with an empty display name, counted in pieces, the Tag with no
+ * Items. Those they no longer use stay listed. An Item whose chosen Recipe no
+ * longer makes it forgets that choice.
  */
 function withRecipes(bundle: Bundle, recipes: Recipe[]): Bundle {
 	const items = bundle.items.map((item) => {
@@ -1474,5 +1806,9 @@ function withRecipes(bundle: Bundle, recipes: Recipe[]): Bundle {
 	for (const id of usedItems(recipes)) {
 		if (!known.has(id)) items.push({ id, name: "", unit: "pieces" });
 	}
-	return { ...bundle, items, recipes };
+	const knownTags = new Set(bundle.tags.map((tag) => tag.id));
+	const newTags = [...usedTags(recipes)]
+		.filter((id) => !knownTags.has(id))
+		.map((id): Tag => ({ id, name: "", unit: "pieces", items: [] }));
+	return { ...bundle, items, tags: [...bundle.tags, ...newTags], recipes };
 }

@@ -11,6 +11,7 @@ const brass: Bundle = {
 		{ id: "create:zinc_ingot", name: "", unit: "pieces" },
 		{ id: "create:brass_ingot", name: "Brass Ingot", unit: "pieces" },
 	],
+	tags: [],
 	recipes: [
 		{
 			machine: "Mixing (Heated)",
@@ -75,6 +76,7 @@ describe("an entry's description in the Recent Bundles", () => {
 		const milk: Bundle = {
 			name: "",
 			items: [{ id: "minecraft:milk", name: "Milk", unit: "mB" }],
+			tags: [],
 			recipes: [],
 			flowsheets: [
 				{

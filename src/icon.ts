@@ -32,6 +32,9 @@ export function itemIcon(item: Item): Icon {
 	};
 }
 
+/** The icon of every Tag: a `#`, as its ID starts with, on gray. */
+export const tagIcon: Icon = { initials: "#", color: "var(--color-machine)" };
+
 /** A Machine's icon: the initials of its name, on gray. */
 export function machineIcon(machine: string): Icon {
 	return { initials: initials(machine), color: "var(--color-machine)" };

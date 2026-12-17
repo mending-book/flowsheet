@@ -1,18 +1,27 @@
 import { describe, expect, it } from "vitest";
 import {
+	addDraw,
 	addFlowsheet,
 	addItem,
+	addItemToTag,
 	addRecipe,
+	addTag,
 	addTarget,
 	type Bundle,
+	carries,
 	changeFlowsheet,
 	changeItemId,
 	changeRateUnit,
+	changeTagId,
 	connectThroughStream,
+	type Draw,
 	defaultRecipe,
 	deleteFlowsheet,
 	deleteItem,
 	deleteRecipe,
+	deleteTag,
+	disconnect,
+	displayName,
 	emptyBundle,
 	emptyFlowsheet,
 	expandIngredient,
@@ -24,6 +33,8 @@ import {
 	gatherIngredient,
 	type Item,
 	type ItemId,
+	isBlank,
+	isGathered,
 	isItemName,
 	itemIdProblem,
 	makeWithNewRecipe,
@@ -35,20 +46,25 @@ import {
 	recipesMaking,
 	recipesUsing,
 	remakeIngredient,
+	removeItemFromTag,
 	removeProcess,
 	removeTarget,
 	removeTargetsOf,
 	renameBundle,
 	renameFlowsheet,
 	renameItem,
+	renameTag,
 	replaceRecipe,
 	replaceTarget,
 	searchItems,
 	setDefaultRecipe,
 	setOutputStream,
+	setTagUnit,
+	tagIdProblem,
 } from "./bundle";
 import { Fraction } from "./fraction";
 import {
+	anyPlanks,
 	bundleOf,
 	crafting,
 	type FlowsheetSketch,
@@ -62,9 +78,15 @@ import {
 	pickaxe,
 	pickaxeFlowsheet,
 	planks,
+	planksFromOak,
+	planksFromSpruce,
+	planksTag,
 	process,
 	separateSticks,
+	sprucePlanks,
 	stick,
+	sticksFromAny,
+	sticksFromBoth,
 	sword,
 	target,
 	woodenTools,
@@ -1076,7 +1098,7 @@ describe("gathering an Ingredient", () => {
 	});
 
 	it("stops it drawing from every Stream, and drops a Stream nothing connects to any more", () => {
-		expect(gatherIngredient(drawing, { process: 0, item: stick })).toEqual({
+		expect(gatherIngredient([], drawing, { process: 0, item: stick })).toEqual({
 			...drawing,
 			streams: [
 				{ item: pickaxe, stream: 1 },
@@ -1087,9 +1109,9 @@ describe("gathering an Ingredient", () => {
 	});
 
 	it("leaves an Ingredient that is gathered already as it is", () => {
-		const gathered = gatherIngredient(drawing, { process: 0, item: stick });
+		const gathered = gatherIngredient([], drawing, { process: 0, item: stick });
 
-		expect(gatherIngredient(gathered, { process: 0, item: stick })).toBe(
+		expect(gatherIngredient([], gathered, { process: 0, item: stick })).toBe(
 			gathered,
 		);
 	});
@@ -1591,5 +1613,573 @@ describe("deleting an Item", () => {
 			}),
 		]);
 		expect(deleted.items.map(({ id }) => id)).not.toContain(stick);
+	});
+});
+
+describe("a Tag the player adds", () => {
+	it("is listed after the Bundle's other Tags, with no Items in it", () => {
+		const logs = addTag(emptyBundle, { name: "Logs", unit: "pieces" });
+
+		expect(
+			addTag(logs, { id: "#c:milk", name: "Milk", unit: "mB" }).tags,
+		).toEqual([
+			{ id: "#logs", name: "Logs", unit: "pieces", items: [] },
+			{ id: "#c:milk", name: "Milk", unit: "mB", items: [] },
+		]);
+	});
+
+	it("gets an ID made from its name, numbered when another Tag has that one", () => {
+		const twice = [1, 2].reduce(
+			(bundle) => addTag(bundle, { name: "Oak Logs", unit: "pieces" }),
+			emptyBundle,
+		);
+
+		expect(twice.tags.map(({ id }) => id)).toEqual([
+			"#oak_logs",
+			"#oak_logs_2",
+		]);
+	});
+
+	it("can have the ID an Item has, as an Item's ID may be any text", () => {
+		const bundle = addItem(emptyBundle, {
+			id: "#planks",
+			name: "Odd Item",
+			unit: "pieces",
+		});
+
+		expect(addTag(bundle, { name: "Planks", unit: "pieces" }).tags[0]?.id).toBe(
+			"#planks",
+		);
+	});
+
+	it("isn't added without a name, with another Tag's ID, or with an ID that doesn't start with # or has nothing after it", () => {
+		const bundle = addTag(emptyBundle, { name: "Planks", unit: "pieces" });
+
+		for (const tag of [
+			{ name: " " },
+			{ name: "Other Planks", id: "#planks" },
+			{ name: "Planks", id: "minecraft:planks" },
+			{ name: "Planks", id: "# " },
+		]) {
+			expect(addTag(bundle, { ...tag, unit: "pieces" })).toBe(bundle);
+		}
+	});
+});
+
+/** Sticks from any Planks, drawn from a Stream of each kind. */
+const bothPlanks = bundleOf(anyPlanks, sticksFromBoth, [planksTag]);
+
+/** `bundle` with `draw` removed from its first Flowsheet, as the player removes a line. */
+function disconnectFirst(bundle: Bundle, draw: Draw): Bundle {
+	return changeFlowsheet(bundle, flowsheet, (flowsheet) =>
+		disconnect(flowsheet, "draws", draw),
+	);
+}
+
+describe("a Tag the player edits", () => {
+	it("gets any name, even another Tag's, but not an empty one", () => {
+		const renamed = renameTag(bothPlanks, planksTag.id, "Boards");
+
+		expect(renamed.tags).toEqual([{ ...planksTag, name: "Boards" }]);
+		expect(renameTag(bothPlanks, planksTag.id, " ")).toBe(bothPlanks);
+	});
+
+	it("is counted in the unit the player sets, and its Items in their own", () => {
+		const inMb = setTagUnit(bothPlanks, planksTag.id, "mB");
+
+		expect(inMb.tags).toEqual([{ ...planksTag, unit: "mB" }]);
+		expect(inMb.items).toEqual(bothPlanks.items);
+	});
+
+	it("shows its ID while it has no name", () => {
+		expect(displayName({ ...planksTag, name: "" })).toBe("#minecraft:planks");
+		expect(nameAndId(planksTag)).toBe("Planks (#minecraft:planks)");
+	});
+
+	it("takes Items of the Bundle, each once, after those it has", () => {
+		const withStick = addItemToTag(bothPlanks, planksTag.id, stick);
+
+		expect(withStick.tags[0]?.items).toEqual([planks, sprucePlanks, stick]);
+		expect(addItemToTag(withStick, planksTag.id, planks)).toEqual(withStick);
+		expect(addItemToTag(withStick, planksTag.id, "no:such_item")).toEqual(
+			withStick,
+		);
+	});
+
+	it("stays when its last Item is taken out, and the Items stay in the Bundle", () => {
+		const emptied = [planks, sprucePlanks].reduce(
+			(bundle, item) => removeItemFromTag(bundle, planksTag.id, item),
+			bothPlanks,
+		);
+
+		expect(emptied.tags).toEqual([{ ...planksTag, items: [] }]);
+		expect(emptied.items).toEqual(bothPlanks.items);
+	});
+
+	it("changes its ID in every Ingredient and draw", () => {
+		const boards = "#c:boards";
+
+		const changed = changeTagId(bothPlanks, planksTag.id, boards);
+
+		expect(changed.tags).toEqual([{ ...planksTag, id: boards }]);
+		expect(changed.recipes[sticksFromAny]?.ingredients).toEqual([
+			{ tag: boards, amount: 2 },
+		]);
+		expect(changed.flowsheets[0]?.draws).toEqual([
+			{ process: 0, item: planks, stream: 1, tag: boards },
+			{ process: 0, item: sprucePlanks, stream: 1, tag: boards },
+		]);
+	});
+
+	it("keeps its ID when the new one isn't a Tag's or is another Tag's, and the app says why", () => {
+		const bundle = addTag(bothPlanks, { name: "Logs", unit: "pieces" });
+
+		for (const [id, problem] of [
+			["#logs", "taken"],
+			["logs", "invalid"],
+			["#", "invalid"],
+		] as const) {
+			expect(changeTagId(bundle, planksTag.id, id)).toBe(bundle);
+			expect(tagIdProblem(bundle.tags, id, planksTag.id)).toBe(problem);
+		}
+		expect(tagIdProblem(bundle.tags, planksTag.id, planksTag.id)).toBeNull();
+	});
+
+	it("has an Item under its new ID when the player changes that Item's", () => {
+		const changed = changeItemId(bothPlanks, planks, "create:oak_boards");
+
+		expect(changed.tags[0]?.items).toEqual(["create:oak_boards", sprucePlanks]);
+		expect(changed.flowsheets[0]?.draws).toEqual([
+			{
+				process: 0,
+				item: "create:oak_boards",
+				stream: 1,
+				tag: planksTag.id,
+			},
+			{ process: 0, item: sprucePlanks, stream: 1, tag: planksTag.id },
+		]);
+	});
+
+	it("isn't changed by an Item of the same ID", () => {
+		const odd = addItem(bothPlanks, {
+			id: planksTag.id,
+			name: "Odd Item",
+			unit: "pieces",
+		});
+
+		const changed = changeItemId(odd, planksTag.id, "odd_item");
+
+		expect(changed.tags).toEqual(odd.tags);
+		expect(changed.recipes).toEqual(odd.recipes);
+		expect(deleteItem(odd, planksTag.id)).toEqual(bothPlanks);
+	});
+});
+
+describe("a Bundle with nothing in it", () => {
+	it("is one without Items, Tags, and Flowsheets", () => {
+		expect(isBlank(emptyBundle)).toBe(true);
+		expect(isBlank(addTag(emptyBundle, { name: "Logs", unit: "pieces" }))).toBe(
+			false,
+		);
+	});
+});
+
+describe("deleting a Tag or one of its Items", () => {
+	it("deletes every Recipe that uses the Tag, and their Processes, but no Item", () => {
+		const deleted = deleteTag(bothPlanks, planksTag.id);
+
+		expect(deleted.tags).toEqual([]);
+		expect(deleted.items).toEqual(bothPlanks.items);
+		expect(deleted.recipes).toEqual([
+			anyPlanks[planksFromOak],
+			anyPlanks[planksFromSpruce],
+		]);
+		expect(deleted.flowsheets).toEqual([
+			flowsheetOf({ targets: [target([stick, 1], 16)] }),
+		]);
+	});
+
+	it("deletes the draws for the Tag that a Process's Recipe no longer uses", () => {
+		const edited = replaceRecipe(
+			bothPlanks,
+			sticksFromAny,
+			crafting([[planks, 2]], [[stick, 4]]),
+		);
+
+		const [flowsheet] = deleteTag(edited, planksTag.id).flowsheets;
+
+		// The Recipe draws Oak Planks itself now. Spruce Planks went with what
+		// led to them, which was a draw for the Tag.
+		expect(flowsheet).toEqual(
+			flowsheetOf({
+				targets: [target([stick, 1], 16)],
+				processes: [
+					fills(sticksFromAny, [stick, 1], [[planks, 1]]),
+					fills(planksFromOak, [planks, 1], []),
+				],
+			}),
+		);
+	});
+
+	it("takes a deleted Item out of its Tags, and keeps the Recipes that use those", () => {
+		const deleted = deleteItem(bothPlanks, planks);
+
+		expect(deleted.tags).toEqual([{ ...planksTag, items: [sprucePlanks] }]);
+		expect(deleted.recipes).toEqual([
+			anyPlanks[sticksFromAny],
+			anyPlanks[planksFromSpruce],
+		]);
+		expect(deleted.flowsheets[0]?.draws).toEqual([
+			{ process: 0, item: sprucePlanks, stream: 1, tag: planksTag.id },
+		]);
+	});
+});
+
+describe("an Ingredient that is a Tag", () => {
+	/** A Target of Sticks that nothing makes yet, with a Stream for each of `items`, gathered for another Target. */
+	const wanting = (...items: ItemId[]) =>
+		bundleOf(
+			anyPlanks,
+			{
+				targets: [
+					target([stick, 1], 8),
+					...items.map((item) => target([item, 1], 1)),
+				],
+			},
+			[planksTag],
+		);
+
+	it("draws, in a new Process, from the Flowsheet's first Stream of any of the Tag's Items", () => {
+		const draws = (bundle: Bundle) =>
+			expand(bundle, stick, sticksFromAny).flowsheets[flowsheet]?.draws;
+
+		// The Streams' order decides, not the Tag's.
+		expect(draws(wanting(log, sprucePlanks, planks))).toEqual([
+			{ process: 0, item: sprucePlanks, stream: 1, tag: planksTag.id },
+		]);
+		expect(draws(wanting(planks, sprucePlanks))).toEqual([
+			{ process: 0, item: planks, stream: 1, tag: planksTag.id },
+		]);
+	});
+
+	it("is gathered in a new Process when none of the Tag's Items has a Stream", () => {
+		const bundle = expand(wanting(log), stick, sticksFromAny);
+
+		expect(bundle.flowsheets[flowsheet]?.draws).toEqual([]);
+		expect(gathers(bundle)).toBe(true);
+	});
+
+	/** Whether the first Process gathers its Planks, of any kind. */
+	const gathers = (bundle: Bundle) => {
+		const [first] = bundle.flowsheets;
+		if (!first) throw new Error("The Bundle has no Flowsheet");
+		return isGathered(bundle, first, { process: 0, tag: planksTag.id });
+	};
+
+	it("is made, when gathered, from the Item the caller picks, into a new Stream of that Item", () => {
+		const gathered = expand(wanting(), stick, sticksFromAny);
+
+		const made = expandIngredient(
+			gathered,
+			flowsheet,
+			{ process: 0, item: sprucePlanks, tag: planksTag.id },
+			planksFromSpruce,
+			{},
+		);
+
+		expect(made.flowsheets).toEqual([
+			flowsheetOf({
+				targets: [target([stick, 1], 8)],
+				processes: [
+					fills(sticksFromAny, [stick, 1], [[sprucePlanks, 1, planksTag.id]]),
+					fills(planksFromSpruce, [sprucePlanks, 1], []),
+				],
+			}),
+		]);
+		expect(defaultRecipe(made, sprucePlanks)).toBe(planksFromSpruce);
+	});
+
+	it("is made only from an Item of the Tag, with a Recipe that makes it, and only while it is gathered", () => {
+		const gathered = expand(wanting(), stick, sticksFromAny);
+		const make = (bundle: Bundle, item: ItemId, recipe: number) =>
+			expandIngredient(
+				bundle,
+				flowsheet,
+				{ process: 0, item, tag: planksTag.id },
+				recipe,
+				{},
+			);
+
+		expect(make(gathered, stick, sticksFromAny)).toBe(gathered);
+		expect(make(gathered, planks, planksFromSpruce)).toBe(gathered);
+		expect(make(bothPlanks, planks, planksFromOak)).toBe(bothPlanks);
+	});
+
+	it("is made anew from one Item in place of every Stream it draws from", () => {
+		const remade = remakeIngredient(
+			bothPlanks,
+			flowsheet,
+			{ process: 0, item: planks, tag: planksTag.id },
+			planksFromOak,
+		);
+
+		expect(remade.flowsheets).toEqual([
+			flowsheetOf({
+				targets: [target([stick, 1], 16)],
+				processes: [
+					fills(sticksFromAny, [stick, 1], [[planks, 1, planksTag.id]]),
+					fills(planksFromOak, [planks, 1], []),
+				],
+			}),
+		]);
+		expect(
+			remakeIngredient(
+				bothPlanks,
+				flowsheet,
+				{ process: 0, item: stick, tag: planksTag.id },
+				sticksFromAny,
+			),
+		).toBe(bothPlanks);
+	});
+
+	it("is made with a new Recipe the player writes for one of its Items", () => {
+		const gathered = expand(wanting(), stick, sticksFromAny);
+		const stripping = crafting(
+			[["minecraft:stripped_oak_log", 1]],
+			[[planks, 4]],
+		);
+
+		const made = makeWithNewRecipe(
+			gathered,
+			flowsheet,
+			{ process: 0, item: planks, tag: planksTag.id },
+			stripping,
+			[],
+		);
+
+		expect(made.recipes.at(-1)).toEqual(stripping);
+		expect(made.flowsheets[flowsheet]?.draws).toEqual([
+			{ process: 0, item: planks, stream: 1, tag: planksTag.id },
+		]);
+	});
+
+	it("stops drawing from its Streams when the player gathers it, while the same Process's draw for an Item stays", () => {
+		const both = flowsheetOf({
+			targets: [target([stick, 1], 4)],
+			processes: [
+				fills(
+					0,
+					[stick, 1],
+					[
+						[planks, 1],
+						[planks, 1, planksTag.id],
+					],
+				),
+			],
+		});
+
+		expect(
+			gatherIngredient([planksTag], both, { process: 0, tag: planksTag.id })
+				.draws,
+		).toEqual([{ process: 0, item: planks, stream: 1 }]);
+		expect(
+			gatherIngredient([planksTag], both, { process: 0, item: planks }).draws,
+		).toEqual([{ process: 0, item: planks, stream: 1, tag: planksTag.id }]);
+	});
+
+	it("draws from a Stream that an Ingredient of the Item itself draws from too, each as a connection of its own", () => {
+		// A chest of 1 Oak Planks and 7 Planks of any kind.
+		const chest = "minecraft:chest";
+		const bundle = bundleOf(
+			[
+				{
+					machine: "Crafting Table",
+					ingredients: [
+						{ item: planks, amount: 1 },
+						{ tag: planksTag.id, amount: 7 },
+					],
+					outputs: [{ item: chest, amount: 1 }],
+				},
+			],
+			{ targets: [target([chest, 1], 1), target([planks, 1], 1)] },
+			[planksTag],
+		);
+		const direct = { process: 0, item: planks, stream: 1 };
+		const throughTag = { ...direct, tag: planksTag.id };
+
+		const [drawing] = expand(bundle, chest, 0).flowsheets;
+		if (!drawing) throw new Error("The Bundle has no Flowsheet");
+
+		expect(drawing.draws).toEqual([direct, throughTag]);
+		expect(disconnect(drawing, "draws", direct).draws).toEqual([throughTag]);
+		expect(disconnect(drawing, "draws", throughTag).draws).toEqual([direct]);
+		expect(addDraw(disconnect(drawing, "draws", direct), direct).draws).toEqual(
+			[throughTag, direct],
+		);
+		expect(addDraw(drawing, throughTag)).toBe(drawing);
+	});
+
+	it("takes an Output of one of the Tag's Items straight, through a new Stream", () => {
+		const bundle = bundleOf(
+			anyPlanks,
+			{
+				targets: [target([stick, 1], 8)],
+				processes: [
+					fills(sticksFromAny, [stick, 1], []),
+					process(planksFromOak, [], []),
+				],
+			},
+			[planksTag],
+		);
+		const [sketched] = bundle.flowsheets;
+		if (!sketched) throw new Error("The Bundle has no Flowsheet");
+
+		const connected = connectThroughStream(
+			sketched,
+			{ process: 1, item: planks },
+			{ process: 0, item: planks, tag: planksTag.id },
+		);
+
+		expect(connected.draws).toEqual([
+			{ process: 0, item: planks, stream: 1, tag: planksTag.id },
+		]);
+		expect(connected.puts).toContainEqual({
+			process: 1,
+			item: planks,
+			stream: 1,
+		});
+	});
+});
+
+describe("a draw for a Tag that no longer fits", () => {
+	const draw = { process: 0, item: sprucePlanks, stream: 1, tag: planksTag.id };
+	const isValid = (bundle: Bundle) => {
+		const recipe = bundle.recipes[sticksFromAny];
+		if (!recipe) throw new Error("The Bundle has no Recipe");
+		return carries(bundle.tags, recipe, "draws", draw);
+	};
+
+	it("stays when its Item leaves the Tag, carrying nothing, and is valid again when the Item is put back", () => {
+		const without = removeItemFromTag(bothPlanks, planksTag.id, sprucePlanks);
+
+		expect(isValid(bothPlanks)).toBe(true);
+		expect(without.flowsheets).toEqual(bothPlanks.flowsheets);
+		expect(isValid(without)).toBe(false);
+
+		const putBack = addItemToTag(without, planksTag.id, sprucePlanks);
+		expect(putBack.flowsheets).toEqual(bothPlanks.flowsheets);
+		expect(isValid(putBack)).toBe(true);
+	});
+
+	it("stays when the Recipe no longer uses the Tag, and is valid again when it does", () => {
+		const { draws } = bothPlanks.flowsheets[flowsheet] ?? emptyFlowsheet;
+		const edited = replaceRecipe(
+			bothPlanks,
+			sticksFromAny,
+			crafting([[log, 1]], [[stick, 4]]),
+		);
+
+		expect(edited.flowsheets[flowsheet]?.draws).toEqual(draws);
+		expect(isValid(edited)).toBe(false);
+
+		const [anySticks] = anyPlanks;
+		if (!anySticks) throw new Error("No Recipe");
+		const putBack = replaceRecipe(edited, sticksFromAny, anySticks);
+		expect(putBack.flowsheets).toEqual(bothPlanks.flowsheets);
+		expect(isValid(putBack)).toBe(true);
+	});
+
+	it("leaves the Ingredient gathered when it is the only one, so the player can make it", () => {
+		const onlySpruce = disconnectFirst(bothPlanks, {
+			process: 0,
+			item: planks,
+			stream: 1,
+			tag: planksTag.id,
+		});
+		const without = removeItemFromTag(onlySpruce, planksTag.id, sprucePlanks);
+
+		const made = expandIngredient(
+			without,
+			flowsheet,
+			{ process: 0, item: planks, tag: planksTag.id },
+			planksFromOak,
+			{},
+		);
+
+		expect(made.flowsheets[flowsheet]?.draws).toEqual([
+			draw,
+			{ process: 0, item: planks, stream: 2, tag: planksTag.id },
+		]);
+	});
+
+	it("stays when the player makes the Ingredient in place of what it draws from, or gathers it", () => {
+		const without = removeItemFromTag(bothPlanks, planksTag.id, sprucePlanks);
+		const anyPlanksOf = { process: 0, tag: planksTag.id };
+		const fromOak = { ...anyPlanksOf, item: planks };
+
+		const remade = remakeIngredient(without, flowsheet, fromOak, planksFromOak);
+		const written = makeWithNewRecipe(
+			without,
+			flowsheet,
+			fromOak,
+			crafting([["minecraft:stripped_oak_log", 1]], [[planks, 4]]),
+			[],
+		);
+		const gathered = changeFlowsheet(without, flowsheet, (flowsheet) =>
+			gatherIngredient(without.tags, flowsheet, anyPlanksOf),
+		);
+
+		const drawn = [draw, { ...fromOak, stream: 1 }];
+		expect(remade.flowsheets[flowsheet]?.draws).toEqual(drawn);
+		expect(written.flowsheets[flowsheet]?.draws).toEqual(drawn);
+		expect(gathered.flowsheets[flowsheet]?.draws).toEqual([draw]);
+		// What makes the Spruce Planks stays too.
+		expect(remade.flowsheets[flowsheet]?.processes).toHaveLength(3);
+	});
+});
+
+describe("a Recipe the player edits to use a Tag", () => {
+	it("draws the Tag as a new Process would, and gathers it when no Stream has any of its Items", () => {
+		const [oakSticks, anySticks] = [woodworking[makeSticks], anyPlanks[0]];
+		if (!oakSticks || !anySticks) throw new Error("No Recipe");
+		const drawn = bundleOf(
+			[oakSticks],
+			{
+				targets: [target([stick, 1], 8)],
+				processes: [fills(0, [stick, 1], [[planks, 1]])],
+			},
+			[planksTag],
+		);
+
+		expect(
+			replaceRecipe(drawn, 0, anySticks).flowsheets[flowsheet]?.draws,
+		).toEqual([
+			{ process: 0, item: planks, stream: 1 },
+			{ process: 0, item: planks, stream: 1, tag: planksTag.id },
+		]);
+		const gathered = bundleOf(
+			[oakSticks],
+			{
+				targets: [target([stick, 1], 8)],
+				processes: [fills(0, [stick, 1], [])],
+			},
+			[planksTag],
+		);
+		expect(
+			replaceRecipe(gathered, 0, anySticks).flowsheets[flowsheet]?.draws,
+		).toEqual([]);
+	});
+
+	it("lists a Tag the Bundle doesn't have yet, without a name and without Items", () => {
+		const [anySticks] = anyPlanks;
+		if (!anySticks) throw new Error("No Recipe");
+
+		const bundle = addRecipe(emptyBundle, anySticks);
+
+		expect(bundle.tags).toEqual([
+			{ id: planksTag.id, name: "", unit: "pieces", items: [] },
+		]);
+		expect(bundle.items.map(({ id }) => id)).toEqual([stick]);
+		expect(recipesUsing(bundle, planks)).toEqual([]);
 	});
 });

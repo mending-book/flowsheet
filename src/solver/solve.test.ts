@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	addDraw,
+	addItemToTag,
 	type Bundle,
 	type Connection,
 	changeConnections,
@@ -15,6 +16,7 @@ import {
 	fixStream,
 	type ItemId,
 	type Recipe,
+	removeItemFromTag,
 	removeProcess,
 	removeTarget,
 	replaceRecipe,
@@ -22,12 +24,16 @@ import {
 	type Stream,
 	setItemUnit,
 	setOutputStream,
+	setTagUnit,
+	type Tag,
 	type Target,
 } from "../bundle";
 import { Fraction } from "../fraction";
 import {
+	anyPlanks,
 	bundleOf,
 	crafting,
+	type DrawTuple,
 	type FlowsheetSketch,
 	fills,
 	flowsheetOf,
@@ -39,10 +45,15 @@ import {
 	pickaxe,
 	pickaxeFlowsheet,
 	planks,
+	planksTag,
 	process,
 	type StreamTuple,
 	separateSticks,
+	spruceLog,
+	sprucePlanks,
 	stick,
+	sticksFromAny,
+	sticksFromBoth,
 	sword,
 	target,
 	woodenTools,
@@ -65,7 +76,11 @@ function show(solution: Solution) {
 			| Solution["outputLeftovers"][number]
 		)[],
 	) =>
-		list.map(({ process, item, amount }) => [process, item, amount.toString()]);
+		list.map((at) => [
+			at.process,
+			"tag" in at ? at.tag : at.item,
+			at.amount.toString(),
+		]);
 	return {
 		runs: solution.processes.map(({ runs }) => runs.toString()),
 		inputs: amounts(solution.inputs),
@@ -2586,5 +2601,251 @@ describe("the full wooden tools Flowsheet (ADR-0010)", () => {
 			],
 			leftovers: [[stick, 1, "1"]],
 		});
+	});
+});
+
+describe("an Ingredient that is a Tag", () => {
+	/** What each draw carries: the Item it draws, whether for the Tag or for the Item itself, and how much. */
+	const drawn = (solution: Solution) =>
+		solution.draws.map(({ item, tag, amount }) => [
+			item,
+			tag ?? "itself",
+			`${amount}`,
+		]);
+
+	it("is an Input of the Tag, all it uses, when it draws from no Stream", () => {
+		const bundle = bundleOf(
+			anyPlanks,
+			{
+				targets: [target([stick, 1], 8)],
+				processes: [fills(sticksFromAny, [stick, 1], [])],
+			},
+			[planksTag],
+		);
+
+		expect(show(solveFirst(bundle))).toEqual({
+			runs: ["2"],
+			inputs: [],
+			leftovers: [],
+			gathered: [[0, planksTag.id, "4"]],
+		});
+	});
+
+	const bothPlanks = bundleOf(anyPlanks, sticksFromBoth, [planksTag]);
+	const fourOakPlanks = changeFlowsheet(bothPlanks, 0, (flowsheet) =>
+		fixStream(flowsheet, { item: planks, stream: 1 }, Fraction.of(4)),
+	);
+
+	it("draws from Streams of two Items at once", () => {
+		const solution = solveFirst(fourOakPlanks);
+
+		expect(show(solution)).toEqual({
+			runs: ["4", "1", "1"],
+			inputs: [],
+			leftovers: [],
+			gathered: [
+				[1, log, "1"],
+				[2, spruceLog, "1"],
+			],
+		});
+		expect(drawn(solution)).toEqual([
+			[planks, planksTag.id, "4"],
+			[sprucePlanks, planksTag.id, "4"],
+		]);
+	});
+
+	it("draws nothing from a Stream whose Item has left the Tag, until the Item is put back", () => {
+		const without = removeItemFromTag(
+			fourOakPlanks,
+			planksTag.id,
+			sprucePlanks,
+		);
+
+		const solution = solveFirst(without);
+		expect(drawn(solution)).toEqual([[planks, planksTag.id, "8"]]);
+		expect(show(solution)).toMatchObject({
+			runs: ["4", "1", "0"],
+			inputs: [[planks, 1, "4"]],
+		});
+
+		expect(
+			solveFirst(addItemToTag(without, planksTag.id, sprucePlanks)),
+		).toEqual(solveFirst(fourOakPlanks));
+	});
+
+	it("is gathered when the Items of all the Streams it draws from have left the Tag", () => {
+		const emptied = [planks, sprucePlanks].reduce(
+			(bundle, item) => removeItemFromTag(bundle, planksTag.id, item),
+			bothPlanks,
+		);
+
+		const solution = solveFirst(emptied);
+		expect(solution.draws).toEqual([]);
+		expect(show(solution)).toMatchObject({
+			runs: ["4", "0", "0"],
+			inputs: [],
+			gathered: [
+				[0, planksTag.id, "8"],
+				[1, log, "0"],
+				[2, spruceLog, "0"],
+			],
+		});
+	});
+
+	/** `bothPlanks`, with a Log of `better` making 8 Planks instead of 4. */
+	const withBetter = (better: ItemId) =>
+		bundleOf(
+			[
+				...anyPlanks.slice(0, 1),
+				crafting([[log, 1]], [[planks, better === log ? 8 : 4]]),
+				crafting([[spruceLog, 1]], [[sprucePlanks, better === log ? 4 : 8]]),
+			],
+			sticksFromBoth,
+			[planksTag],
+		);
+
+	it.each([
+		["Oak", log, ["8", "0"]],
+		["Spruce", spruceLog, ["0", "8"]],
+	])(
+		"draws from the Stream of %s Planks when that needs the least Input",
+		(_, better, amounts) => {
+			const solution = solveFirst(withBetter(better));
+			expect(drawn(solution).map(([, , amount]) => amount)).toEqual(amounts);
+		},
+	);
+
+	it("draws from the Stream it was connected to first when they need as much Input", () => {
+		// Two Streams nothing makes: gathering either kind is as good.
+		const gatheredInto = (...streams: StreamTuple[]) =>
+			bundleOf(
+				anyPlanks,
+				{
+					targets: [target([stick, 1], 8)],
+					processes: [
+						fills(
+							sticksFromAny,
+							[stick, 1],
+							streams.map(([item, stream]) => [item, stream, planksTag.id]),
+						),
+					],
+				},
+				[planksTag],
+			);
+
+		expect(
+			drawn(solveFirst(gatheredInto([planks, 1], [sprucePlanks, 1]))),
+		).toEqual([
+			[planks, planksTag.id, "4"],
+			[sprucePlanks, planksTag.id, "0"],
+		]);
+		expect(
+			drawn(solveFirst(gatheredInto([sprucePlanks, 1], [planks, 1]))),
+		).toEqual([
+			[sprucePlanks, planksTag.id, "4"],
+			[planks, planksTag.id, "0"],
+		]);
+	});
+
+	describe("in a Recipe that also uses one of its Items", () => {
+		const chest = "minecraft:chest";
+		/** A Chest of 1 Oak Planks and 7 Planks of any kind, and Oak Planks from Logs. */
+		const chests = (...draws: DrawTuple[]) =>
+			bundleOf(
+				[
+					{
+						machine: "Crafting Table",
+						ingredients: [
+							{ item: planks, amount: 1 },
+							{ tag: planksTag.id, amount: 7 },
+						],
+						outputs: [{ item: chest, amount: 1 }],
+					},
+					crafting([[log, 1]], [[planks, 4]]),
+				],
+				{
+					targets: [target([chest, 1], 2)],
+					processes: [
+						fills(0, [chest, 1], draws),
+						...(draws.length > 0 ? [fills(1, [planks, 1], [])] : []),
+					],
+				},
+				[planksTag],
+			);
+
+		it("is an Input of its own, apart from the Item's", () => {
+			expect(show(solveFirst(chests())).gathered).toEqual([
+				[0, planks, "2"],
+				[0, planksTag.id, "14"],
+			]);
+		});
+
+		it("draws from one Stream with the Item, each its own amount", () => {
+			const solution = solveFirst(
+				chests([planks, 1], [planks, 1, planksTag.id]),
+			);
+
+			expect(drawn(solution)).toEqual([
+				[planks, "itself", "2"],
+				[planks, planksTag.id, "14"],
+			]);
+			expect(show(solution)).toMatchObject({
+				runs: ["2", "4"],
+				inputs: [],
+				leftovers: [],
+			});
+		});
+
+		it("is gathered while only the Item draws from the Stream, and the other way around", () => {
+			expect(show(solveFirst(chests([planks, 1]))).gathered).toEqual([
+				[0, planksTag.id, "14"],
+				[1, log, "1"],
+			]);
+			expect(
+				show(solveFirst(chests([planks, 1, planksTag.id]))).gathered,
+			).toEqual([
+				[0, planks, "2"],
+				[1, log, "4"],
+			]);
+		});
+	});
+
+	it("weighs as Input by the Tag's unit, 1000 mB counting as one, whatever its Items' units", () => {
+		const [milk, cheese, powder] = ["c:milk", "test:cheese", "test:powder"];
+		const milks: Tag = {
+			id: "#c:milk",
+			name: "Milk",
+			unit: "mB",
+			items: [milk],
+		};
+		// Cheese from 1000 of any Milk, or from 2 Milk Powder.
+		const bundle = bundleOf(
+			[
+				crafting([[powder, 2]], [[cheese, 1]]),
+				{
+					machine: "Basin",
+					ingredients: [{ tag: milks.id, amount: 1000 }],
+					outputs: [{ item: cheese, amount: 1 }],
+				},
+				crafting([[milk, 1]], [["test:skin", 1]]),
+			],
+			{
+				targets: [target([cheese, 1], 1)],
+				processes: [fills(0, [cheese, 1], []), fills(1, [cheese, 1], [])],
+			},
+			[milks],
+		);
+
+		expect(show(solveFirst(bundle)).runs).toEqual(["0", "1"]);
+		expect(
+			show(solveFirst(setTagUnit(bundle, milks.id, "pieces"))).runs,
+		).toEqual(["1", "0"]);
+		expect(
+			show(
+				solveFirst(
+					setItemUnit(setTagUnit(bundle, milks.id, "pieces"), milk, "mB"),
+				),
+			).runs,
+		).toEqual(["1", "0"]);
 	});
 });

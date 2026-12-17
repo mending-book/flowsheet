@@ -5,6 +5,7 @@ import {
 	type Flowsheet,
 	fixedAmount,
 	type ItemId,
+	type ItemOrTag,
 	isPutInto,
 	outputItems,
 	type ProcessFix,
@@ -229,28 +230,28 @@ function WorkedOut({ amount, fixed }: { amount: string; fixed: boolean }) {
 const plus = "+";
 const arrow = "→";
 
-/** A Recipe with its Items' icons: 2 Oak Planks → 4 Stick. */
+/** A Recipe with the icons of its Items and Tags: 2 Oak Planks → 4 Stick. */
 function RecipeLine({ recipe, bundle }: { recipe: Recipe; bundle: Bundle }) {
 	const { t } = useTranslation();
-	const { nameOf, iconOf, unitOf } = useItemText(bundle.items);
-	const amountOf = (item: ItemId, amount: number, chance?: number) => {
+	const { nameOf, iconOf, unitOf } = useItemText(bundle.items, bundle.tags);
+	const amountOf = (of: ItemOrTag, amount: number, chance?: number) => {
 		const text = t("graph.amountOfItem", {
 			amount:
-				unitOf(item) === "mB" ? `${amount} ${t("units.mB")}` : String(amount),
-			item: nameOf(item),
+				unitOf(of) === "mB" ? `${amount} ${t("units.mB")}` : String(amount),
+			item: nameOf(of),
 		});
 		return chance === undefined
 			? text
 			: t("recipe.chanceOf", { amount: text, chance: String(chance) });
 	};
-	const uses = (list: { item: ItemId; amount: number; chance?: number }[]) =>
-		list.map(({ item, amount, chance }, i) => (
+	const uses = (list: (ItemOrTag & { amount: number; chance?: number })[]) =>
+		list.map((use, i) => (
 			// An Item can be listed twice.
 			// biome-ignore lint/suspicious/noArrayIndexKey: see above
 			<span key={i} className="inline-flex items-center gap-1.5">
 				{i > 0 && <span className="text-muted">{plus}</span>}
-				<IconTile icon={iconOf(item)} size={18} />
-				{amountOf(item, amount, chance)}
+				<IconTile icon={iconOf(use)} size={18} />
+				{amountOf(use, use.amount, use.chance)}
 			</span>
 		));
 	return (

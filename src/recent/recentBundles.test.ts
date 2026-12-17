@@ -8,6 +8,7 @@ const brass: Bundle = {
 		{ id: "create:zinc_ingot", name: "아연 주괴", unit: "pieces" },
 		{ id: "create:brass_ingot", name: "황동 주괴", unit: "pieces" },
 	],
+	tags: [],
 	recipes: [],
 	flowsheets: [],
 };
