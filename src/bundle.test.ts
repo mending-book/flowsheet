@@ -33,10 +33,12 @@ import {
 	gatherIngredient,
 	type Item,
 	type ItemId,
+	type ItemOrTag,
 	isBlank,
 	isGathered,
 	isItemName,
 	itemIdProblem,
+	itemsToMake,
 	makeWithNewRecipe,
 	nameAndId,
 	outputStream,
@@ -1981,6 +1983,34 @@ describe("an Ingredient that is a Tag", () => {
 		if (!first) throw new Error("The Bundle has no Flowsheet");
 		return isGathered(bundle, first, { process: 0, tag: planksTag.id });
 	};
+
+	it("can be made from any of the Tag's Items, those with a Stream in the Flowsheet first", () => {
+		const birchPlanks = "minecraft:birch_planks";
+		const tags = [
+			{ ...planksTag, items: [planks, birchPlanks, sprucePlanks] },
+			{ ...planksTag, id: "#empty", items: [] },
+		];
+		const makeable = (of: ItemOrTag, ...wanted: ItemId[]) =>
+			itemsToMake(
+				tags,
+				flowsheetOf({ targets: wanted.map((item) => target([item, 1], 1)) }),
+				of,
+			);
+		const anyOfThem = { tag: planksTag.id };
+
+		expect(makeable(anyOfThem, log)).toEqual([
+			planks,
+			birchPlanks,
+			sprucePlanks,
+		]);
+		expect(makeable(anyOfThem, sprucePlanks, birchPlanks)).toEqual([
+			birchPlanks,
+			sprucePlanks,
+			planks,
+		]);
+		expect(makeable({ tag: "#empty" })).toEqual([]);
+		expect(makeable({ item: stick }, planks)).toEqual([stick]);
+	});
 
 	it("is made, when gathered, from the Item the caller picks, into a new Stream of that Item", () => {
 		const gathered = expand(wanting(), stick, sticksFromAny);
