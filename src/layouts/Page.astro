@@ -1,3 +1,9 @@
+---
+// The HTML around each page (ADR-0016). A page's React component sets the
+// language and the title once it knows the player's language.
+import "../index.css";
+---
+
 <!doctype html>
 <html lang="en">
 	<head>
@@ -6,7 +12,6 @@
 		<title>Flowsheet</title>
 	</head>
 	<body>
-		<div id="root"></div>
-		<script type="module" src="/src/main.tsx"></script>
+		<slot />
 	</body>
 </html>
