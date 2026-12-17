@@ -23,6 +23,7 @@ export const en = {
 		heading: "Recent Bundles",
 		newBundle: "New Bundle",
 		isOpen: "Open now",
+		saveAsPreset: "Save as Preset",
 		remove: "Remove",
 		removeOf: "Remove '{{bundle}}' from the list",
 		undecodable: "This Bundle can't be opened",
