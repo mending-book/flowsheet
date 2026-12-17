@@ -11,15 +11,20 @@ import {
 	parseAmount,
 	parseChance,
 	type Recipe,
-	searchItems,
+	searchByNameOrId,
+	type Tag,
 	type TagId,
 } from "../bundle";
 
 /**
- * An Item the player names in a form: one of the Bundle's Items, or a new Item
- * by the name they typed, which is added when the form is saved.
+ * An Item the player names in a form or a popup: one of the Bundle's Items, or
+ * a new Item by the name they typed. A form adds it when it is saved, a Tag's
+ * popup at once.
  */
 export type NamedItem = { id: ItemId } | { newName: string };
+
+/** A Tag the player names for an Item to join: one of the Bundle's, or a new one by the name they typed. */
+export type NamedTag = { id: TagId } | { newName: string };
 
 /** The Item a row of the Recipe editor names, or none yet. */
 export type RowItem = NamedItem | null;
@@ -222,21 +227,40 @@ function chanceOf(text: string): number | "always" | null {
 }
 
 /**
- * What the Item dropdown lists for `search`: the Items it finds
- * (`searchItems`), and whether it offers to add a new Item by that name, which
- * it does unless an Item's name or ID is the search, ignoring case.
+ * What a list to choose from shows for `search`: those of `listed`, the
+ * Bundle's Items or its Tags, that it finds (`searchByNameOrId`), without
+ * those whose ID is in `except`, such as the Items a Tag has already; and
+ * whether it offers a new one by that name, which it does unless the search is
+ * the name or ID of any of `listed`, also in `except`, ignoring case.
+ *
+ * `onEnter` is what Enter in the search box chooses: the first one shown, or
+ * a new one when the search finds none at all, so typing part of an ID doesn't
+ * add a new one by mistake. Null while the search is empty, or when all it
+ * finds is in `except`.
  */
-export function itemChoices(
-	items: Item[],
+export function searchChoices<T extends Item | Tag>(
+	listed: T[],
 	search: string,
-): { items: Item[]; offersNewItem: boolean } {
-	const searched = search.trim().toLowerCase();
-	const found = searchItems(items, search);
-	const [first] = found;
+	except: string[] = [],
+): {
+	found: T[];
+	offersNew: boolean;
+	onEnter: { id: string } | { newName: string } | null;
+} {
+	const name = search.trim();
+	const matching = searchByNameOrId(listed, search);
+	const [closest] = matching;
 	const isSearched =
-		first !== undefined &&
-		[displayName(first), first.id].some(
-			(text) => text.toLowerCase() === searched,
+		closest !== undefined &&
+		[displayName(closest), closest.id].some(
+			(text) => text.toLowerCase() === name.toLowerCase(),
 		);
-	return { items: found, offersNewItem: searched !== "" && !isSearched };
+	const found = matching.filter(({ id }) => !except.includes(id));
+	const [first] = found;
+	const choice = first ? { id: first.id } : closest ? null : { newName: name };
+	return {
+		found,
+		offersNew: name !== "" && !isSearched,
+		onEnter: name === "" ? null : choice,
+	};
 }

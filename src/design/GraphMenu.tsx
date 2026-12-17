@@ -1,10 +1,19 @@
-import { type ReactNode, useEffect, useEffectEvent, useRef } from "react";
+import {
+	type ComponentProps,
+	type ReactNode,
+	useEffect,
+	useEffectEvent,
+	useRef,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
 	type Bundle,
 	type Flowsheet,
 	type ItemId,
+	itemsToMake,
+	type ProcessIngredient,
 	recipeChoices,
+	type Stream,
 } from "../bundle";
 import { Fraction } from "../fraction";
 import { PlusGlyph } from "../glyphs";
@@ -105,6 +114,67 @@ export function GraphMenu({
 	);
 }
 
+/**
+ * A menu that makes an Item at `place`: into a Stream, or at an Ingredient,
+ * with a choice for each Recipe that makes it (`RecipeChoices`). For an
+ * Ingredient of a Tag with several Items, the player first picks which of
+ * them to make, which turns the menu into that Item's.
+ */
+export function MakeMenu({
+	bundle,
+	flowsheet,
+	place,
+	picked,
+	title,
+	onGather,
+	onPickItem,
+	onMake,
+	onNew,
+	...menu
+}: {
+	bundle: Bundle;
+	flowsheet: Flowsheet;
+	place: Stream | ProcessIngredient;
+	/** The Item of the Tag the player picked, if they did. */
+	picked: ItemId | null;
+	/** Its title, unless that is "Make Oak Planks with…". */
+	title?: string | undefined;
+	/** Gathers the Ingredient `place` instead, where that is offered until the player picks an Item. */
+	onGather?: () => void;
+	onPickItem: (item: ItemId) => void;
+	/** Makes `item` with the Recipe at index `recipe`. */
+	onMake: (item: ItemId, recipe: number) => void;
+	/** Starts a new Recipe that makes `item`. */
+	onNew: (item: ItemId) => void;
+} & Pick<ComponentProps<typeof GraphMenu>, "at" | "frame" | "onClose">) {
+	const { t } = useTranslation();
+	const { nameOf } = useItemText(bundle.items, bundle.tags);
+	const items = itemsToMake(bundle.tags, flowsheet, place);
+	/** The Item to make, unless the player is still to pick it. */
+	const item = picked ?? (items.length === 1 ? items[0] : undefined);
+	return (
+		<GraphMenu
+			// Once an Item is picked, the first Recipe gets the focus.
+			key={item}
+			title={title ?? t("graph.makeWith", { item: nameOf(item ?? place) })}
+			{...menu}
+		>
+			{onGather && picked === null && <GatherChoice onGather={onGather} />}
+			{item === undefined ? (
+				<ItemChoices bundle={bundle} items={items} onPick={onPickItem} />
+			) : (
+				<RecipeChoices
+					bundle={bundle}
+					flowsheet={flowsheet}
+					item={item}
+					onPick={(recipe) => onMake(item, recipe)}
+					onNew={() => onNew(item)}
+				/>
+			)}
+		</GraphMenu>
+	);
+}
+
 /** One choice in a menu over the graph: a row the player clicks. */
 function MenuChoice({
 	onClick,
@@ -128,12 +198,41 @@ function MenuChoice({
 }
 
 /**
+ * A choice for each of `items`: its icon and name, and under the name its ID,
+ * which tells Items of one name apart (ADR-0009).
+ */
+function ItemChoices({
+	bundle,
+	items,
+	onPick,
+}: {
+	bundle: Bundle;
+	items: ItemId[];
+	onPick: (item: ItemId) => void;
+}) {
+	const { nameOf, iconOf } = useItemText(bundle.items);
+	return items.map((item) => (
+		<MenuChoice key={item} onClick={() => onPick(item)}>
+			<IconTile icon={iconOf(item)} size={20} />
+			<span className="flex min-w-0 flex-col">
+				<span className="truncate font-medium">{nameOf(item)}</span>
+				{nameOf(item) !== item && (
+					<span className="truncate font-mono text-[11px] text-muted">
+						{item}
+					</span>
+				)}
+			</span>
+		</MenuChoice>
+	));
+}
+
+/**
  * A choice for each Recipe that makes `item`: its Machine's icon and name,
  * and in short what it uses and how much of the Item a Run makes, such as
  * "1 Oak Log → 4". The Default Recipe comes first, marked Default. When no
  * Recipe makes the Item, the one choice is a new Recipe that makes it.
  */
-export function RecipeChoices({
+function RecipeChoices({
 	bundle,
 	flowsheet,
 	item,
@@ -198,7 +297,7 @@ export function RecipeChoices({
 }
 
 /** The choice to gather an Ingredient instead of drawing it from a Stream. */
-export function GatherChoice({ onGather }: { onGather: () => void }) {
+function GatherChoice({ onGather }: { onGather: () => void }) {
 	const { t } = useTranslation();
 	return (
 		<MenuChoice onClick={onGather}>
