@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { type Bundle, emptyBundle } from "../bundle";
-import { Fraction } from "../fraction";
-import { smeltery } from "../testing/smeltery";
+import { type Bundle, emptyBundle } from "../../bundle";
+import { Fraction } from "../../fraction";
+import { smeltery } from "../../testing/smeltery";
 import {
 	bundleOf,
 	pickaxeFlowsheet,
 	woodworking,
-} from "../testing/woodworking";
-import { toBase64Url } from "./bytes";
-import { DecodeError, decodeBundle } from "./codec";
-import { encodeV3 } from "./v3";
-import { Encoder } from "./v3/coder";
-import { Model } from "./v3/model";
+} from "../../testing/woodworking";
+import { toBase64Url } from "../bytes";
+import { DecodeError, decodeBundle } from "../codec";
+import { Encoder } from "./coder";
+import { encodeV2Mixing } from "./mixing";
+import { Model } from "./model";
 
 /** Whole numbers from 0 up to `below`, the same each run. */
 function numbers(seed: number, below: number): () => number {
@@ -22,11 +22,11 @@ function numbers(seed: number, below: number): () => number {
 	};
 }
 
-describe("URL format version 3", () => {
+describe("version 2's mode for links", () => {
 	it("opens as the Bundle it was written from", async () => {
 		const bundle = bundleOf(woodworking, pickaxeFlowsheet);
 
-		expect(await decodeBundle(`3.${encodeV3(bundle)}`)).toEqual(bundle);
+		expect(await decodeBundle(`2.m${encodeV2Mixing(bundle)}`)).toEqual(bundle);
 	});
 
 	it("keeps IDs and names in any language", async () => {
@@ -50,11 +50,13 @@ describe("URL format version 3", () => {
 			],
 		};
 
-		expect(await decodeBundle(`3.${encodeV3(bundle)}`)).toEqual(bundle);
+		expect(await decodeBundle(`2.m${encodeV2Mixing(bundle)}`)).toEqual(bundle);
 	});
 
-	it("starts with its format version, followed by URL-safe text", () => {
-		expect(`3.${encodeV3(smeltery(20))}`).toMatch(/^3\.[A-Za-z0-9_-]+$/);
+	it("starts with its format version and mode, followed by URL-safe text", () => {
+		expect(`2.m${encodeV2Mixing(smeltery(20))}`).toMatch(
+			/^2\.m[A-Za-z0-9_-]+$/,
+		);
 	});
 
 	it("can't be opened with a Target of 0, which the app never makes", async () => {
@@ -69,14 +71,14 @@ describe("URL format version 3", () => {
 			],
 		};
 
-		await expect(decodeBundle(`3.${encodeV3(zero)}`)).rejects.toThrow(
+		await expect(decodeBundle(`2.m${encodeV2Mixing(zero)}`)).rejects.toThrow(
 			DecodeError,
 		);
 	});
 });
 
-describe("a version-3 link that was cut off or changed", () => {
-	const fragment = `3.${encodeV3(smeltery(30))}`;
+describe("a link in the mode for links that was cut off or changed", () => {
+	const fragment = `2.m${encodeV2Mixing(smeltery(30))}`;
 
 	it("can't be opened, wherever it was cut off", async () => {
 		for (let length = 2; length < fragment.length; length++) {
@@ -109,7 +111,7 @@ describe("a version-3 link that was cut off or changed", () => {
 		const next = numbers(7, 256);
 		for (let link = 0; link < 200; link++) {
 			const bytes = Uint8Array.from({ length: 1 + (link % 50) * 20 }, next);
-			await expect(decodeBundle(`3.${toBase64Url(bytes)}`)).rejects.toThrow(
+			await expect(decodeBundle(`2.m${toBase64Url(bytes)}`)).rejects.toThrow(
 				DecodeError,
 			);
 		}
@@ -118,7 +120,7 @@ describe("a version-3 link that was cut off or changed", () => {
 	it("stops at once on a count it couldn't hold, such as a billion Items", async () => {
 		const encoder = new Encoder();
 		new Model(encoder).number("n", [0], 1_000_000_000);
-		const fragment = `3.${toBase64Url(encoder.end())}`;
+		const fragment = `2.m${toBase64Url(encoder.end())}`;
 
 		await expect(decodeBundle(fragment)).rejects.toThrow(DecodeError);
 	});

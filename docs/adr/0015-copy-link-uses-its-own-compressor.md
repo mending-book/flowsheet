@@ -6,13 +6,14 @@ status: accepted
 
 A Bundle that starts from Presets holds all of their Items and Recipes (ADR-0013), which makes its URL about 46,800 characters in URL format version 1's way of writing (vanilla Minecraft 1.21.1 and Create 6.0.11). The owner wants links as short as they can be, and accepts that opening one takes a moment. So Copy link writes a format made for this data. It predicts each Item ID and Recipe from the ones before it, also by analogy (after `acacia_planks` → `acacia_stairs`, `birch_planks` → `birch_stairs`), and stores only what the prediction gets wrong. In a test it wrote the same Bundle in about 12,900 characters, and took about 0.6 seconds to write and 0.6 to read.
 
-That is too slow for every edit, so the address bar keeps a fast format, with the data rearranged and then compressed with raw DEFLATE as in version 1 (ADR-0005). Both are new format versions, hold the whole Bundle, and open forever (ADR-0004).
+That is too slow for every edit, so the address bar keeps a fast format, with the data rearranged and then compressed with raw DEFLATE as in version 1 (ADR-0005). Both are modes of one new format version, 2. They hold the same whole Bundle and differ only in how it is written, so the payload starts with its mode, which the reader reads first to know how to read the rest. Both open forever (ADR-0004).
 
 ## Considered Options
 
 - **Only rearrange the data and use the browser's DEFLATE.** About 24,400 characters. Much less code to keep, but twice as long.
 - **Brotli, zstd, or xz.** 27,500 characters at best on version 1's JSON without the names, and browsers can't all read them.
 - **Leave out what no Flowsheet uses.** About 1,200 characters for 19 Processes. Rejected by the owner: a link holds the whole Bundle.
+- **A format version for each, 2 and 3.** Rejected by the owner: a new version number reads as a new version of the data, but both hold the same Bundle.
 
 ## Consequences
 

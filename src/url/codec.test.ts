@@ -48,7 +48,7 @@ import {
 	encodeBundle,
 	linkFragment,
 } from "./codec";
-import { encodeV3 } from "./v3";
+import { encodeV2Mixing } from "./v2/mixing";
 
 const copper = "minecraft:copper_ingot";
 const zinc = "create:zinc_ingot";
@@ -84,11 +84,11 @@ function decimal(text: string): Fraction {
 
 /**
  * What `bundle` opens as from the address bar, which a link Copy link writes
- * in version 3 must open as too.
+ * in the mode for links must open as too.
  */
 async function roundTrip(bundle: Bundle): Promise<Bundle> {
 	const opened = await decodeBundle(await encodeBundle(bundle));
-	expect(await decodeBundle(`3.${encodeV3(bundle)}`)).toEqual(opened);
+	expect(await decodeBundle(`2.m${encodeV2Mixing(bundle)}`)).toEqual(opened);
 	return opened;
 }
 
@@ -743,8 +743,8 @@ describe("URL fragment", () => {
 		expect(await roundTrip(milling)).toEqual(milling);
 	});
 
-	it("starts with the format version, followed by URL-safe text", async () => {
-		expect(await encodeBundle(brass)).toMatch(/^2\.[A-Za-z0-9_-]+$/);
+	it("starts with the format version and the address bar's mode, followed by URL-safe text", async () => {
+		expect(await encodeBundle(brass)).toMatch(/^2\.d[A-Za-z0-9_-]+$/);
 	});
 
 	it("is empty for a URL without a Bundle, which opens an empty one", async () => {
@@ -1327,18 +1327,18 @@ describe("a URL made before an Output could go into no Stream (ADR-0012)", () =>
 });
 
 describe("the link Copy link copies", () => {
-	it("is in version 3 when that is shorter, and opens as the Bundle in the address bar", async () => {
+	it("is in the mode for links when that is shorter, and opens as the Bundle in the address bar", async () => {
 		const bundle = smeltery(100);
 		const address = await encodeBundle(bundle);
 
 		const link = await linkFragment(address);
 
-		expect(link).toMatch(/^3\./);
+		expect(link).toMatch(/^2\.m/);
 		expect(link.length).toBeLessThan(address.length / 2);
 		expect(await decodeBundle(link)).toEqual(bundle);
 	});
 
-	it("is in the address bar's version when version 3 can't hold the Bundle", async () => {
+	it("is in the address bar's mode when the mode for links can't hold the Bundle", async () => {
 		const sameRecipes: Bundle = {
 			...brass,
 			recipes: Array.from({ length: 20000 }, () => mixing),
@@ -1349,17 +1349,17 @@ describe("the link Copy link copies", () => {
 	});
 
 	it("is made from a link of any version", async () => {
-		const link = await linkFragment(`3.${encodeV3(brass)}`);
+		const link = await linkFragment(`2.m${encodeV2Mixing(brass)}`);
 
 		expect(await decodeBundle(link)).toEqual(brass);
 	});
 });
 
 describe("the address bar after a link opens", () => {
-	it("shows a version-3 link in version 2, which opens as the same Bundle", async () => {
+	it("shows a link in the mode for links in the address bar's mode, which opens as the same Bundle", async () => {
 		const bundle = smeltery(20);
 
-		const address = await addressFragment(`3.${encodeV3(bundle)}`);
+		const address = await addressFragment(`2.m${encodeV2Mixing(bundle)}`);
 
 		expect(address).toBe(await encodeBundle(bundle));
 	});
@@ -1370,8 +1370,8 @@ describe("the address bar after a link opens", () => {
 		expect(await addressFragment(address)).toBe(address);
 	});
 
-	it("can't show a version-3 link that was changed", async () => {
-		const link = `3.${encodeV3(brass)}`;
+	it("can't show a link in the mode for links that was changed", async () => {
+		const link = `2.m${encodeV2Mixing(brass)}`;
 
 		await expect(addressFragment(`${link.slice(0, -3)}AAA`)).rejects.toThrow(
 			DecodeError,

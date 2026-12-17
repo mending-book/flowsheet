@@ -1,4 +1,4 @@
-import { DecodeError, isInLinkVersion, linkTasks } from "./codec";
+import { DecodeError, isInLinkMode, linkTasks } from "./codec";
 import type { LinkAnswer, LinkTask } from "./linkWorker";
 
 // Writes and reads links in a web worker (`linkWorker.ts`), so the page stays
@@ -33,11 +33,11 @@ export function linkInWorker(address: string): Promise<string> {
 
 /**
  * The URL fragment the address bar shows once the link fragment `link` is
- * open, as `addressFragment` makes it. Only a link in the version made for
- * links needs the worker.
+ * open, as `addressFragment` makes it. Only a link in the mode made for links
+ * needs the worker.
  */
 export function addressInWorker(link: string): Promise<string> {
-	return isInLinkVersion(link) ? run("address", link) : Promise.resolve(link);
+	return isInLinkMode(link) ? run("address", link) : Promise.resolve(link);
 }
 
 function runHere(task: Task, fragment: string): Promise<string> {

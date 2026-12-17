@@ -1,17 +1,28 @@
 import { type Bundle, emptyBundle } from "../bundle";
 import { decodeV1 } from "./v1";
-import { decodeV2, encodeV2 } from "./v2";
-import { decodeV3, encodeV3 } from "./v3";
+import { decodeV2Deflate, encodeV2Deflate } from "./v2";
+import { decodeV2Mixing, encodeV2Mixing } from "./v2/mixing";
 
 /** A URL fragment that the app can't decode into a Bundle. */
 export class DecodeError extends Error {
 	override name = "DecodeError";
 }
 
-/** The URL format version the app writes in the address bar. */
-const addressVersion = "2";
-/** The URL format version Copy link writes, shorter but slow to write and read (ADR-0015). */
-const linkVersion = "3";
+/** The URL format version the app writes. */
+const currentVersion = "2";
+
+/**
+ * The modes of version 2 (ADR-0015), each a way to write the same Bundle, by
+ * the first character of the payload, which the reader reads first. The
+ * address bar's mode, with DEFLATE, is fast. Copy link's, with a compressor of
+ * our own, is about half as long but slow to write and to read.
+ */
+const addressMode = "d";
+const linkMode = "m";
+const v2Modes = new Map<string, (payload: string) => Promise<Bundle>>([
+	[addressMode, decodeV2Deflate],
+	[linkMode, async (payload) => decodeV2Mixing(payload)],
+]);
 
 /**
  * One decoder per URL format version, each turning its format into the
@@ -20,15 +31,22 @@ const linkVersion = "3";
 const decoders = new Map<string, (payload: string) => Promise<Bundle>>([
 	["1", decodeV1],
 	["2", decodeV2],
-	["3", async (payload) => decodeV3(payload)],
 ]);
+
+/** Reads version 2's mode, then the rest of `payload` in that mode. */
+async function decodeV2(payload: string): Promise<Bundle> {
+	const decode = v2Modes.get(payload.slice(0, 1));
+	if (!decode) throw new Error("The payload has no known mode");
+	return decode(payload.slice(1));
+}
 
 /**
  * Encodes a Bundle as a URL fragment (without the `#`) for the address bar:
- * its format version, a `.`, then the Bundle in that format version.
+ * the current format version, a `.`, the address bar's mode, then the Bundle
+ * in that mode.
  */
 export async function encodeBundle(bundle: Bundle): Promise<string> {
-	return `${addressVersion}.${await encodeV2(bundle)}`;
+	return `${currentVersion}.${addressMode}${await encodeV2Deflate(bundle)}`;
 }
 
 /**
@@ -55,9 +73,9 @@ export async function decodeBundle(fragment: string): Promise<Bundle> {
 
 /**
  * The URL fragment Copy link copies for the Bundle in the fragment `address`:
- * in the format version made for links, unless the address bar's own version
- * is shorter or that version can't hold the Bundle. Writing a large Bundle
- * takes most of a second, so the app calls this in a web worker.
+ * in the mode made for links, unless the address bar's mode is shorter or the
+ * mode for links can't hold the Bundle. Writing a large Bundle takes most of a
+ * second, so the app calls this in a web worker.
  * Rejects with a `DecodeError` when `address` isn't a Bundle.
  */
 export async function linkFragment(address: string): Promise<string> {
@@ -65,7 +83,7 @@ export async function linkFragment(address: string): Promise<string> {
 	const inAddress = await encodeBundle(bundle);
 	let link: string;
 	try {
-		link = `${linkVersion}.${encodeV3(bundle)}`;
+		link = `${currentVersion}.${linkMode}${encodeV2Mixing(bundle)}`;
 	} catch (error) {
 		console.error(error);
 		return inAddress;
@@ -75,20 +93,20 @@ export async function linkFragment(address: string): Promise<string> {
 
 /**
  * The URL fragment the address bar shows once the link fragment `link` is
- * open: the same Bundle in the address bar's version when the link is in the
- * version made for links, which is slow to read and to write; otherwise the
- * link itself. Reading a large Bundle takes most of a second, so the app
- * calls this in a web worker.
- * Rejects with a `DecodeError` when `link` is in that version and isn't a Bundle.
+ * open: the same Bundle in the address bar's mode when the link is in the mode
+ * made for links, which is slow to read and to write; otherwise the link
+ * itself. Reading a large Bundle takes most of a second, so the app calls
+ * this in a web worker.
+ * Rejects with a `DecodeError` when `link` is in that mode and isn't a Bundle.
  */
 export async function addressFragment(link: string): Promise<string> {
-	if (!isInLinkVersion(link)) return link;
+	if (!isInLinkMode(link)) return link;
 	return encodeBundle(await decodeBundle(link));
 }
 
-/** Whether the URL fragment `fragment` is in the format version made for links. */
-export function isInLinkVersion(fragment: string): boolean {
-	return fragment.startsWith(`${linkVersion}.`);
+/** Whether the URL fragment `fragment` is in the mode made for links. */
+export function isInLinkMode(fragment: string): boolean {
+	return fragment.startsWith(`${currentVersion}.${linkMode}`);
 }
 
 /** The link worker's tasks, by name: `linkFragment` and `addressFragment`. */

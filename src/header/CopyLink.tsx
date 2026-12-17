@@ -12,7 +12,7 @@ const fadeTime = 500;
 
 /**
  * The page's URL with the Bundle in the address bar written as Copy link
- * writes it, in the format version made for links (ADR-0015); or the URL as
+ * writes it, in the mode made for links (ADR-0015); or the URL as
  * it is, where that can't be made.
  */
 async function shortLink(): Promise<string> {

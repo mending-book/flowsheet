@@ -37,13 +37,14 @@ import {
 } from "./bytes";
 
 /**
- * URL format version 2 (ADR-0015): a Bundle written by columns, all values of
- * one kind together, which raw DEFLATE (ADR-0005) makes much smaller than
- * version 1's JSON when there are many Recipes. The first release that has it
- * freezes it, as `v2Samples.test.ts` says.
+ * The address bar's mode of URL format version 2 (ADR-0015), `d` in
+ * `codec.ts`: a Bundle written by columns, all values of one kind together,
+ * which raw DEFLATE (ADR-0005) makes much smaller than version 1's JSON when
+ * there are many Recipes. The first release that has version 2 freezes it, as
+ * `v2Samples.test.ts` says.
  *
  * Before the DEFLATE, the bytes are the JSON of `Texts` in UTF-8, then a 0,
- * which JSON never has, then the numbers of `encodeV2` up to the end, as
+ * which JSON never has, then the numbers of `encodeV2Deflate` up to the end, as
  * `numbersToBytes` writes them. A column there has one number for each value,
  * and a list's column comes before the next column of the same list.
  *
@@ -82,8 +83,8 @@ const [madeName, noName, ownName] = [0, 1, 2];
 /** How a Process is fixed: not at all, at its Runs, or at the rate of the Output whose Item's index is the rest. */
 const [notFixed, fixedRuns, fixedOutput] = [0, 1, 2];
 
-/** Writes `bundle` in format version 2, without the version. */
-export async function encodeV2(bundle: Bundle): Promise<string> {
+/** Writes `bundle` in version 2's address-bar mode, without the version or the mode. */
+export async function encodeV2Deflate(bundle: Bundle): Promise<string> {
 	const { items, tags, recipes, flowsheets } = bundle;
 	const ingredients = recipes.flatMap((recipe) => recipe.ingredients);
 	const outputs = recipes.flatMap((recipe) => recipe.outputs);
@@ -178,8 +179,8 @@ export async function encodeV2(bundle: Bundle): Promise<string> {
 	);
 }
 
-/** Reads a Bundle written in format version 2. Throws when `payload` isn't one. */
-export async function decodeV2(payload: string): Promise<Bundle> {
+/** Reads a Bundle written in version 2's address-bar mode, after the mode. Throws when `payload` isn't one. */
+export async function decodeV2Deflate(payload: string): Promise<Bundle> {
 	const bytes = await inflateRaw(fromBase64Url(payload));
 	const textEnd = bytes.indexOf(0);
 	if (textEnd === -1) fail("The text has no end");
@@ -199,7 +200,7 @@ export async function decodeV2(payload: string): Promise<Bundle> {
 	const numbers = inOrder(bytesToNumbers(bytes.subarray(textEnd + 1)));
 
 	// In everything below, each `map` or `listOf` that reads `numbers` reads one
-	// column, so their order is the order of the columns in `encodeV2`.
+	// column, so their order is the order of the columns in `encodeV2Deflate`.
 
 	/** A list of `length` entries, each read by `read`. */
 	const listOf = <T>(length: number, read: () => T): T[] =>

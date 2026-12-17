@@ -34,10 +34,10 @@ const rewriteInterval = 400;
  * What the URL fragment `fragment` (without the `#`) opens as: no Bundle at
  * the bare address, else the Bundle it holds, or that it can't be decoded.
  * With it, `address`: the fragment the address bar is to show. For a link in
- * the format version made for links, that is the same Bundle in the address
- * bar's own version (ADR-0015), as reading such a link is slow; for any other
- * fragment, the fragment itself. A large Bundle takes most of a second to
- * read in that version, so it is read in a web worker.
+ * the mode made for links, that is the same Bundle in the address bar's own
+ * mode (ADR-0015), as reading such a link is slow; for any other fragment, the
+ * fragment itself. A large Bundle takes most of a second to read in that
+ * mode, so it is read in a web worker.
  */
 export async function openFragment(
 	fragment: string,
@@ -57,7 +57,7 @@ export async function openFragment(
  * The Bundle in the URL's `#` fragment (ADR-0002). It opens the fragment's
  * Bundle, again whenever the fragment changes. It rewrites the fragment after
  * every edit, and after opening a link the address bar shows in another
- * format version, replacing the current browser history entry instead of
+ * mode, replacing the current browser history entry instead of
  * adding one. It tells `watcher` about openings and edits, and when the URL
  * holds no Bundle to open.
  */

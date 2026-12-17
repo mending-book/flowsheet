@@ -1,21 +1,21 @@
-import type { Bundle } from "../bundle";
-import { fromBase64Url, toBase64Url } from "./bytes";
-import { asWhole } from "./v2";
-import { Decoder, Encoder } from "./v3/coder";
-import { Model } from "./v3/model";
-import { walk } from "./v3/walk";
+import type { Bundle } from "../../bundle";
+import { fromBase64Url, toBase64Url } from "../bytes";
+import { asWhole } from "../v2";
+import { Decoder, Encoder } from "./coder";
+import { Model } from "./model";
+import { walk } from "./walk";
 
 /**
- * URL format version 3 (ADR-0015): the whole Bundle, in its order, made about
- * half as long as version 2 by a compressor of our own, for Copy link. An
- * arithmetic coder writes one bit at a time, each guessed by a model from what
- * came before (`v3/model.ts`, `v3/walk.ts`). After the Bundle come 32 bits of
+ * Copy link's mode of URL format version 2 (ADR-0015), `m` in `codec.ts`: the
+ * whole Bundle, in its order, made about half as long as in the address bar's
+ * mode by a compressor of our own. An arithmetic coder writes one bit at a
+ * time, each guessed by a model from what came before (`model.ts`, `walk.ts`). After the Bundle come 32 bits of
  * a hash of every bit before them, so that a changed link is told from a right
  * one. The payload is those bytes in base64url.
  *
  * Writing or reading a large Bundle takes most of a second, so the app does it
- * in a web worker. The first release that has version 3 freezes it, with every
- * number in it, as `v3Samples.test.ts` says.
+ * in a web worker. The first release that has version 2 freezes this mode
+ * too, with every number in it, as `v2Samples.test.ts` says.
  */
 
 /**
@@ -30,21 +30,21 @@ function budget(bytes: number): number {
 
 const hashBits = 32;
 
-/** Writes `bundle` in format version 3, without the version. Throws when the Bundle doesn't fit in it. */
-export function encodeV3(bundle: Bundle): string {
+/** Writes `bundle` in version 2's mode for links, without the version or the mode. Throws when the Bundle doesn't fit in it. */
+export function encodeV2Mixing(bundle: Bundle): string {
 	const encoder = new Encoder();
 	walk(new Model(encoder), () => Number.POSITIVE_INFINITY, bundle);
 	const { hash } = encoder;
 	for (let i = hashBits - 1; i >= 0; i--) encoder.code(0.5, (hash >>> i) & 1);
 	const bytes = encoder.end();
 	if (encoder.decisions > budget(bytes.length)) {
-		throw new Error("The Bundle is too predictable for version 3");
+		throw new Error("The Bundle is too predictable for the mode for links");
 	}
 	return toBase64Url(bytes);
 }
 
-/** Reads a Bundle written in format version 3. Throws when `payload` isn't one. */
-export function decodeV3(payload: string): Bundle {
+/** Reads a Bundle written in version 2's mode for links, after the mode. Throws when `payload` isn't one. */
+export function decodeV2Mixing(payload: string): Bundle {
 	const bytes = fromBase64Url(payload);
 	const decoder = new Decoder(bytes, budget(bytes.length));
 	const bundle = walk(new Model(decoder), () => decoder.room, undefined);

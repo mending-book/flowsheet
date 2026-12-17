@@ -1,7 +1,7 @@
 import { linkTasks } from "./codec";
 
-// The web worker that writes and reads links in the format version made for
-// them (ADR-0015), which takes most of a second for a large Bundle, so the
+// The web worker that writes and reads links in the mode made for them
+// (ADR-0015), which takes most of a second for a large Bundle, so the
 // page never freezes. `inWorker.ts` sends it the tasks.
 
 /** A task for the worker: a URL fragment to turn into the one Copy link copies, or into the one the address bar shows. */

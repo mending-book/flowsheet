@@ -1,5 +1,5 @@
-// The binary arithmetic coder of URL format version 3 (ADR-0015), and the
-// logistic functions its model mixes with.
+// The binary arithmetic coder of version 2's mode for links (ADR-0015), and
+// the logistic functions its model mixes with.
 //
 // Once a link is out, its reader must give the same bits forever, in every
 // browser. So everything here uses only arithmetic that every browser does
