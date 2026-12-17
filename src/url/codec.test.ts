@@ -21,6 +21,7 @@ import {
 } from "../bundle";
 import { Fraction } from "../fraction";
 import { type StreamAmount, solve } from "../solver/solve";
+import { smeltery } from "../testing/smeltery";
 import {
 	anyPlanks,
 	bundleOf,
@@ -89,23 +90,6 @@ async function roundTrip(bundle: Bundle): Promise<Bundle> {
 	const opened = await decodeBundle(await encodeBundle(bundle));
 	expect(await decodeBundle(`3.${encodeV3(bundle)}`)).toEqual(opened);
 	return opened;
-}
-
-/** A Bundle of `count` smelting Recipes, `ore_0` → `ingot_0` and so on. */
-function smeltery(count: number): Bundle {
-	const bundle: Bundle = { ...emptyBundle, items: [], recipes: [] };
-	for (let i = 0; i < count; i++) {
-		bundle.items.push(
-			{ id: `test:ore_${i}`, name: `Ore ${i}`, unit: "pieces" },
-			{ id: `test:ingot_${i}`, name: "", unit: "pieces" },
-		);
-		bundle.recipes.push({
-			machine: "Furnace",
-			ingredients: [{ item: `test:ore_${i}`, amount: 1 }],
-			outputs: [{ item: `test:ingot_${i}`, amount: 1 + (i % 64) }],
-		});
-	}
-	return bundle;
 }
 
 describe("URL fragment", () => {

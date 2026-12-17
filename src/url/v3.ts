@@ -65,7 +65,12 @@ function checked(bundle: Bundle): Bundle {
 	if (!areDistinct(tags.map(({ id }) => id))) {
 		throw new Error("A Tag's ID is listed twice");
 	}
-	for (const flowsheet of flowsheets) asWhole(flowsheet, recipes);
+	for (const flowsheet of flowsheets) {
+		if (!flowsheet.targets.every(({ amount }) => amount.isPositive())) {
+			throw new Error("A Target's amount is 0");
+		}
+		asWhole(flowsheet, recipes);
+	}
 	return bundle;
 }
 

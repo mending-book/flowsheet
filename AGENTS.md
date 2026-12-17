@@ -6,7 +6,7 @@ Before pushing, run `npm run check`: type check, lint, tests, and build, the sam
 
 ## URL format
 
-The app writes URL format version 2 and reads every version. Version 1 is frozen: every URL the app wrote keeps opening (ADR-0004). The first release that has version 2 freezes it too. Before changing the Bundle types in `src/bundle.ts` or anything in `src/url/`, read the rules at the top of `src/url/v1Samples.test.ts` and `src/url/v2Samples.test.ts`.
+The address bar holds URL format version 2, Copy link writes version 3 (ADR-0015), and the app reads every version. Version 1 is frozen: every URL the app wrote keeps opening (ADR-0004). The first release that has versions 2 and 3 freezes them too. Before changing the Bundle types in `src/bundle.ts` or anything in `src/url/`, read the rules at the top of each `src/url/v*Samples.test.ts`.
 
 ## Agent skills
 

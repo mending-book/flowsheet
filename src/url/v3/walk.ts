@@ -8,18 +8,18 @@ import {
 	isChance,
 	isItemId,
 	isTagId,
-	modes,
+	type Mode,
 	type Output,
 	type Process,
 	type RateUnit,
 	type Recipe,
-	rateUnits,
 	type Stream,
 	streamKey,
 	type Tag,
 	type Target,
 } from "../../bundle";
 import { Fraction } from "../../fraction";
+// The name made from an ID is part of version 2 and of this format.
 import { nameFromId } from "../v2";
 import type { Context, Model } from "./model";
 import {
@@ -59,6 +59,10 @@ interface Like {
 const [madeName, noName, ownName] = [0, 1, 2];
 /** How a Process is fixed: not at all, at its Runs, or at the rate of an Output. */
 const [notFixed, fixedRuns, fixedOutput] = [0, 1, 2];
+
+// What the numbers below stand for, by index. The orders are part of the format.
+const modes: readonly Mode[] = ["total", "rate"];
+const rateUnits: readonly RateUnit[] = ["second", "minute", "hour"];
 
 /** How far back a Tag looks for an earlier Tag like it. */
 const tagsLookedBack = 128;
@@ -237,13 +241,17 @@ export function walk(
 	const all = [...itemIds, ...tags.map(({ id }) => id)];
 	const allIndex = new Map(all.map((id, i) => [id, i]));
 	const find = (id: string) => allIndex.get(id) ?? -1;
+	/** The Item or Tag whose ID is that of `index` with `like`'s difference swapped in, or -1. */
+	const analog = (index: number | undefined, like: Like | undefined) =>
+		index === undefined || !like
+			? -1
+			: find(swap(all[index] ?? "", like.difference));
 	/** The last word of each, cut to its last `longestWord` characters. */
 	const lastWords = all.map((id) => lastWord(id).slice(-longestWord));
 	/** For each Item, the Item whose ID is its own without its last word, or -1. */
 	const stems = itemIds.map((id) =>
 		find(id.slice(0, Math.max(0, id.lastIndexOf("_")))),
 	);
-	const tagIndex = (id: string) => allIndex.get(id) ?? -1;
 
 	const machines: string[] = [];
 	const coded: Coded[] = [];
@@ -323,14 +331,8 @@ export function walk(
 			const before = previous?.outputs[x]?.item ?? -1;
 			const nextOutput = next?.recipe.outputs[x];
 			const likeOutput = x > 0 ? like?.recipe.outputs[x] : undefined;
-			const fromNext =
-				nextOutput && next
-					? find(swap(all[nextOutput.item] ?? "", next.difference))
-					: -1;
-			const fromLike =
-				likeOutput && like
-					? find(swap(all[likeOutput.item] ?? "", like.difference))
-					: -1;
+			const fromNext = analog(nextOutput?.item, next);
+			const fromLike = analog(likeOutput?.item, like);
 			const item = reference(
 				model,
 				"o",
@@ -440,21 +442,17 @@ export function walk(
 					`y${x}_${ingredientCount}_${ingredients[0]?.of ?? -1}`,
 				],
 				[
-					likeIngredient && like
-						? find(swap(all[likeIngredient.of] ?? "", like.difference))
-						: -1,
+					analog(likeIngredient?.of, like),
 					likeIngredient?.of ?? -1,
 					before,
-					nextIngredient && next
-						? find(swap(all[nextIngredient.of] ?? "", next.difference))
-						: -1,
+					analog(nextIngredient?.of, next),
 					stems[outputs[0]?.item ?? -1] ?? -1,
 					x ? (ingredients[x - 1]?.of ?? -2) + 1 : before + 1,
 				],
 				ingredient &&
 					("item" in ingredient
 						? itemIndex.get(ingredient.item)
-						: tagIndex(ingredient.tag)),
+						: find(ingredient.tag)),
 			);
 			const amount =
 				model.number(
@@ -525,7 +523,7 @@ export function walk(
 		codeFlowsheet(model, count, given?.flowsheets[f], {
 			itemIds,
 			tagIds: tags.map(({ id }) => id),
-			recipes: recipeCount,
+			recipeCount,
 		}),
 	);
 
@@ -585,7 +583,7 @@ function reference(
 interface Lists {
 	itemIds: string[];
 	tagIds: string[];
-	recipes: number;
+	recipeCount: number;
 }
 
 /** Codes a Flowsheet, or reads one. */
@@ -597,7 +595,7 @@ function codeFlowsheet(
 		value: number | undefined,
 	) => number,
 	flowsheet: Flowsheet | undefined,
-	{ itemIds, tagIds, recipes }: Lists,
+	{ itemIds, tagIds, recipeCount }: Lists,
 ): Flowsheet {
 	/** Codes an index into a list of `size`, or -1 for none when `orNone`. */
 	const index = (
@@ -685,7 +683,7 @@ function codeFlowsheet(
 	const processes: Process[] = [];
 	for (let p = 0; p < processCount; p++) {
 		const given = flowsheet?.processes[p];
-		const recipe = index("fr", recipes, [], given?.recipe);
+		const recipe = index("fr", recipeCount, [], given?.recipe);
 		const fix = model.symbol(
 			"ff",
 			2,

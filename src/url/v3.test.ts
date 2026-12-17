@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type Bundle, emptyBundle } from "../bundle";
+import { Fraction } from "../fraction";
+import { smeltery } from "../testing/smeltery";
 import {
 	bundleOf,
 	pickaxeFlowsheet,
@@ -10,23 +12,6 @@ import { DecodeError, decodeBundle } from "./codec";
 import { encodeV3 } from "./v3";
 import { Encoder } from "./v3/coder";
 import { Model } from "./v3/model";
-
-/** A Bundle of `count` smelting Recipes, `ore_0` → `ingot_0` and so on. */
-function smeltery(count: number): Bundle {
-	const bundle: Bundle = { ...emptyBundle, items: [], recipes: [] };
-	for (let i = 0; i < count; i++) {
-		bundle.items.push(
-			{ id: `test:ore_${i}`, name: `Ore ${i}`, unit: "pieces" },
-			{ id: `test:ingot_${i}`, name: "", unit: "pieces" },
-		);
-		bundle.recipes.push({
-			machine: "Furnace",
-			ingredients: [{ item: `test:ore_${i}`, amount: 1 }],
-			outputs: [{ item: `test:ingot_${i}`, amount: 1 + (i % 64) }],
-		});
-	}
-	return bundle;
-}
 
 /** Whole numbers from 0 up to `below`, the same each run. */
 function numbers(seed: number, below: number): () => number {
@@ -70,6 +55,23 @@ describe("URL format version 3", () => {
 
 	it("starts with its format version, followed by URL-safe text", () => {
 		expect(`3.${encodeV3(smeltery(20))}`).toMatch(/^3\.[A-Za-z0-9_-]+$/);
+	});
+
+	it("can't be opened with a Target of 0, which the app never makes", async () => {
+		const bundle = bundleOf(woodworking, pickaxeFlowsheet);
+		const [flowsheet] = bundle.flowsheets;
+		const [target] = flowsheet?.targets ?? [];
+		if (!flowsheet || !target) throw new Error("No Target to change");
+		const zero = {
+			...bundle,
+			flowsheets: [
+				{ ...flowsheet, targets: [{ ...target, amount: Fraction.zero }] },
+			],
+		};
+
+		await expect(decodeBundle(`3.${encodeV3(zero)}`)).rejects.toThrow(
+			DecodeError,
+		);
 	});
 });
 

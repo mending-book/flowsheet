@@ -1,4 +1,4 @@
-import { addressFragment, linkFragment } from "./codec";
+import { linkTasks } from "./codec";
 
 // The web worker that writes and reads links in the format version made for
 // them (ADR-0015), which takes most of a second for a large Bundle, so the
@@ -7,7 +7,7 @@ import { addressFragment, linkFragment } from "./codec";
 /** A task for the worker: a URL fragment to turn into the one Copy link copies, or into the one the address bar shows. */
 export interface LinkTask {
 	id: number;
-	task: "link" | "address";
+	task: keyof typeof linkTasks;
 	fragment: string;
 }
 
@@ -22,9 +22,7 @@ addEventListener("message", async ({ data }: MessageEvent<LinkTask>) => {
 	try {
 		answer = {
 			id,
-			fragment: await (task === "link" ? linkFragment : addressFragment)(
-				fragment,
-			),
+			fragment: await linkTasks[task](fragment),
 		};
 	} catch (error) {
 		answer = {

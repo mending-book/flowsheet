@@ -9,7 +9,7 @@ export class DecodeError extends Error {
 }
 
 /** The URL format version the app writes in the address bar. */
-const currentVersion = "2";
+const addressVersion = "2";
 /** The URL format version Copy link writes, shorter but slow to write and read (ADR-0015). */
 const linkVersion = "3";
 
@@ -24,11 +24,11 @@ const decoders = new Map<string, (payload: string) => Promise<Bundle>>([
 ]);
 
 /**
- * Encodes a Bundle as a URL fragment (without the `#`): the current format
- * version, a `.`, then the Bundle in that format version.
+ * Encodes a Bundle as a URL fragment (without the `#`) for the address bar:
+ * its format version, a `.`, then the Bundle in that format version.
  */
 export async function encodeBundle(bundle: Bundle): Promise<string> {
-	return `${currentVersion}.${await encodeV2(bundle)}`;
+	return `${addressVersion}.${await encodeV2(bundle)}`;
 }
 
 /**
@@ -82,6 +82,14 @@ export async function linkFragment(address: string): Promise<string> {
  * Rejects with a `DecodeError` when `link` is in that version and isn't a Bundle.
  */
 export async function addressFragment(link: string): Promise<string> {
-	if (!link.startsWith(`${linkVersion}.`)) return link;
+	if (!isInLinkVersion(link)) return link;
 	return encodeBundle(await decodeBundle(link));
 }
+
+/** Whether the URL fragment `fragment` is in the format version made for links. */
+export function isInLinkVersion(fragment: string): boolean {
+	return fragment.startsWith(`${linkVersion}.`);
+}
+
+/** The link worker's tasks, by name: `linkFragment` and `addressFragment`. */
+export const linkTasks = { link: linkFragment, address: addressFragment };

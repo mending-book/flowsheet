@@ -14,7 +14,8 @@ import { decodeBundle } from "./codec";
 //
 // - Never change or remove a fragment here. One bit read differently ruins
 //   everything after it, so any change to the model, however small, breaks
-//   these fragments.
+//   these fragments. The same goes for `nameFromId` in `v2.ts`, which
+//   version 3 shares.
 // - When the internal representation of a Bundle changes, update the
 //   version-3 reader (`v3.ts`, `v3/`) only where it builds the Bundle, and
 //   the expected Bundles here, so the same fragments open as the same Bundles
