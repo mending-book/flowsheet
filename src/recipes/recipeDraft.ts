@@ -11,7 +11,8 @@ import {
 	parseAmount,
 	parseChance,
 	type Recipe,
-	searchItems,
+	searchByNameOrId,
+	type Tag,
 	type TagId,
 } from "../bundle";
 
@@ -222,21 +223,27 @@ function chanceOf(text: string): number | "always" | null {
 }
 
 /**
- * What the Item dropdown lists for `search`: the Items it finds
- * (`searchItems`), and whether it offers to add a new Item by that name, which
- * it does unless an Item's name or ID is the search, ignoring case.
+ * What a list to choose from shows for `search`: those of `listed`, the
+ * Bundle's Items or its Tags, that it finds (`searchByNameOrId`), without
+ * those whose ID is in `leftOut`, such as the Items a Tag has already; and
+ * whether it offers a new one by that name, which it does unless the search is
+ * the name or ID of any of `listed`, left out or not, ignoring case.
  */
-export function itemChoices(
-	items: Item[],
+export function searchChoices<T extends Item | Tag>(
+	listed: T[],
 	search: string,
-): { items: Item[]; offersNewItem: boolean } {
+	leftOut: string[] = [],
+): { found: T[]; offersNew: boolean } {
 	const searched = search.trim().toLowerCase();
-	const found = searchItems(items, search);
+	const found = searchByNameOrId(listed, search);
 	const [first] = found;
 	const isSearched =
 		first !== undefined &&
 		[displayName(first), first.id].some(
 			(text) => text.toLowerCase() === searched,
 		);
-	return { items: found, offersNewItem: searched !== "" && !isSearched };
+	return {
+		found: found.filter(({ id }) => !leftOut.includes(id)),
+		offersNew: searched !== "" && !isSearched,
+	};
 }

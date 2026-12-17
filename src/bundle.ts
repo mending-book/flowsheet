@@ -321,23 +321,40 @@ export function nameAndId(of: Item | Tag): string {
 }
 
 /**
- * The Items whose display name or ID has `search` in it, ignoring case and the
- * spaces around it, first those whose name or ID is the search. Every Item
- * while the search is empty.
+ * Those of `listed`, Items or Tags, whose display name or ID has `search` in
+ * it, ignoring case and the spaces around it, first those whose name or ID is
+ * the search. All of them while the search is empty.
  */
-export function searchItems(items: Item[], search: string): Item[] {
+export function searchByNameOrId<T extends Item | Tag>(
+	listed: T[],
+	search: string,
+): T[] {
 	const searched = search.trim().toLowerCase();
-	if (searched === "") return items;
-	const texts = (item: Item) =>
-		[displayName(item), item.id].map((text) => text.toLowerCase());
-	const isSearched = (item: Item) => texts(item).includes(searched);
+	if (searched === "") return listed;
+	const texts = (each: T) =>
+		[displayName(each), each.id].map((text) => text.toLowerCase());
+	const isSearched = (each: T) => texts(each).includes(searched);
 	return [
-		...items.filter(isSearched),
-		...items.filter(
-			(item) =>
-				!isSearched(item) &&
-				texts(item).some((text) => text.includes(searched)),
+		...listed.filter(isSearched),
+		...listed.filter(
+			(each) =>
+				!isSearched(each) &&
+				texts(each).some((text) => text.includes(searched)),
 		),
+	];
+}
+
+/**
+ * What `search` finds among the Bundle's Items and Tags (`searchByNameOrId`):
+ * first the Items, then the Tags, even a Tag whose name or ID is the search.
+ */
+export function searchItemsAndTags(
+	{ items, tags }: Pick<Bundle, "items" | "tags">,
+	search: string,
+): ({ item: Item } | { tag: Tag })[] {
+	return [
+		...searchByNameOrId(items, search).map((item) => ({ item })),
+		...searchByNameOrId(tags, search).map((tag) => ({ tag })),
 	];
 }
 
@@ -667,13 +684,24 @@ export function tagIdProblem(
 }
 
 /**
- * The ID a new Tag named `name` gets when the player types none: a `#`, then
- * the ID an Item of that name would get (`idFromName`), such as `#oak_logs`
- * for Oak Logs. Empty when the name is.
+ * The ID a new Tag named `name` gets when the player types none: a `#`, unless
+ * the name starts with one, then the ID an Item of that name would get
+ * (`idFromName`), such as `#oak_logs` for Oak Logs. Empty when the name is.
  */
 export function tagIdFromName(tags: Tag[], name: string): TagId {
 	const made = idText(name);
-	return made === "" ? "" : unusedId(tags, `#${made}`);
+	if (made === "") return "";
+	return unusedId(tags, isTagId(made) ? made : `#${made}`);
+}
+
+/**
+ * The Tag's ID the player means by `typed`: without the spaces around it, and
+ * with a `#` in front when they left it out. It can still be one that no Tag
+ * can have (`tagIdProblem`).
+ */
+export function toTagId(typed: string): TagId {
+	const id = typed.trim();
+	return id.startsWith("#") ? id : `#${id}`;
 }
 
 /** `bundle` with the Tag `id` changed by `change`. */
@@ -787,11 +815,24 @@ export function recipesMaking(bundle: Bundle, item: ItemId): number[] {
 }
 
 /**
- * The indexes of the Recipes that have `item` itself as an Ingredient, not
- * only a Tag that has it, each once.
+ * The indexes of the Recipes that can use `item`, each once: first those that
+ * have the Item itself as an Ingredient, then those that have only a Tag that
+ * has it.
  */
 export function recipesUsing(bundle: Bundle, item: ItemId): number[] {
-	return recipesWithIngredient(bundle, { item });
+	const direct = recipesWithIngredient(bundle, { item });
+	const tags = new Set(tagsOf(bundle, item).map(({ id }) => id));
+	const throughTag = bundle.recipes.flatMap((recipe, index) =>
+		recipe.ingredients.some((use) => "tag" in use && tags.has(use.tag))
+			? [index]
+			: [],
+	);
+	return [...new Set([...direct, ...throughTag])];
+}
+
+/** The Tags `item` is in, in the Bundle's order. */
+export function tagsOf(bundle: Bundle, item: ItemId): Tag[] {
+	return bundle.tags.filter((tag) => tag.items.includes(item));
 }
 
 /** The indexes of the Recipes that have an Ingredient of `of`, each once. */

@@ -56,11 +56,14 @@ import {
 	renameTag,
 	replaceRecipe,
 	replaceTarget,
-	searchItems,
+	searchByNameOrId,
+	searchItemsAndTags,
 	setDefaultRecipe,
 	setOutputStream,
 	setTagUnit,
+	type Tag,
 	tagIdProblem,
+	toTagId,
 } from "./bundle";
 import { Fraction } from "./fraction";
 import {
@@ -253,7 +256,7 @@ describe("searching Items", () => {
 		{ id: "raw_iron", name: "", unit: "pieces" },
 	];
 	const found = (search: string) =>
-		searchItems(items, search).map(({ id }) => id);
+		searchByNameOrId(items, search).map(({ id }) => id);
 
 	it("finds the Items whose name or ID has the search in it, ignoring case", () => {
 		expect(found("plank")).toEqual([planks]);
@@ -269,6 +272,58 @@ describe("searching Items", () => {
 	it("lists first the Items whose name or ID is the search", () => {
 		expect(found("minecraft:oak_planks")).toEqual([planks]);
 		expect(found("oak log")).toEqual([log]);
+	});
+});
+
+describe("searching Items and Tags", () => {
+	const logsTag: Tag = {
+		id: "#minecraft:oak_logs",
+		name: "Oak Logs",
+		unit: "pieces",
+		items: [log],
+	};
+	const bundle: Bundle = {
+		...emptyBundle,
+		items: [
+			{
+				id: "minecraft:stripped_oak_log",
+				name: "Stripped Oak Log",
+				unit: "pieces",
+			},
+			{ id: log, name: "Oak Log", unit: "pieces" },
+			{ id: planks, name: "Oak Planks", unit: "pieces" },
+		],
+		tags: [planksTag, logsTag],
+	};
+	/** What `search` finds, each as its ID. */
+	const found = (search: string) =>
+		searchItemsAndTags(bundle, search).map((each) =>
+			"tag" in each ? each.tag.id : each.item.id,
+		);
+
+	it("finds both by name or ID, first the Items and then the Tags", () => {
+		expect(found("planks")).toEqual([planks, planksTag.id]);
+		expect(found("MINECRAFT:OAK_LOG")).toEqual([log, logsTag.id]);
+		expect(found("#minecraft")).toEqual([planksTag.id, logsTag.id]);
+	});
+
+	it("finds every Item and then every Tag while the search is empty", () => {
+		expect(found(" ")).toEqual([
+			"minecraft:stripped_oak_log",
+			log,
+			planks,
+			planksTag.id,
+			logsTag.id,
+		]);
+	});
+
+	it("lists first the Item whose name is the search, but a Tag whose name is the search after the Items", () => {
+		expect(found("oak log")).toEqual([
+			log,
+			"minecraft:stripped_oak_log",
+			logsTag.id,
+		]);
+		expect(found("Planks")).toEqual([planks, planksTag.id]);
 	});
 });
 
@@ -569,6 +624,37 @@ describe("the Recipes that make and use an Item", () => {
 		);
 
 		expect(recipesUsing(twice, planks)).toEqual([0]);
+	});
+
+	it("are in Used in first those that use the Item itself, then those that use it through a Tag, each once", () => {
+		const boardsTag: Tag = { ...planksTag, id: "#c:boards", name: "Boards" };
+		const logsTag: Tag = { ...planksTag, id: "#minecraft:logs", items: [log] };
+		const using = (ingredients: Recipe["ingredients"]): Recipe => ({
+			machine: "Crafting Table",
+			ingredients,
+			outputs: [{ item: stick, amount: 4 }],
+		});
+		const bundle = [
+			using([{ tag: planksTag.id, amount: 2 }]),
+			using([{ item: planks, amount: 2 }]),
+			using([{ tag: logsTag.id, amount: 1 }]),
+			using([
+				{ tag: planksTag.id, amount: 1 },
+				{ item: planks, amount: 1 },
+			]),
+			using([
+				{ tag: planksTag.id, amount: 1 },
+				{ tag: boardsTag.id, amount: 1 },
+			]),
+			using([{ tag: boardsTag.id, amount: 2 }]),
+		].reduce(addRecipe, {
+			...emptyBundle,
+			tags: [planksTag, boardsTag, logsTag],
+		});
+
+		expect(recipesUsing(bundle, planks)).toEqual([1, 3, 0, 4, 5]);
+		expect(recipesUsing(bundle, sprucePlanks)).toEqual([0, 3, 4, 5]);
+		expect(recipesUsing(bundle, log)).toEqual([2]);
 	});
 
 	it("keep the first that makes it as its Default Recipe until another is set as default", () => {
@@ -1640,6 +1726,18 @@ describe("a Tag the player adds", () => {
 		]);
 	});
 
+	it("gets an ID with one # when its name starts with one, as when the player searched for an ID", () => {
+		const bundle = addTag(emptyBundle, {
+			name: "#minecraft:logs",
+			unit: "pieces",
+		});
+
+		expect(bundle.tags[0]?.id).toBe("#minecraft:logs");
+		expect(addTag(bundle, { name: "#", unit: "pieces" }).tags[1]?.id).toBe(
+			"##",
+		);
+	});
+
 	it("can have the ID an Item has, as an Item's ID may be any text", () => {
 		const bundle = addItem(emptyBundle, {
 			id: "#planks",
@@ -1729,6 +1827,14 @@ describe("a Tag the player edits", () => {
 			{ process: 0, item: planks, stream: 1, tag: boards },
 			{ process: 0, item: sprucePlanks, stream: 1, tag: boards },
 		]);
+	});
+
+	it("gets a # in front of an ID the player types without one, and not in front of one that has it", () => {
+		expect(toTagId(" c:boards ")).toBe("#c:boards");
+		expect(toTagId("#c:boards ")).toBe("#c:boards");
+		for (const nothing of ["", " ", "#", " # "]) {
+			expect(tagIdProblem([], toTagId(nothing))).toBe("invalid");
+		}
 	});
 
 	it("keeps its ID when the new one isn't a Tag's or is another Tag's, and the app says why", () => {

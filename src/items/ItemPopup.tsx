@@ -3,7 +3,9 @@ import { useTranslation } from "react-i18next";
 import { AskBeforeDelete } from "../AskBeforeDelete";
 import {
 	addItem,
+	addItemToTag,
 	addRecipe,
+	addTag,
 	type Bundle,
 	defaultRecipe,
 	deleteItem,
@@ -12,30 +14,33 @@ import {
 	type Item,
 	type ItemId,
 	type ItemOrTag,
-	isItemName,
 	itemIdProblem,
 	nameAndId,
 	type Recipe,
 	recipesMaking,
 	recipesUsing,
+	removeItemFromTag,
 	renameItem,
 	replaceRecipe,
 	setDefaultRecipe,
 	setItemUnit,
 	type Tag,
-	type Unit,
+	type TagId,
+	tagIdFromName,
+	tagsOf,
 } from "../bundle";
 import { PlusGlyph } from "../glyphs";
 import { IconTile } from "../IconTile";
 import { itemIcon } from "../icon";
 import { Popup } from "../Popup";
+import { TagPanel } from "../recipes/ItemDropdown";
 import { type NewRecipeStart, RecipeEditor } from "../recipes/RecipeEditor";
 import type { SavedDraft } from "../recipes/recipeDraft";
-import { buttonClass, fieldClass, textButtonClass } from "../styles";
+import { buttonClass, textButtonClass } from "../styles";
 import type { Edit } from "../url/useBundleInUrl";
 import { useItemText } from "../useItemText";
-import { Field } from "./Field";
-import { UnitSelect } from "./UnitSelect";
+import { ChipRow } from "./ChipRow";
+import { NameIdUnitFields } from "./NameIdUnitFields";
 
 /** The Item popup's tabs: the Recipes that make the Item, and those that use it. */
 type Tab = "madeBy" | "usedIn";
@@ -48,10 +53,11 @@ const tabs: readonly Tab[] = ["madeBy", "usedIn"];
 type Editing = { recipe: number } | { starts: NewRecipeStart } | null;
 
 /**
- * An Item's popup: its name, ID, and unit to change, and the Recipes that
- * make it and that use it, to edit, add, or set as default. Editing or adding
- * a Recipe turns the popup into the Recipe editor until it is saved or
- * cancelled. The Item can be deleted, after one warning.
+ * An Item's popup: its name, ID, and unit to change, the Tags it is in, to
+ * open, leave, and join, also new ones, and the Recipes that make it and that
+ * use it, to edit, add, or set as default. Editing or adding a Recipe turns
+ * the popup into the Recipe editor until it is saved or cancelled. The Item
+ * can be deleted, after one warning.
  */
 export function ItemPopup({
 	item,
@@ -59,6 +65,7 @@ export function ItemPopup({
 	edit,
 	notice: openingNotice,
 	onChangeId,
+	onOpenTag,
 	onClose,
 }: {
 	item: Item;
@@ -68,12 +75,15 @@ export function ItemPopup({
 	notice?: string | undefined;
 	/** Changes the Item's ID to `to`, which no other Item has. */
 	onChangeId: (to: ItemId) => void;
+	/** Opens the Tag `id`'s popup in place of this one. */
+	onOpenTag: (id: TagId) => void;
 	onClose: () => void;
 }) {
 	const { t } = useTranslation();
 	const [tab, setTab] = useState<Tab>("madeBy");
 	const [editing, setEditing] = useState<Editing>(null);
 	const [notice, setNotice] = useState(openingNotice ?? null);
+	const { nameOf } = useItemText(bundle.items);
 
 	if (editing) {
 		/** The index of the Recipe being edited, or null for a new one. */
@@ -121,6 +131,31 @@ export function ItemPopup({
 		);
 	}
 
+	const name = displayName(item);
+
+	const idProblem = (id: ItemId) => {
+		switch (itemIdProblem(bundle.items, id, item.id)) {
+			case "taken":
+				return t("items.idTaken", { item: nameOf(id) });
+			case "empty":
+				return t("items.needsId");
+			case null:
+				return null;
+		}
+	};
+
+	/** Puts the Item in a Tag. A new one is counted as the Item is. */
+	const joinTag = (chosen: { id: TagId } | { newName: string }) =>
+		edit((bundle) => {
+			if ("id" in chosen) return addItemToTag(bundle, chosen.id, item.id);
+			const id = tagIdFromName(bundle.tags, chosen.newName);
+			return addItemToTag(
+				addTag(bundle, { id, name: chosen.newName, unit: item.unit }),
+				id,
+				item.id,
+			);
+		});
+
 	const startEditing = (at: Editing) => {
 		setEditing(at);
 		setNotice(null);
@@ -128,7 +163,7 @@ export function ItemPopup({
 
 	return (
 		<Popup
-			title={displayName(item)}
+			title={name}
 			icon={<IconTile icon={itemIcon(item)} size={44} />}
 			subtitle={
 				<p className="font-mono text-xs break-all text-muted">{item.id}</p>
@@ -143,14 +178,38 @@ export function ItemPopup({
 					{notice}
 				</p>
 			)}
-			<ItemFields
-				item={item}
-				items={bundle.items}
+			<NameIdUnitFields
+				of={item}
+				needsName={t("items.needsName")}
+				toId={(typed) => typed.trim()}
+				idProblem={idProblem}
 				onRename={(name) => edit((bundle) => renameItem(bundle, item.id, name))}
 				onChangeId={onChangeId}
 				onSetUnit={(unit) =>
 					edit((bundle) => setItemUnit(bundle, item.id, unit))
 				}
+			/>
+			<ChipRow
+				label={t("tags.heading")}
+				chips={tagsOf(bundle, item.id).map(({ id }) => ({ tag: id }))}
+				bundle={bundle}
+				onOpen={({ tag }) => onOpenTag(tag)}
+				removeLabel={(tag) => t("tags.takeOut", { item: name, tag })}
+				onRemove={({ tag }) =>
+					edit((bundle) => removeItemFromTag(bundle, tag, item.id))
+				}
+				addLabel={t("tags.add")}
+				panel={(props) => (
+					<TagPanel
+						{...props}
+						tags={bundle.tags}
+						leftOut={tagsOf(bundle, item.id).map(({ id }) => id)}
+						onChoose={(chosen) => {
+							joinTag(chosen);
+							props.onClose();
+						}}
+					/>
+				)}
 			/>
 			<RecipeTabs
 				item={item}
@@ -159,6 +218,7 @@ export function ItemPopup({
 				onTab={setTab}
 				onEdit={(recipe) => startEditing({ recipe })}
 				onNew={(starts) => startEditing({ starts })}
+				onOpenTag={onOpenTag}
 				onSetDefault={(recipe) =>
 					edit((bundle) => setDefaultRecipe(bundle, item.id, recipe))
 				}
@@ -166,7 +226,7 @@ export function ItemPopup({
 			<div className="border-t border-line pt-4">
 				<AskBeforeDelete
 					label={t("items.delete")}
-					question={t("items.deleteQuestion", { item: displayName(item) })}
+					question={t("items.deleteQuestion", { item: name })}
 					consequence={t("items.deleteConsequence")}
 					onDelete={() => {
 						edit((bundle) => deleteItem(bundle, item.id));
@@ -175,103 +235,6 @@ export function ItemPopup({
 				/>
 			</div>
 		</Popup>
-	);
-}
-
-/**
- * The Item's name, ID, and unit, which change the Item without a Save: the
- * name and the unit as the player changes them, the ID when its field loses
- * the focus or the player presses Enter, so an ID typed halfway, such as
- * `stic` on the way to `stick_2`, never replaces the Item's. An empty name or
- * ID, or an ID another Item has, isn't applied: the field keeps the text, and
- * says why under it.
- */
-function ItemFields({
-	item,
-	items,
-	onRename,
-	onChangeId,
-	onSetUnit,
-}: {
-	item: Item;
-	items: Item[];
-	onRename: (name: string) => void;
-	onChangeId: (to: ItemId) => void;
-	onSetUnit: (unit: Unit) => void;
-}) {
-	const { t } = useTranslation();
-	const { nameOf } = useItemText(items);
-	/** The name and the ID the player typed, or null for the Item's own. */
-	const [typedName, setTypedName] = useState<string | null>(null);
-	const [typedId, setTypedId] = useState<string | null>(null);
-	const nameProblem = typedName !== null && !isItemName(typedName);
-	const to = typedId?.trim() ?? item.id;
-	const idProblem = itemIdProblem(items, to, item.id);
-
-	const applyId = () => {
-		if (typedId === null || idProblem) return;
-		if (to !== item.id) onChangeId(to);
-		setTypedId(null);
-	};
-
-	return (
-		<div className="flex flex-wrap gap-3">
-			<Field
-				label={t("items.name")}
-				problem={nameProblem ? t("items.needsName") : null}
-				className="min-w-40 flex-1"
-			>
-				{(props) => (
-					<input
-						{...props}
-						value={typedName ?? item.name}
-						onChange={(event) => {
-							setTypedName(event.target.value);
-							if (isItemName(event.target.value)) onRename(event.target.value);
-						}}
-						placeholder={item.id}
-						className={`${fieldClass(nameProblem)} mt-1 w-full`}
-					/>
-				)}
-			</Field>
-			<Field
-				label={t("items.id")}
-				problem={
-					idProblem === "taken"
-						? t("items.idTaken", { item: nameOf(to) })
-						: idProblem === "empty"
-							? t("items.needsId")
-							: null
-				}
-				className="min-w-40 flex-1"
-			>
-				{(props) => (
-					<input
-						{...props}
-						value={typedId ?? item.id}
-						onChange={(event) => setTypedId(event.target.value)}
-						onBlur={applyId}
-						onKeyDown={(event) => {
-							if (event.key === "Enter") applyId();
-						}}
-						autoCapitalize="none"
-						autoCorrect="off"
-						spellCheck={false}
-						className={`${fieldClass(idProblem !== null)} mt-1 w-full font-mono`}
-					/>
-				)}
-			</Field>
-			<Field label={t("items.unit")}>
-				{({ id }) => (
-					<UnitSelect
-						id={id}
-						unit={item.unit}
-						onChange={onSetUnit}
-						className="mt-1"
-					/>
-				)}
-			</Field>
-		</div>
 	);
 }
 
@@ -287,6 +250,7 @@ function RecipeTabs({
 	onTab,
 	onEdit,
 	onNew,
+	onOpenTag,
 	onSetDefault,
 }: {
 	item: Item;
@@ -295,6 +259,7 @@ function RecipeTabs({
 	onTab: (tab: Tab) => void;
 	onEdit: (recipe: number) => void;
 	onNew: (starts: NewRecipeStart) => void;
+	onOpenTag: (id: TagId) => void;
 	onSetDefault: (recipe: number) => void;
 }) {
 	const { t } = useTranslation();
@@ -387,6 +352,7 @@ function RecipeTabs({
 											tab === "madeBy" ? defaultIndex === index : undefined
 										}
 										onEdit={() => onEdit(index)}
+										onOpenTag={onOpenTag}
 										onSetDefault={() => onSetDefault(index)}
 									/>
 								</li>
@@ -407,10 +373,13 @@ function RecipeTabs({
 	);
 }
 
+const chipClass =
+	"flex items-center gap-1.5 rounded-md border border-line bg-canvas py-0.5 pr-2 pl-0.5 text-sm";
+
 /**
  * A Recipe in the Item popup: its Machine, and its Ingredients and Outputs as
- * chips. In Made by, the Default Recipe has a badge, and the others Set as
- * default.
+ * chips, of which a Tag's opens the Tag. In Made by, the Default Recipe has a
+ * badge, and the others Set as default.
  */
 function RecipeCard({
 	recipe,
@@ -418,6 +387,7 @@ function RecipeCard({
 	tags,
 	isDefault,
 	onEdit,
+	onOpenTag,
 	onSetDefault,
 }: {
 	recipe: Recipe;
@@ -426,6 +396,7 @@ function RecipeCard({
 	/** Whether it is the Item's Default Recipe; undefined in Used in, which doesn't say. */
 	isDefault: boolean | undefined;
 	onEdit: () => void;
+	onOpenTag: (id: TagId) => void;
 	onSetDefault: () => void;
 }) {
 	const { t } = useTranslation();
@@ -436,18 +407,33 @@ function RecipeCard({
 
 	const chips = (entries: { of: ItemOrTag; text: string }[], label: string) => (
 		<ul aria-label={label} className="flex flex-wrap gap-1.5">
-			{entries.map(({ of, text }, i) => (
-				// biome-ignore lint/suspicious/noArrayIndexKey: a Recipe can list the same Item twice, and these chips keep no state.
-				<li key={i}>
-					<span
-						title={nameAndIdOf(of)}
-						className="flex items-center gap-1.5 rounded-md border border-line bg-canvas py-0.5 pr-2 pl-0.5 text-sm"
-					>
+			{entries.map(({ of, text }, i) => {
+				const chip = (
+					<>
 						<IconTile icon={iconOf(of)} size={24} />
 						{text}
-					</span>
-				</li>
-			))}
+					</>
+				);
+				return (
+					// biome-ignore lint/suspicious/noArrayIndexKey: a Recipe can list the same Item twice, and these chips keep no state.
+					<li key={i}>
+						{"tag" in of ? (
+							<button
+								type="button"
+								onClick={() => onOpenTag(of.tag)}
+								title={nameAndIdOf(of)}
+								className={`${chipClass} text-left hover:bg-hover`}
+							>
+								{chip}
+							</button>
+						) : (
+							<span title={nameAndIdOf(of)} className={chipClass}>
+								{chip}
+							</span>
+						)}
+					</li>
+				);
+			})}
 		</ul>
 	);
 
