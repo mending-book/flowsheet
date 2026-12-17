@@ -114,6 +114,18 @@ export const en = {
 		deleteConsequence:
 			"The Recipes and the Flowsheet parts that use it are deleted too.",
 	},
+	tags: {
+		heading: "Tags",
+		add: "Add Tag",
+		newTagOf: '+ New Tag "{{name}}" ({{id}})',
+		takeOut: "Take {{item}} out of {{tag}}",
+		needsName: "A Tag needs a name.",
+		needsId: "A Tag needs an ID.",
+		idTaken: "{{tag}} already has this ID.",
+		delete: "Delete Tag",
+		deleteQuestion: "Delete {{tag}}?",
+		deleteConsequence: "The Recipes that use it are deleted too.",
+	},
 	flowsheets: {
 		list: "Flowsheets",
 		numbered: "Flowsheet {{number}}",

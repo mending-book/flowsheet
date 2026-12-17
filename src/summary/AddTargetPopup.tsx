@@ -7,7 +7,7 @@ import {
 	type Mode,
 	parseTargetAmount,
 	type RateUnit,
-	searchItems,
+	searchByNameOrId,
 } from "../bundle";
 import type { Fraction } from "../fraction";
 import { IconTile } from "../IconTile";
@@ -59,7 +59,7 @@ export function AddTargetPopup({
 	const [showProblems, setShowProblems] = useState(false);
 	const amountProblemText = useAmountProblem(mode);
 
-	const found = searchItems(items, search);
+	const found = searchByNameOrId(items, search);
 	const itemProblem = showProblems && item === null;
 	const amountProblem = showProblems && !parseTargetAmount(amount, mode);
 
