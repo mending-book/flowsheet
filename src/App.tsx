@@ -12,6 +12,7 @@ import { NewFlowsheetPopup } from "./flowsheets/NewFlowsheetPopup";
 import { BundleTitle } from "./header/BundleTitle";
 import { CopyLink } from "./header/CopyLink";
 import { FlowsheetMenu } from "./header/FlowsheetMenu";
+import type { Preset } from "./preset/preset";
 import { RecentBundles } from "./recent/RecentBundles";
 import type { RecentStore } from "./recent/recentBundles";
 import { columnClass, headerButtonClass } from "./styles";
@@ -107,12 +108,20 @@ export function App({
 	};
 
 	/**
-	 * Opens a new Bundle set up in the New Bundle popup: named by its Name, and
-	 * holding an unnamed Flowsheet with the mode and Targets set up there.
+	 * Opens a new Bundle set up in the New Bundle popup: named by its Name,
+	 * holding everything in its Presets, `fromPresets`, and an unnamed Flowsheet
+	 * with the mode and Targets set up there. Nothing in it says where it came
+	 * from.
 	 */
-	const createBundle = async ({ setup, newItems }: CreatedFlowsheet) => {
+	const createBundle = async (
+		{ setup, newItems }: CreatedFlowsheet,
+		fromPresets: Preset,
+	) => {
 		try {
-			const named = renameBundle(emptyBundle, setup.name);
+			const named = renameBundle(
+				{ ...emptyBundle, ...fromPresets },
+				setup.name,
+			);
 			openBundle(
 				await encodeBundle(
 					addFlowsheet(named, { ...setup, name: "" }, newItems),
@@ -232,7 +241,7 @@ export function App({
 			{settingUpBundle && !phone && (
 				<NewFlowsheetPopup
 					title={t("recent.newBundle")}
-					items={emptyBundle.items}
+					withPresets
 					placeholder={t("app.untitledBundle")}
 					onCreate={createBundle}
 					onClose={() => setSettingUpBundle(false)}

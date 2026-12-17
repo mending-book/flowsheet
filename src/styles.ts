@@ -49,3 +49,7 @@ export const dangerOutlineButtonClass =
 /** The button that deletes, in the warning that asks first. */
 export const dangerButtonClass =
 	"rounded-lg bg-danger-line px-3 py-1 text-sm font-medium text-on-accent hover:bg-danger-hover";
+
+/** A field's label in a popup's form: 13 pixels, semibold, 6 pixels above the field. */
+export const popupLabelClass =
+	"mb-1.5 block text-[13px] font-semibold text-ink-soft";

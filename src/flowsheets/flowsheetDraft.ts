@@ -76,3 +76,15 @@ export function flowsheetFromDraft(
 		newItems: [...newItems.values()],
 	};
 }
+
+/**
+ * The Targets of `targets` that are of one of `items`, or of a new Item, in
+ * order: those left once a Preset whose Items they were of is gone.
+ */
+export function targetsOfItems(
+	targets: TargetDraft[],
+	items: Item[],
+): TargetDraft[] {
+	const ids = new Set(items.map(({ id }) => id));
+	return targets.filter(({ item }) => !("id" in item) || ids.has(item.id));
+}
