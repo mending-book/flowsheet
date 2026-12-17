@@ -1464,6 +1464,37 @@ describe("making an Item with a new Recipe the player writes for it", () => {
 		expect(bundle.items).toContainEqual(glue);
 		expect(bundle.flowsheets[0]?.processes).toEqual([{ recipe: 2 }]);
 	});
+
+	it("adds the new Tags the Recipe names with it, with their names, and gathers them", () => {
+		const glues: Tag = {
+			id: "#glues",
+			name: "Glues",
+			unit: "pieces",
+			items: [],
+		};
+
+		const bundle = makeWithNewRecipe(
+			noPickaxeRecipe,
+			0,
+			{ item: pickaxe, stream: 1 },
+			{
+				machine: "Crafting Table",
+				ingredients: [
+					{ item: planks, amount: 3 },
+					{ tag: glues.id, amount: 1 },
+				],
+				outputs: [{ item: pickaxe, amount: 1 }],
+			},
+			[],
+			[glues],
+		);
+
+		expect(bundle.tags).toEqual([glues]);
+		expect(bundle.flowsheets[0]).toMatchObject({
+			processes: [{ recipe: 2 }],
+			draws: [],
+		});
+	});
 });
 
 describe("a Flowsheet's Streams", () => {

@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { Item, Tag } from "../bundle";
 import { log, planks, planksTag, stick } from "../testing/woodworking";
 import {
+	draftFromRecipe,
 	type IngredientRow,
+	ingredientChoices,
 	leftOut,
 	newItemIds,
+	newTagIds,
 	type OutputRow,
 	type RecipeDraft,
 	recipeFromDraft,
@@ -22,6 +25,9 @@ const items: Item[] = [
 	{ id: coal, name: "Coal", unit: "pieces" },
 	{ id: sawdust, name: "Sawdust", unit: "pieces" },
 ];
+
+/** The Bundle's Items and Tags that a draft is saved among. */
+const listed = { items, tags: [planksTag] };
 
 /** An Ingredient row naming one of `items`. */
 function ingredient(id: string, amount = ""): IngredientRow {
@@ -45,13 +51,14 @@ function sawmill(change: Partial<RecipeDraft> = {}): RecipeDraft {
 
 describe("recipeFromDraft", () => {
 	it("saves the Machine and each row's Item and amount", () => {
-		expect(recipeFromDraft(items, sawmill())).toEqual({
+		expect(recipeFromDraft(listed, sawmill())).toEqual({
 			recipe: {
 				machine: "Sawmill",
 				ingredients: [{ item: log, amount: 1 }],
 				outputs: [{ item: planks, amount: 6 }],
 			},
 			newItems: [],
+			newTags: [],
 		});
 	});
 
@@ -63,7 +70,7 @@ describe("recipeFromDraft", () => {
 				{ item: { tag: planksTag.id }, amount: "0" },
 			],
 		});
-		expect(recipeFromDraft(items, draft)).toEqual({
+		expect(recipeFromDraft(listed, draft)).toEqual({
 			recipe: {
 				machine: "Sawmill",
 				ingredients: [
@@ -73,6 +80,7 @@ describe("recipeFromDraft", () => {
 				outputs: [{ item: planks, amount: 6 }],
 			},
 			newItems: [],
+			newTags: [],
 		});
 	});
 
@@ -81,7 +89,7 @@ describe("recipeFromDraft", () => {
 			ingredients: [ingredient(log, " ")],
 			outputs: [output(planks, "")],
 		});
-		expect(recipeFromDraft(items, draft)).toMatchObject({
+		expect(recipeFromDraft(listed, draft)).toMatchObject({
 			recipe: {
 				ingredients: [{ item: log, amount: 1 }],
 				outputs: [{ item: planks, amount: 1 }],
@@ -94,7 +102,7 @@ describe("recipeFromDraft", () => {
 			ingredients: [ingredient(log, "1"), ingredient(coal, "0")],
 			outputs: [output(planks, "6"), output(sawdust, "00")],
 		});
-		expect(recipeFromDraft(items, draft)).toMatchObject({
+		expect(recipeFromDraft(listed, draft)).toMatchObject({
 			recipe: {
 				ingredients: [{ item: log, amount: 1 }],
 				outputs: [{ item: planks, amount: 6 }],
@@ -109,7 +117,7 @@ describe("recipeFromDraft", () => {
 				ingredients: [ingredient(log, "1"), ingredient(coal, amount)],
 				outputs: [output(sawdust, amount), output(planks, "6")],
 			});
-			expect(recipeFromDraft(items, draft)).toEqual({
+			expect(recipeFromDraft(listed, draft)).toEqual({
 				problems: [
 					{ problem: "amount", rows: "ingredients", index: 1 },
 					{ problem: "amount", rows: "outputs", index: 0 },
@@ -126,7 +134,7 @@ describe("recipeFromDraft", () => {
 				output(stick, "1", "100"),
 			],
 		});
-		expect(recipeFromDraft(items, draft)).toMatchObject({
+		expect(recipeFromDraft(listed, draft)).toMatchObject({
 			recipe: {
 				outputs: [
 					{ item: planks, amount: 6 },
@@ -141,7 +149,7 @@ describe("recipeFromDraft", () => {
 		const draft = sawmill({
 			outputs: [output(planks, "6"), output(sawdust, "1", "0")],
 		});
-		expect(recipeFromDraft(items, draft)).toMatchObject({
+		expect(recipeFromDraft(listed, draft)).toMatchObject({
 			recipe: { outputs: [{ item: planks, amount: 6 }] },
 		});
 	});
@@ -152,7 +160,7 @@ describe("recipeFromDraft", () => {
 			const draft = sawmill({
 				outputs: [output(planks, "6"), output(sawdust, "1", chance)],
 			});
-			expect(recipeFromDraft(items, draft)).toEqual({
+			expect(recipeFromDraft(listed, draft)).toEqual({
 				problems: [{ problem: "chance", index: 1 }],
 			});
 		},
@@ -167,13 +175,14 @@ describe("recipeFromDraft", () => {
 				{ item: { newName: "  " }, amount: "1", chance: "" },
 			],
 		});
-		expect(recipeFromDraft(items, draft)).toEqual({
+		expect(recipeFromDraft(listed, draft)).toEqual({
 			recipe: {
 				machine: "Sawmill",
 				ingredients: [{ item: log, amount: 1 }],
 				outputs: [{ item: planks, amount: 6 }],
 			},
 			newItems: [],
+			newTags: [],
 		});
 	});
 
@@ -181,13 +190,31 @@ describe("recipeFromDraft", () => {
 		const draft = sawmill({
 			ingredients: [{ item: { newName: " Bamboo " }, amount: "2" }],
 		});
-		expect(recipeFromDraft(items, draft)).toEqual({
+		expect(recipeFromDraft(listed, draft)).toEqual({
 			recipe: {
 				machine: "Sawmill",
 				ingredients: [{ item: "bamboo", amount: 2 }],
 				outputs: [{ item: planks, amount: 6 }],
 			},
 			newItems: [{ id: "bamboo", name: "Bamboo", unit: "pieces" }],
+			newTags: [],
+		});
+	});
+
+	it("adds a new Tag an Ingredient row names, without Items and with an ID made from its name", () => {
+		const draft = sawmill({
+			ingredients: [{ item: { newTag: " Oak Logs " }, amount: "2" }],
+		});
+		expect(recipeFromDraft(listed, draft)).toEqual({
+			recipe: {
+				machine: "Sawmill",
+				ingredients: [{ tag: "#oak_logs", amount: 2 }],
+				outputs: [{ item: planks, amount: 6 }],
+			},
+			newItems: [],
+			newTags: [
+				{ id: "#oak_logs", name: "Oak Logs", unit: "pieces", items: [] },
+			],
 		});
 	});
 
@@ -196,7 +223,7 @@ describe("recipeFromDraft", () => {
 			ingredients: [{ item: { newName: "Bamboo" }, amount: "2" }],
 			outputs: [{ item: { newName: "bamboo" }, amount: "1", chance: "50" }],
 		});
-		expect(recipeFromDraft(items, draft)).toMatchObject({
+		expect(recipeFromDraft(listed, draft)).toMatchObject({
 			recipe: {
 				ingredients: [{ item: "bamboo", amount: 2 }],
 				outputs: [{ item: "bamboo", amount: 1, chance: 50 }],
@@ -216,7 +243,9 @@ describe("recipeFromDraft", () => {
 				{ item: { newName: "Bamboo 2" }, amount: "" },
 			],
 		});
-		expect(recipeFromDraft(withBamboo, draft)).toMatchObject({
+		expect(
+			recipeFromDraft({ ...listed, items: withBamboo }, draft),
+		).toMatchObject({
 			recipe: {
 				ingredients: [
 					{ item: "bamboo_2", amount: 1 },
@@ -230,6 +259,71 @@ describe("recipeFromDraft", () => {
 		});
 	});
 
+	it("gives new Tags IDs no other Tag has, and one new Tag for rows that name it alike", () => {
+		const logsTag: Tag = {
+			id: "#logs",
+			name: "Logs",
+			unit: "pieces",
+			items: [log],
+		};
+		const draft = sawmill({
+			ingredients: [
+				{ item: { newTag: "Logs" }, amount: "" },
+				{ item: { newTag: "logs" }, amount: "2" },
+				{ item: { newTag: "Logs 2" }, amount: "" },
+			],
+		});
+		expect(
+			recipeFromDraft({ items, tags: [planksTag, logsTag] }, draft),
+		).toMatchObject({
+			recipe: {
+				ingredients: [
+					{ tag: "#logs_2", amount: 1 },
+					{ tag: "#logs_2", amount: 2 },
+					{ tag: "#logs_2_2", amount: 1 },
+				],
+			},
+			newTags: [
+				{ id: "#logs_2", name: "Logs" },
+				{ id: "#logs_2_2", name: "Logs 2" },
+			],
+		});
+	});
+
+	it("tells a new Tag from a new Item of the same name", () => {
+		const draft = sawmill({
+			ingredients: [
+				{ item: { newName: "Bamboo" }, amount: "" },
+				{ item: { newTag: "Bamboo" }, amount: "" },
+			],
+		});
+		expect(recipeFromDraft(listed, draft)).toMatchObject({
+			recipe: {
+				ingredients: [
+					{ item: "bamboo", amount: 1 },
+					{ tag: "#bamboo", amount: 1 },
+				],
+			},
+			newItems: [{ id: "bamboo", name: "Bamboo" }],
+			newTags: [{ id: "#bamboo", name: "Bamboo" }],
+		});
+	});
+
+	it("doesn't add a new Tag only a left-out row names", () => {
+		const draft = sawmill({
+			ingredients: [
+				ingredient(log, "1"),
+				{ item: { newTag: "Logs" }, amount: "0" },
+				{ item: { newTag: "  " }, amount: "1" },
+			],
+		});
+		expect(recipeFromDraft(listed, draft)).toMatchObject({
+			recipe: { ingredients: [{ item: log, amount: 1 }] },
+			newTags: [],
+		});
+		expect(leftOut({ item: { newTag: "  " }, amount: "1" })).toBe("item");
+	});
+
 	it("doesn't add a new Item only a left-out row names", () => {
 		const draft = sawmill({
 			ingredients: [
@@ -237,7 +331,7 @@ describe("recipeFromDraft", () => {
 				{ item: { newName: "Bamboo" }, amount: "0" },
 			],
 		});
-		expect(recipeFromDraft(items, draft)).toMatchObject({ newItems: [] });
+		expect(recipeFromDraft(listed, draft)).toMatchObject({ newItems: [] });
 	});
 
 	it("saves a Recipe without Ingredients once every Ingredient row is left out", () => {
@@ -246,13 +340,14 @@ describe("recipeFromDraft", () => {
 			ingredients: [{ item: null, amount: "" }, ingredient(coal, "0")],
 			outputs: [output(log, "")],
 		};
-		expect(recipeFromDraft(items, draft)).toEqual({
+		expect(recipeFromDraft(listed, draft)).toEqual({
 			recipe: {
 				machine: "Cobblestone Generator",
 				ingredients: [],
 				outputs: [{ item: log, amount: 1 }],
 			},
 			newItems: [],
+			newTags: [],
 		});
 	});
 
@@ -260,20 +355,20 @@ describe("recipeFromDraft", () => {
 		const draft = sawmill({
 			outputs: [output(planks, "0"), { item: null, amount: "", chance: "" }],
 		});
-		expect(recipeFromDraft(items, draft)).toEqual({
+		expect(recipeFromDraft(listed, draft)).toEqual({
 			problems: [{ problem: "output" }],
 		});
 	});
 
 	it("doesn't ask for an Output when an Output has a problem to fix", () => {
 		const draft = sawmill({ outputs: [output(planks, "x")] });
-		expect(recipeFromDraft(items, draft)).toEqual({
+		expect(recipeFromDraft(listed, draft)).toEqual({
 			problems: [{ problem: "amount", rows: "outputs", index: 0 }],
 		});
 	});
 
 	it("needs a Machine", () => {
-		expect(recipeFromDraft(items, sawmill({ machine: "  " }))).toEqual({
+		expect(recipeFromDraft(listed, sawmill({ machine: "  " }))).toEqual({
 			problems: [{ problem: "machine" }],
 		});
 	});
@@ -419,5 +514,119 @@ describe("searchChoices among Tags", () => {
 			found: [],
 			offersNew: false,
 		});
+	});
+});
+
+describe("ingredientChoices", () => {
+	const logsTag: Tag = {
+		id: "#minecraft:logs",
+		name: "Logs",
+		unit: "pieces",
+		items: [log],
+	};
+	const tags = [planksTag, logsTag];
+	const choices = (search: string) =>
+		ingredientChoices({ items, tags }, search);
+	const found = (search: string) =>
+		choices(search).found.map((each) =>
+			"item" in each ? each.item.id : each.tag.id,
+		);
+
+	it("lists every Item, then every Tag, while the search is empty, offering nothing new", () => {
+		expect(choices(" ")).toEqual({
+			found: [
+				...items.map((item) => ({ item })),
+				...tags.map((tag) => ({ tag })),
+			],
+			offersNew: false,
+			onEnter: null,
+		});
+	});
+
+	it("finds Items and Tags by name or ID, the Items first", () => {
+		expect(found("planks")).toEqual([planks, planksTag.id]);
+		expect(found("MINECRAFT:")).toEqual([
+			log,
+			planks,
+			stick,
+			coal,
+			planksTag.id,
+			logsTag.id,
+		]);
+	});
+
+	it("offers a new Item and a new Tag unless the search is the name or ID of an Item or a Tag, ignoring case", () => {
+		expect(choices("Bamboo").offersNew).toBe(true);
+		expect(choices("oak").offersNew).toBe(true);
+		expect(choices(" stick ").offersNew).toBe(false);
+		expect(choices("planks").offersNew).toBe(false);
+		expect(choices("#MINECRAFT:LOGS").offersNew).toBe(false);
+	});
+
+	it("chooses on Enter the first one found, Item or Tag, or a new Item when the search finds none", () => {
+		expect(choices("planks").onEnter).toEqual({ id: planks });
+		expect(choices("#minecraft:logs").onEnter).toEqual({ tag: logsTag.id });
+		expect(choices(" Bamboo ").onEnter).toEqual({ newName: "Bamboo" });
+	});
+});
+
+describe("newTagIds", () => {
+	it("gives a name no row has yet the ID it would get next", () => {
+		const draft = sawmill({
+			ingredients: [{ item: { newTag: "Logs" }, amount: "" }],
+		});
+		const idOf = newTagIds(
+			[{ id: "#bamboo", name: "", unit: "pieces", items: [] }],
+			draft,
+		);
+		expect(idOf("logs")).toBe("#logs");
+		expect(idOf("Bamboo")).toBe("#bamboo_2");
+		expect(idOf("Logs 2")).toBe("#logs_2");
+	});
+});
+
+describe("draftFromRecipe", () => {
+	it("shows a saved Recipe's Items and Tags in its rows, with their amounts and chances", () => {
+		const draft = draftFromRecipe({
+			machine: "Sawmill",
+			ingredients: [
+				{ tag: planksTag.id, amount: 2 },
+				{ item: coal, amount: 1 },
+			],
+			outputs: [
+				{ item: stick, amount: 4 },
+				{ item: sawdust, amount: 1, chance: 12.5 },
+			],
+		});
+
+		expect(draft).toEqual({
+			machine: "Sawmill",
+			ingredients: [
+				{ item: { tag: planksTag.id }, amount: "2" },
+				{ item: { id: coal }, amount: "1" },
+			],
+			outputs: [
+				{ item: { id: stick }, amount: "4", chance: "" },
+				{ item: { id: sawdust }, amount: "1", chance: "12.5" },
+			],
+		});
+		expect(recipeFromDraft(listed, draft)).toMatchObject({
+			recipe: {
+				ingredients: [
+					{ tag: planksTag.id, amount: 2 },
+					{ item: coal, amount: 1 },
+				],
+			},
+		});
+	});
+
+	it("gives a Recipe without Ingredients an empty Ingredient row to fill in", () => {
+		expect(
+			draftFromRecipe({
+				machine: "Cobblestone Generator",
+				ingredients: [],
+				outputs: [{ item: log, amount: 1 }],
+			}).ingredients,
+		).toEqual([{ item: null, amount: "" }]);
 	});
 });

@@ -2,8 +2,8 @@ import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AskBeforeDelete } from "../AskBeforeDelete";
 import {
-	addItem,
 	addItemToTag,
+	addNewItemsAndTags,
 	addRecipe,
 	addTag,
 	type Bundle,
@@ -85,27 +85,42 @@ export function ItemPopup({
 	const [notice, setNotice] = useState(openingNotice ?? null);
 	const { nameOf } = useItemText(bundle.items);
 
+	/**
+	 * What the popup says after a Recipe is saved with new Items or Tags, or
+	 * null when there are none.
+	 */
+	const addedText = (newItems: Item[], newTags: Tag[]) => {
+		const items = newItems.map(nameAndId);
+		const tags = newTags.map(nameAndId);
+		if (tags.length === 0) {
+			return items.length === 0
+				? null
+				: t("recipe.addedItems", { count: items.length, items });
+		}
+		if (items.length === 0) {
+			return t("recipe.addedTags", { count: tags.length, tags });
+		}
+		return t("recipe.addedItemsAndTags", {
+			items: t("recipe.newItemCount", { count: items.length }),
+			tags: t("recipe.newTagCount", { count: tags.length }),
+			added: [...items, ...tags],
+		});
+	};
+
 	if (editing) {
 		/** The index of the Recipe being edited, or null for a new one. */
 		const at = "recipe" in editing ? editing.recipe : null;
 		const recipe = at === null ? null : (bundle.recipes[at] ?? null);
 
-		const save = ({ recipe: saved, newItems }: SavedDraft) => {
+		const save = ({ recipe: saved, newItems, newTags }: SavedDraft) => {
 			edit((bundle) => {
-				const withItems = newItems.reduce(addItem, bundle);
+				const withNew = addNewItemsAndTags(bundle, newItems, newTags);
 				return at === null
-					? addRecipe(withItems, saved)
-					: replaceRecipe(withItems, at, saved);
+					? addRecipe(withNew, saved)
+					: replaceRecipe(withNew, at, saved);
 			});
 			setEditing(null);
-			setNotice(
-				newItems.length > 0
-					? t("recipe.addedItems", {
-							count: newItems.length,
-							items: newItems.map(nameAndId),
-						})
-					: null,
-			);
+			setNotice(addedText(newItems, newTags));
 		};
 
 		const remove = (at: number) => {

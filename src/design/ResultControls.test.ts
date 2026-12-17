@@ -129,7 +129,7 @@ describe("changing the open Flowsheet", () => {
 		const made = afterActing(pickaxeOnly, (actions) =>
 			actions.makeWithNewRecipe(
 				{ process: 0, item: stick },
-				{ recipe: sticksAgain, newItems: [] },
+				{ recipe: sticksAgain, newItems: [], newTags: [] },
 			),
 		);
 

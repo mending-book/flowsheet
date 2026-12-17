@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AskBeforeDelete } from "../AskBeforeDelete";
-import type { Item, ItemId, Recipe, Tag, Unit } from "../bundle";
+import type { Item, ItemId, Recipe, Tag, TagId, Unit } from "../bundle";
 import {
 	buttonClass,
 	fieldClass,
@@ -13,9 +13,11 @@ import { useItemText } from "../useItemText";
 import { ItemDropdown } from "./ItemDropdown";
 import {
 	type DraftProblem,
+	draftFromRecipe,
 	type IngredientRow,
 	leftOut,
 	newItemIds,
+	newTagIds,
 	type OutputRow,
 	type RowItem,
 	type RowItemOrTag,
@@ -38,23 +40,20 @@ type Draft = {
 export type NewRecipeStart = { makes: ItemId } | { uses: ItemId };
 
 let nextRowKey = 0;
-function ingredientRow(
-	item: RowItemOrTag = null,
-	amount = "",
-): Keyed<IngredientRow> {
-	return { key: nextRowKey++, item, amount };
+/** `row` with a key of its own. */
+function keyed<Row>(row: Row): Keyed<Row> {
+	return { ...row, key: nextRowKey++ };
 }
-function outputRow(
-	item: RowItem = null,
-	amount = "",
-	chance = "",
-): Keyed<OutputRow> {
-	return { key: nextRowKey++, item, amount, chance };
+function ingredientRow(item: RowItemOrTag = null): Keyed<IngredientRow> {
+	return keyed({ item, amount: "" });
+}
+function outputRow(item: RowItem = null): Keyed<OutputRow> {
+	return keyed({ item, amount: "", chance: "" });
 }
 
 /**
- * The draft of `recipe`, or of a new Recipe that starts as `starts` says:
- * with its Item as an Output or an Ingredient, if given.
+ * The draft of `recipe` (`draftFromRecipe`), or of a new Recipe that starts as
+ * `starts` says: with its Item as an Output or an Ingredient, if given.
  */
 function draftOf(
 	recipe: Recipe | null,
@@ -71,32 +70,20 @@ function draftOf(
 			],
 		};
 	}
-	const ingredients = recipe.ingredients.map((ingredient) =>
-		ingredientRow(
-			"tag" in ingredient ? { tag: ingredient.tag } : { id: ingredient.item },
-			String(ingredient.amount),
-		),
-	);
+	const { machine, ingredients, outputs } = draftFromRecipe(recipe);
 	return {
-		machine: recipe.machine,
-		// A row to fill in, which is left out while it names no Item.
-		ingredients: ingredients.length > 0 ? ingredients : [ingredientRow()],
-		outputs: recipe.outputs.map(({ item, amount, chance }) =>
-			outputRow(
-				{ id: item },
-				String(amount),
-				chance === undefined ? "" : String(chance),
-			),
-		),
+		machine,
+		ingredients: ingredients.map(keyed),
+		outputs: outputs.map(keyed),
 	};
 }
 
 /**
  * A form that adds a Recipe or edits one. It saves whatever makes sense
  * (`recipeFromDraft`): rows with no Item, an amount of 0, or a chance of 0%
- * are left out, and Items new to the Bundle are added with it. Nothing changes
- * until the player saves. An existing Recipe can be deleted from it, after one
- * warning.
+ * are left out, and Items and Tags new to the Bundle are added with it.
+ * Nothing changes until the player saves. An existing Recipe can be deleted
+ * from it, after one warning.
  */
 export function RecipeEditor({
 	recipe,
@@ -113,7 +100,7 @@ export function RecipeEditor({
 	starts?: NewRecipeStart | undefined;
 	/** The Bundle's Items, to choose from. */
 	items: Item[];
-	/** The Bundle's Tags, which an Ingredient can be already. */
+	/** The Bundle's Tags, for an Ingredient to choose from. */
 	tags: Tag[];
 	onSave: (saved: SavedDraft) => void;
 	onCancel: () => void;
@@ -132,9 +119,10 @@ export function RecipeEditor({
 	// Puts the cursor in the Machine field, where a new Recipe starts.
 	useEffect(() => machineRef.current?.focus(), []);
 
-	const saved = recipeFromDraft(items, draft);
+	const saved = recipeFromDraft({ items, tags }, draft);
 	const problems = showProblems && "problems" in saved ? saved.problems : [];
 	const newItemId = newItemIds(items, rowItems(draft));
+	const newTagId = newTagIds(tags, draft);
 
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
@@ -146,6 +134,7 @@ export function RecipeEditor({
 	const rowName = (row: IngredientRow | OutputRow | undefined) => {
 		if (!row?.item) return "";
 		if ("newName" in row.item) return row.item.newName.trim();
+		if ("newTag" in row.item) return row.item.newTag.trim();
 		return nameOf("tag" in row.item ? row.item : row.item.id);
 	};
 
@@ -171,6 +160,7 @@ export function RecipeEditor({
 		items,
 		tags,
 		newItemId,
+		newTagId,
 		problems,
 		openRow,
 		onOpenRow: setOpenRow,
@@ -254,9 +244,9 @@ function problemKey(problem: DraftProblem): string {
 }
 
 /**
- * The Ingredients or the Outputs: Items, or Tags an Ingredient is of already,
- * each with an amount in its unit, and for an Output its chance. A row that
- * will be left out says why.
+ * The Ingredients or the Outputs: Items, or for an Ingredient also Tags, each
+ * with an amount in its unit, and for an Output its chance. A row that will be
+ * left out says why.
  */
 function Rows<Row extends Keyed<IngredientRow | OutputRow>>({
 	which,
@@ -268,6 +258,7 @@ function Rows<Row extends Keyed<IngredientRow | OutputRow>>({
 	items,
 	tags,
 	newItemId,
+	newTagId,
 	problems,
 	openRow,
 	onOpenRow,
@@ -281,19 +272,29 @@ function Rows<Row extends Keyed<IngredientRow | OutputRow>>({
 	items: Item[];
 	tags: Tag[];
 	newItemId: (name: string) => ItemId;
+	newTagId: (name: string) => TagId;
 	problems: DraftProblem[];
 	openRow: number | null;
 	onOpenRow: (key: number | null) => void;
 }) {
 	const { t } = useTranslation();
 	const { unitOf } = useItemText(items, tags);
-	/** The unit of a row's amount. A new Item is counted in pieces, as is a row that names nothing. */
+	/**
+	 * The unit of a row's amount. A new Item or Tag is counted in pieces, as is
+	 * a row that names nothing.
+	 */
 	const unitIn = ({ item }: Row): Unit => {
-		if (!item || "newName" in item) return "pieces";
+		if (!item || "newName" in item || "newTag" in item) return "pieces";
 		return unitOf("tag" in item ? item : item.id);
 	};
-	/** Changes the row `key`. Only an Output row has a chance to change. */
-	const update = (key: number, change: Partial<OutputRow>) =>
+	/**
+	 * Changes the row `key`. Only an Output row has a chance to change, and
+	 * only an Ingredient row can name a Tag.
+	 */
+	const update = (
+		key: number,
+		change: Partial<IngredientRow> | Partial<OutputRow>,
+	) =>
 		onChange(
 			rows.map((row) =>
 				row.key === key ? ({ ...row, ...change } as Row) : row,
@@ -322,7 +323,9 @@ function Rows<Row extends Keyed<IngredientRow | OutputRow>>({
 									item={row.item}
 									items={items}
 									tags={tags}
+									withTags={which === "ingredients"}
 									newItemId={newItemId}
+									newTagId={newTagId}
 									open={openRow === row.key}
 									onOpenChange={(open) => onOpenRow(open ? row.key : null)}
 									onChoose={(item) => update(row.key, { item })}
