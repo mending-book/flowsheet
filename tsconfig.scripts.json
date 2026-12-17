@@ -1,0 +1,11 @@
+{
+	"extends": "./tsconfig.base.json",
+	"compilerOptions": {
+		"tsBuildInfoFile": "./node_modules/.tmp/tsconfig.scripts.tsbuildinfo",
+		"lib": ["es2023"],
+		"types": ["node"],
+		// Node runs the scripts as they are, so their imports name the .ts files.
+		"allowImportingTsExtensions": true
+	},
+	"include": ["scripts"]
+}
