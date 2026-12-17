@@ -40,7 +40,7 @@ interface PresetFile {
 	tags: { id: TagId; name: string; unit: WrittenUnit; items: ItemId[] }[];
 	recipes: {
 		machine: string;
-		ingredients: Ingredient[];
+		ingredients: (({ item: ItemId } | { tag: TagId }) & { amount: number })[];
 		outputs: { item: ItemId; amount: number; chance: number | undefined }[];
 	}[];
 }
@@ -156,8 +156,10 @@ function readFormat1(file: Record<string, unknown>): Preset {
 		const { defaultRecipe } = entry;
 		const item = asNamed(entry);
 		if (defaultRecipe === undefined) return item;
-		if (typeof defaultRecipe !== "number") fail("Expected a Recipe's index");
-		const recipe = recipes[defaultRecipe] ?? fail("Expected a Recipe's index");
+		const recipe = recipes[Number(defaultRecipe)];
+		if (typeof defaultRecipe !== "number" || !recipe) {
+			fail("Expected the index of a Recipe in defaultRecipe");
+		}
 		// Forgotten when it doesn't make the Item, as when a URL is opened.
 		return makes(recipe, item.id)
 			? { ...item, chosenRecipe: defaultRecipe }
@@ -176,7 +178,9 @@ function fail(reason: string): never {
 }
 
 function asObject(value: unknown): Record<string, unknown> {
-	if (typeof value !== "object" || value === null) fail("Expected an object");
+	if (typeof value !== "object" || value === null || Array.isArray(value)) {
+		fail("Expected an object");
+	}
 	return value as Record<string, unknown>;
 }
 
@@ -229,7 +233,8 @@ function asNamed({
 	name,
 	unit = "pieces",
 }: Record<string, unknown>): Pick<Item & Tag, "id" | "name" | "unit"> {
-	if (unit !== "pieces" && unit !== "mB") fail("Expected the unit mB");
+	if (unit !== "pieces" && unit !== "mB")
+		fail("Expected the unit pieces or mB");
 	return { id: asText(id), name: asText(name), unit };
 }
 

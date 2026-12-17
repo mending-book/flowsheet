@@ -158,7 +158,7 @@ describe("readPreset", () => {
 		expect(readPreset(file)).toEqual({ preset: { items, tags, recipes } });
 	});
 
-	it("forgets a Default Recipe that doesn't make its Item, as opening a URL does", () => {
+	it("forgets the player's choice of a Recipe that doesn't make the Item, as opening a URL does", () => {
 		const { items, tags, recipes } = factory;
 		const file = changed((file) => {
 			file.items[0].defaultRecipe = 1;
@@ -226,10 +226,15 @@ describe("readPreset", () => {
 		["a Tag with an Item not listed", (file) => file.tags[0].items.push("a")],
 		["a Tag with an Item twice", (file) => file.tags[0].items.push(oakPlanks)],
 		["a Recipe that isn't an object", (file) => file.recipes.push("Stick")],
+		["a Machine that isn't text", (file) => (file.recipes[0].machine = 7)],
 		["a Recipe without a Machine", (file) => delete file.recipes[0].machine],
 		[
 			"a Recipe without a list of Ingredients",
 			(file) => delete file.recipes[0].ingredients,
+		],
+		[
+			"a Recipe without a list of Outputs",
+			(file) => delete file.recipes[0].outputs,
 		],
 		["a Recipe without Outputs", (file) => (file.recipes[0].outputs = [])],
 		[
