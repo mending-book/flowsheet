@@ -1,4 +1,5 @@
 import {
+	type Bundle,
 	displayName,
 	type Ingredient,
 	type Item,
@@ -12,8 +13,10 @@ import {
 	parseChance,
 	type Recipe,
 	searchByNameOrId,
+	searchItemsAndTags,
 	type Tag,
 	type TagId,
+	tagIdFromName,
 } from "../bundle";
 
 /**
@@ -29,8 +32,12 @@ export type NamedTag = { id: TagId } | { newName: string };
 /** The Item a row of the Recipe editor names, or none yet. */
 export type RowItem = NamedItem | null;
 
-/** What an Ingredient row names: an Item, or a Tag the Recipe has already. */
-export type RowItemOrTag = RowItem | { tag: TagId };
+/**
+ * What an Ingredient row names: an Item, one of the Bundle's Tags, a new Tag
+ * by the name the player typed, which is added when the Recipe is saved, or
+ * nothing yet.
+ */
+export type RowItemOrTag = RowItem | { tag: TagId } | { newTag: string };
 
 /** An Ingredient as the player is typing it. */
 export interface IngredientRow {
@@ -52,10 +59,11 @@ export interface RecipeDraft {
 	outputs: OutputRow[];
 }
 
-/** What saving a draft gives: the Recipe, and the new Items its rows name. */
+/** What saving a draft gives: the Recipe, and the new Items and Tags its rows name. */
 export interface SavedDraft {
 	recipe: Recipe;
 	newItems: Item[];
+	newTags: Tag[];
 }
 
 /** Which rows of a draft: its Ingredients or its Outputs. */
@@ -86,27 +94,39 @@ type RowReading =
 	| { wrong: ("amount" | "chance")[] };
 
 /**
- * The Recipe the player typed in `draft`, for a Bundle that has `items`, or
- * why it can't be saved.
+ * The Recipe the player typed in `draft`, for a Bundle that has `items` and
+ * `tags`, or why it can't be saved.
  */
 export function recipeFromDraft(
-	items: Item[],
+	{ items, tags }: Pick<Bundle, "items" | "tags">,
 	draft: RecipeDraft,
 ): SavedDraft | { problems: DraftProblem[] } {
 	const problems: DraftProblem[] = [];
 	const machine = draft.machine.trim();
 	if (!machine) problems.push({ problem: "machine" });
 
-	const idOf = newItemIds(items, rowItems(draft));
+	const ids: NewIds = {
+		item: newItemIds(items, rowItems(draft)),
+		tag: newTagIds(tags, draft),
+	};
 	const newItems = new Map<ItemId, Item>();
+	const newTags = new Map<TagId, Tag>();
 	const read = (rows: RowKind, drafted: (IngredientRow | OutputRow)[]) =>
 		drafted.flatMap((row, index): (Ingredient | Output)[] => {
-			const reading = readRow(row, idOf);
+			const reading = readRow(row, ids);
 			if ("kept" in reading) {
-				if (row.item && "newName" in row.item) {
-					const id = idOf(row.item.newName);
-					const name = row.item.newName.trim();
+				const { item } = row;
+				if (item && "newName" in item) {
+					const id = ids.item(item.newName);
+					const name = item.newName.trim();
 					if (!newItems.has(id)) newItems.set(id, { id, name, unit: "pieces" });
+				}
+				if (item && "newTag" in item) {
+					const id = ids.tag(item.newTag);
+					const name = item.newTag.trim();
+					if (!newTags.has(id)) {
+						newTags.set(id, { id, name, unit: "pieces", items: [] });
+					}
 				}
 				return [reading.kept];
 			}
@@ -132,7 +152,40 @@ export function recipeFromDraft(
 	return {
 		recipe: { machine, ingredients, outputs },
 		newItems: [...newItems.values()],
+		newTags: [...newTags.values()],
 	};
+}
+
+/**
+ * The draft of the saved `recipe`, as the Recipe editor opens it: a row for
+ * each Ingredient, Item or Tag, and each Output, with its amount and chance.
+ * A Recipe without Ingredients gets an empty row to fill in, which is left
+ * out while it names nothing.
+ */
+export function draftFromRecipe(recipe: Recipe): RecipeDraft {
+	const ingredients = recipe.ingredients.map(
+		(ingredient): IngredientRow => ({
+			item:
+				"tag" in ingredient ? { tag: ingredient.tag } : { id: ingredient.item },
+			amount: String(ingredient.amount),
+		}),
+	);
+	return {
+		machine: recipe.machine,
+		ingredients:
+			ingredients.length > 0 ? ingredients : [{ item: null, amount: "" }],
+		outputs: recipe.outputs.map(({ item, amount, chance }) => ({
+			item: { id: item },
+			amount: String(amount),
+			chance: chance === undefined ? "" : String(chance),
+		})),
+	};
+}
+
+/** The IDs that new Items and new Tags get, by the names the player typed. */
+interface NewIds {
+	item: (name: string) => ItemId;
+	tag: (name: string) => TagId;
 }
 
 /**
@@ -146,26 +199,70 @@ export function newItemIds(
 	items: Item[],
 	named: RowItem[],
 ): (name: string) => ItemId {
-	const made = new Map<ItemId, ItemId>();
-	const taken = [...items];
-	const idOf = (name: string) =>
-		made.get(idFromName([], name)) ?? idFromName(taken, name);
-	for (const item of named) {
-		const key = item && "newName" in item ? idFromName([], item.newName) : "";
-		if (item && "newName" in item && key && !made.has(key)) {
-			const id = idFromName(taken, item.newName);
+	return newIds(
+		items,
+		named.flatMap((item) => (item && "newName" in item ? [item.newName] : [])),
+		idFromName,
+	);
+}
+
+/**
+ * The ID of each new Tag that the Ingredient rows of `draft` name, made from
+ * its name (`tagIdFromName`) so that it is unique among `tags` and the other
+ * new Tags, as `newItemIds` makes them for new Items.
+ */
+export function newTagIds(
+	tags: Tag[],
+	draft: RecipeDraft,
+): (name: string) => TagId {
+	return newIds(
+		tags,
+		draft.ingredients.flatMap(({ item }) =>
+			item && "newTag" in item ? [item.newTag] : [],
+		),
+		tagIdFromName,
+	);
+}
+
+/**
+ * The ID of each new one that `names` name, made by `idFrom` so that it is
+ * unique among `listed` and the other new ones. Names that make the same ID
+ * before any `_2` name one new one. A name `names` doesn't have yet gets the
+ * ID it would get if it came next.
+ */
+function newIds(
+	listed: { id: string }[],
+	names: string[],
+	idFrom: (listed: { id: string }[], name: string) => string,
+): (name: string) => string {
+	const made = new Map<string, string>();
+	const taken = [...listed];
+	for (const name of names) {
+		const key = idFrom([], name);
+		if (key && !made.has(key)) {
+			const id = idFrom(taken, name);
 			made.set(key, id);
-			taken.push({ id, name: item.newName, unit: "pieces" });
+			taken.push({ id });
 		}
 	}
-	return idOf;
+	return (name) => made.get(idFrom([], name)) ?? idFrom(taken, name);
 }
 
 /** The Items the rows of `draft` name, Ingredients first. */
 export function rowItems(draft: RecipeDraft): RowItem[] {
 	return [...draft.ingredients, ...draft.outputs].flatMap(({ item }) =>
-		item && "tag" in item ? [] : [item],
+		namesTag(item) ? [] : [item],
 	);
+}
+
+/**
+ * Whether a row names a Tag, one of the Bundle's or a new one, as only an
+ * Ingredient row can.
+ */
+export function namesTag(
+	item: RowItemOrTag,
+): item is { tag: TagId } | { newTag: string } {
+	return item !== null && ("tag" in item || "newTag" in item);
 }
 
 /**
@@ -173,17 +270,18 @@ export function rowItems(draft: RecipeDraft): RowItem[] {
  * while its amount or chance has a problem to fix.
  */
 export function leftOut(row: IngredientRow | OutputRow): LeftOutReason | null {
-	const reading = readRow(row, () => "");
+	const reading = readRow(row, { item: () => "", tag: () => "" });
 	return "leftOut" in reading ? reading.leftOut : null;
 }
 
-/** How saving reads `row`, giving a new Item the ID `idOf` its name. */
-function readRow(
-	row: IngredientRow | OutputRow,
-	idOf: (name: string) => ItemId,
-): RowReading {
+/** How saving reads `row`, giving a new Item or Tag the ID `ids` gives its name. */
+function readRow(row: IngredientRow | OutputRow, ids: NewIds): RowReading {
 	const { item } = row;
-	if (item === null || ("newName" in item && !isItemName(item.newName))) {
+	if (
+		item === null ||
+		("newName" in item && !isItemName(item.newName)) ||
+		("newTag" in item && !isItemName(item.newTag))
+	) {
 		return { leftOut: "item" };
 	}
 	const amount = amountOf(row.amount);
@@ -196,7 +294,8 @@ function readRow(
 	];
 	if (amount === null || chance === null) return { wrong };
 	if ("tag" in item) return { kept: { tag: item.tag, amount } };
-	const id = "id" in item ? item.id : idOf(item.newName);
+	if ("newTag" in item) return { kept: { tag: ids.tag(item.newTag), amount } };
+	const id = "id" in item ? item.id : ids.item(item.newName);
 	return {
 		kept:
 			chance === "always" ? { item: id, amount } : { item: id, amount, chance },
@@ -261,6 +360,41 @@ export function searchChoices<T extends Item | Tag>(
 	return {
 		found,
 		offersNew: name !== "" && !isSearched,
+		onEnter: name === "" ? null : choice,
+	};
+}
+
+/**
+ * What the list to choose an Ingredient from shows for `search`: the Items
+ * and then the Tags that it finds (`searchItemsAndTags`); and whether it
+ * offers a new Item and a new Tag by that name, which it does unless the
+ * search is the name or ID of an Item or a Tag, ignoring case.
+ *
+ * `onEnter` is what Enter in the search box chooses: the first one found, or
+ * a new Item when the search finds none. Null while the search is empty.
+ */
+export function ingredientChoices(
+	listed: Pick<Bundle, "items" | "tags">,
+	search: string,
+): {
+	found: ({ item: Item } | { tag: Tag })[];
+	offersNew: boolean;
+	onEnter: { id: ItemId } | { tag: TagId } | { newName: string } | null;
+} {
+	const name = search.trim();
+	const found = searchItemsAndTags(listed, search);
+	const [first] = found;
+	const choice =
+		first === undefined
+			? { newName: name }
+			: "item" in first
+				? { id: first.item.id }
+				: { tag: first.tag.id };
+	return {
+		found,
+		offersNew:
+			searchChoices(listed.items, search).offersNew &&
+			searchChoices(listed.tags, search).offersNew,
 		onEnter: name === "" ? null : choice,
 	};
 }

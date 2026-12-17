@@ -94,8 +94,10 @@ export function resultActions(at: number, edit: Edit): ResultActions {
 			),
 		remake: (ingredient, recipe) =>
 			edit((bundle) => remakeIngredient(bundle, at, ingredient, recipe)),
-		makeWithNewRecipe: (place, { recipe, newItems }) =>
-			edit((bundle) => makeWithNewRecipe(bundle, at, place, recipe, newItems)),
+		makeWithNewRecipe: (place, { recipe, newItems, newTags }) =>
+			edit((bundle) =>
+				makeWithNewRecipe(bundle, at, place, recipe, newItems, newTags),
+			),
 		reconnect: (reconnection) =>
 			change(
 				(flowsheet) => changeConnections(flowsheet, reconnection).flowsheet,
