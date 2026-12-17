@@ -35,7 +35,7 @@ import { itemIcon } from "../icon";
 import { Popup } from "../Popup";
 import { TagPanel } from "../recipes/ItemDropdown";
 import { type NewRecipeStart, RecipeEditor } from "../recipes/RecipeEditor";
-import type { SavedDraft } from "../recipes/recipeDraft";
+import type { NamedTag, SavedDraft } from "../recipes/recipeDraft";
 import { buttonClass, textButtonClass } from "../styles";
 import type { Edit } from "../url/useBundleInUrl";
 import { useItemText } from "../useItemText";
@@ -132,6 +132,8 @@ export function ItemPopup({
 	}
 
 	const name = displayName(item);
+	/** The Tags the Item is in. */
+	const tagIds = tagsOf(bundle, item.id).map(({ id }) => id);
 
 	const idProblem = (id: ItemId) => {
 		switch (itemIdProblem(bundle.items, id, item.id)) {
@@ -145,7 +147,7 @@ export function ItemPopup({
 	};
 
 	/** Puts the Item in a Tag. A new one is counted as the Item is. */
-	const joinTag = (chosen: { id: TagId } | { newName: string }) =>
+	const joinTag = (chosen: NamedTag) =>
 		edit((bundle) => {
 			if ("id" in chosen) return addItemToTag(bundle, chosen.id, item.id);
 			const id = tagIdFromName(bundle.tags, chosen.newName);
@@ -191,7 +193,7 @@ export function ItemPopup({
 			/>
 			<ChipRow
 				label={t("tags.heading")}
-				chips={tagsOf(bundle, item.id).map(({ id }) => ({ tag: id }))}
+				chips={tagIds.map((tag) => ({ tag }))}
 				bundle={bundle}
 				onOpen={({ tag }) => onOpenTag(tag)}
 				removeLabel={(tag) => t("tags.takeOut", { item: name, tag })}
@@ -203,7 +205,7 @@ export function ItemPopup({
 					<TagPanel
 						{...props}
 						tags={bundle.tags}
-						leftOut={tagsOf(bundle, item.id).map(({ id }) => id)}
+						except={tagIds}
 						onChoose={(chosen) => {
 							joinTag(chosen);
 							props.onClose();

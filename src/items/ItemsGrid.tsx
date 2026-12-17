@@ -28,7 +28,7 @@ import { TagPopup } from "./TagPopup";
  * per Item and then per Tag, marked with `#`. An Item's tile opens its popup,
  * with the Recipes that make it and use it, and a Tag's its own. The search
  * matches a name or ID, ignoring case. An Item's tile can be dragged onto the
- * Targets to add one; a Tag's can't, as a Target is always an Item.
+ * Targets to add one; a Tag's can't, as a Target is always of one Item.
  */
 export function ItemsGrid({
 	bundle,

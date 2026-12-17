@@ -310,7 +310,7 @@ describe("searchChoices among Items", () => {
 		searchChoices(items, search).found.map(({ id }) => id);
 
 	it("lists every Item while the search is empty, offering no new Item", () => {
-		expect(searchChoices(items, " ")).toEqual({
+		expect(searchChoices(items, " ")).toMatchObject({
 			found: items,
 			offersNew: false,
 		});
@@ -344,7 +344,7 @@ describe("searchChoices among Items", () => {
 
 	it("matches an Item with no name by its ID", () => {
 		const unnamed: Item[] = [{ id: "raw_iron", name: "", unit: "pieces" }];
-		expect(searchChoices(unnamed, "raw_iron")).toEqual({
+		expect(searchChoices(unnamed, "raw_iron")).toMatchObject({
 			found: unnamed,
 			offersNew: false,
 		});
@@ -353,11 +353,11 @@ describe("searchChoices among Items", () => {
 	it("leaves out the Items a Tag has already, and still offers no new Item by the name or ID of one", () => {
 		const inTag = [planks, stick];
 
-		expect(searchChoices(items, "oak", inTag)).toEqual({
+		expect(searchChoices(items, "oak", inTag)).toMatchObject({
 			found: [items[0]],
 			offersNew: true,
 		});
-		expect(searchChoices(items, "Oak Planks", inTag)).toEqual({
+		expect(searchChoices(items, "Oak Planks", inTag)).toMatchObject({
 			found: [],
 			offersNew: false,
 		});
@@ -366,6 +366,26 @@ describe("searchChoices among Items", () => {
 			coal,
 			sawdust,
 		]);
+	});
+});
+
+describe("what Enter chooses in a list to choose from", () => {
+	const onEnter = (search: string, except?: string[]) =>
+		searchChoices(items, search, except).onEnter;
+
+	it("is the first one found, or a new one by that name when the search finds none", () => {
+		expect(onEnter("oak")).toEqual({ id: log });
+		expect(onEnter(" Bamboo ")).toEqual({ newName: "Bamboo" });
+	});
+
+	it("is nothing while the search is empty", () => {
+		expect(onEnter(" ")).toBeNull();
+	});
+
+	it("is nothing when the search finds only those left out, so part of an ID doesn't add a new one by mistake", () => {
+		expect(onEnter("minecraft:oak_pl", [planks])).toBeNull();
+		expect(onEnter("Oak Planks", [planks])).toBeNull();
+		expect(onEnter("oak", [log])).toEqual({ id: planks });
 	});
 });
 
@@ -379,7 +399,7 @@ describe("searchChoices among Tags", () => {
 	const tags = [planksTag, logsTag];
 
 	it("lists the Tags the Item isn't in that the search finds, by name or ID", () => {
-		expect(searchChoices(tags, "", [])).toEqual({
+		expect(searchChoices(tags, "", [])).toMatchObject({
 			found: tags,
 			offersNew: false,
 		});
@@ -391,11 +411,11 @@ describe("searchChoices among Tags", () => {
 	it("offers a new Tag unless a Tag's name or ID is the search, even a Tag the Item is in", () => {
 		expect(searchChoices(tags, "Log", []).offersNew).toBe(true);
 		expect(searchChoices(tags, "logs", []).offersNew).toBe(false);
-		expect(searchChoices(tags, " #MINECRAFT:LOGS ", [])).toEqual({
+		expect(searchChoices(tags, " #MINECRAFT:LOGS ", [])).toMatchObject({
 			found: [logsTag],
 			offersNew: false,
 		});
-		expect(searchChoices(tags, "logs", [logsTag.id])).toEqual({
+		expect(searchChoices(tags, "logs", [logsTag.id])).toMatchObject({
 			found: [],
 			offersNew: false,
 		});

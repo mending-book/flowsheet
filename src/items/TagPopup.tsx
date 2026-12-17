@@ -63,13 +63,13 @@ export function TagPopup({
 		}
 	};
 
-	/** Puts an Item in the Tag. A new one is counted as the Tag is. */
+	/** Puts an Item in the Tag. A new one is counted in pieces, as in a Recipe. */
 	const put = (chosen: NamedItem) =>
 		edit((bundle) => {
 			if ("id" in chosen) return addItemToTag(bundle, tag.id, chosen.id);
 			const id = idFromName(bundle.items, chosen.newName);
 			return addItemToTag(
-				addItem(bundle, { id, name: chosen.newName, unit: tag.unit }),
+				addItem(bundle, { id, name: chosen.newName, unit: "pieces" }),
 				tag.id,
 				id,
 			);
@@ -107,7 +107,7 @@ export function TagPopup({
 					<ItemPanel
 						{...props}
 						items={bundle.items}
-						leftOut={tag.items}
+						except={tag.items}
 						chosen={null}
 						newItemId={(name) => idFromName(bundle.items, name)}
 						onChoose={(chosen) => {

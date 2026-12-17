@@ -14,6 +14,7 @@ import { fieldClass } from "../styles";
 import { useItemText } from "../useItemText";
 import {
 	type NamedItem,
+	type NamedTag,
 	type RowItem,
 	type RowItemOrTag,
 	searchChoices,
@@ -161,7 +162,7 @@ const entryClass =
 export function ItemPanel({
 	id,
 	items,
-	leftOut,
+	except,
 	chosen,
 	newItemId,
 	onChoose,
@@ -170,7 +171,7 @@ export function ItemPanel({
 	id: string;
 	items: Item[];
 	/** The Items the list leaves out, such as those a Tag has already. */
-	leftOut?: ItemId[];
+	except?: ItemId[];
 	/** The Item chosen already, which the list marks, if any. */
 	chosen: RowItem;
 	newItemId: (name: string) => ItemId;
@@ -183,7 +184,7 @@ export function ItemPanel({
 		<ChoicePanel
 			id={id}
 			listed={items}
-			leftOut={leftOut}
+			except={except}
 			chosen={chosen && "id" in chosen ? chosen.id : null}
 			iconOf={itemIcon}
 			newText={(name) => t("recipe.newItemOf", { name, id: newItemId(name) })}
@@ -197,15 +198,15 @@ export function ItemPanel({
 export function TagPanel({
 	id,
 	tags,
-	leftOut,
+	except,
 	onChoose,
 	onClose,
 }: {
 	id: string;
 	tags: Tag[];
 	/** The Tags the list leaves out: those the Item is in already. */
-	leftOut: TagId[];
-	onChoose: (tag: { id: TagId } | { newName: string }) => void;
+	except: TagId[];
+	onChoose: (tag: NamedTag) => void;
 	onClose: () => void;
 }) {
 	const { t } = useTranslation();
@@ -214,7 +215,7 @@ export function TagPanel({
 		<ChoicePanel
 			id={id}
 			listed={tags}
-			leftOut={leftOut}
+			except={except}
 			chosen={null}
 			iconOf={() => tagIcon}
 			newText={(name) =>
@@ -228,15 +229,13 @@ export function TagPanel({
 
 /**
  * A search box and what it finds of `listed`, with a new one by that name
- * first when the search isn't the name or ID of any (`searchChoices`). Enter
- * in the search box chooses the first that matches, or the new one when none
- * does, so typing part of an ID doesn't add a new one by mistake. That entry
- * is highlighted. Escape closes the panel.
+ * first when the search isn't the name or ID of any (`searchChoices`). What
+ * Enter in the search box chooses is highlighted. Escape closes the panel.
  */
 function ChoicePanel<T extends Item | Tag>({
 	id,
 	listed,
-	leftOut,
+	except,
 	chosen,
 	iconOf,
 	newText,
@@ -246,7 +245,8 @@ function ChoicePanel<T extends Item | Tag>({
 	id: string;
 	/** The Bundle's Items, or its Tags. */
 	listed: T[];
-	leftOut: string[] | undefined;
+	/** The IDs of those the list leaves out. */
+	except: string[] | undefined;
 	/** The ID of the one chosen already, if any. */
 	chosen: string | null;
 	iconOf: (each: T) => Icon;
@@ -258,17 +258,8 @@ function ChoicePanel<T extends Item | Tag>({
 	const { t } = useTranslation();
 	const searchRef = useRef<HTMLInputElement>(null);
 	const [search, setSearch] = useState("");
-	const { found, offersNew } = searchChoices(listed, search, leftOut);
+	const { found, offersNew, onEnter } = searchChoices(listed, search, except);
 	const name = search.trim();
-	const [first] = found;
-	// What Enter chooses, once the player has typed something.
-	const enterChoosesFirst = name !== "" && first !== undefined;
-	const enterChoosesNew = name !== "" && !first && offersNew;
-	const onEnter = enterChoosesFirst
-		? { id: first.id }
-		: enterChoosesNew
-			? { newName: name }
-			: undefined;
 	const enterClass = (chosenByEnter: boolean) =>
 		chosenByEnter ? "ring-1 ring-inset ring-accent" : "";
 
@@ -308,7 +299,7 @@ function ChoicePanel<T extends Item | Tag>({
 						<button
 							type="button"
 							onClick={() => onChoose({ newName: name })}
-							className={`${entryClass} ${enterClass(enterChoosesNew)} font-medium text-accent-ink`}
+							className={`${entryClass} ${enterClass(onEnter !== null && "newName" in onEnter)} font-medium text-accent-ink`}
 						>
 							{newText(name)}
 						</button>
@@ -323,7 +314,7 @@ function ChoicePanel<T extends Item | Tag>({
 								type="button"
 								onClick={() => onChoose({ id: each.id })}
 								aria-current={isChosen || undefined}
-								className={`${entryClass} ${enterClass(enterChoosesFirst && each === first)} ${isChosen ? "bg-accent-soft font-medium" : ""}`}
+								className={`${entryClass} ${enterClass(onEnter !== null && "id" in onEnter && onEnter.id === each.id)} ${isChosen ? "bg-accent-soft font-medium" : ""}`}
 							>
 								<span className="flex min-w-0 items-center gap-2">
 									<IconTile icon={iconOf(each)} />

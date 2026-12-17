@@ -9,7 +9,7 @@ export interface FieldProps {
 }
 
 /**
- * A field of an Item's form, with its label above it and, under it, what is
+ * A field of a form or a popup, such as an Item's name, with its label above it and, under it, what is
  * wrong with it in red, if anything.
  */
 export function Field({

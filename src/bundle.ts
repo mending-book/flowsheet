@@ -684,9 +684,10 @@ export function tagIdProblem(
 }
 
 /**
- * The ID a new Tag named `name` gets when the player types none: a `#`, unless
- * the name starts with one, then the ID an Item of that name would get
- * (`idFromName`), such as `#oak_logs` for Oak Logs. Empty when the name is.
+ * The ID a new Tag named `name` gets when the player types none: a `#`, then
+ * the ID an Item of that name would get (`idFromName`), such as `#oak_logs`
+ * for Oak Logs. When that is a Tag's ID already, as for a name such as
+ * `#minecraft:logs`, it gets no second `#`. Empty when the name is.
  */
 export function tagIdFromName(tags: Tag[], name: string): TagId {
 	const made = idText(name);
