@@ -148,7 +148,7 @@ export function RecipeChoices({
 	onNew: () => void;
 }) {
 	const { t } = useTranslation();
-	const { nameOf } = useItemText(bundle.items);
+	const { nameOf } = useItemText(bundle.items, bundle.tags);
 	const { quantityText } = useResultText(bundle, flowsheet);
 	const choices = recipeChoices(bundle, item);
 	if (choices.length === 0) {
@@ -165,8 +165,8 @@ export function RecipeChoices({
 		const ingredients = recipe.ingredients
 			.map((ingredient) =>
 				t("graph.amountOfItem", {
-					amount: quantityText(ingredient.item, Fraction.of(ingredient.amount)),
-					item: nameOf(ingredient.item),
+					amount: quantityText(ingredient, Fraction.of(ingredient.amount)),
+					item: nameOf(ingredient),
 				}),
 			)
 			.join(" + ");

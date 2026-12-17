@@ -1,15 +1,15 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
-import type { Bundle, Flowsheet } from "../bundle";
+import { type Bundle, type Flowsheet, ingredientKey } from "../bundle";
 import { useResultText } from "../design/ResultControls";
 import { IconTile } from "../IconTile";
 import { useItemText } from "../useItemText";
-import type { ItemAmount, Summary } from "./summary";
+import type { InputAmount, Summary } from "./summary";
 import { useShortRate } from "./targetAmount";
 
 /**
  * What the player gathers and what is left over, side by side under the
- * Targets, each summed per Item. They only show: clicking does nothing.
+ * Targets, each summed per Item or Tag. They only show: clicking does nothing.
  */
 export function GatherAndLeftovers({
 	summary,
@@ -57,13 +57,13 @@ function ItemAmounts({
 }
 
 interface ItemAmountListProps {
-	amounts: ItemAmount[];
+	amounts: InputAmount[];
 	bundle: Bundle;
 	flowsheet: Flowsheet;
 }
 
 /**
- * Amounts, a row per Item: its icon, its name, and the amount in bold, in
+ * Amounts, a row per Item or Tag: its icon, its name, and the amount in bold, in
  * rate mode per the rate unit, such as "2 / min". A long name wraps, and the
  * amount moves under it when both don't fit.
  */
@@ -72,13 +72,16 @@ export function ItemAmountList({
 	bundle,
 	flowsheet,
 }: ItemAmountListProps) {
-	const { iconOf, nameOf, nameAndIdOf } = useItemText(bundle.items);
+	const { iconOf, nameOf, nameAndIdOf } = useItemText(
+		bundle.items,
+		bundle.tags,
+	);
 	const { quantityText } = useResultText(bundle, flowsheet);
 	const { per } = useShortRate(flowsheet.rateUnit);
 
-	/** `amount` of the Item `item`, in its unit, and in rate mode per the rate unit. */
-	const amountText = ({ item, amount }: ItemAmount) => {
-		const quantity = quantityText(item, amount);
+	/** The amount in its Item's or Tag's unit, and in rate mode per the rate unit. */
+	const amountText = (of: InputAmount) => {
+		const quantity = quantityText(of, of.amount);
 		return flowsheet.mode === "rate" ? per(quantity) : quantity;
 	};
 
@@ -87,13 +90,13 @@ export function ItemAmountList({
 		<ul className="space-y-1.5">
 			{amounts.map((amount) => (
 				<li
-					key={amount.item}
-					title={nameAndIdOf(amount.item)}
+					key={ingredientKey(amount)}
+					title={nameAndIdOf(amount)}
 					className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5"
 				>
-					<IconTile icon={iconOf(amount.item)} size={20} />
+					<IconTile icon={iconOf(amount)} size={20} />
 					<span className="min-w-18 flex-1 leading-tight [overflow-wrap:anywhere]">
-						{nameOf(amount.item)}
+						{nameOf(amount)}
 					</span>
 					<span className="ml-auto font-bold whitespace-nowrap">
 						{amountText(amount)}

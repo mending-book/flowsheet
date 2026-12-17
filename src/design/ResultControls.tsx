@@ -9,7 +9,7 @@ import {
 	type FlowsheetChange,
 	fixProcess,
 	fixStream,
-	type InputPlace,
+	type IngredientItem,
 	type ItemId,
 	isAtIngredient,
 	type MakingPlace,
@@ -17,7 +17,6 @@ import {
 	outputItems,
 	outputStreams,
 	type ProcessFix,
-	type ProcessIngredient,
 	type Recipe,
 	remakeIngredient,
 	removeProcess,
@@ -27,7 +26,7 @@ import { formatAmount } from "../format";
 import type { Fraction } from "../fraction";
 import type { SavedDraft } from "../recipes/recipeDraft";
 import type { Edit } from "../url/useBundleInUrl";
-import { useItemText } from "../useItemText";
+import { useItemText, type Written } from "../useItemText";
 
 /*
  * What the workspace shows and offers for the open Flowsheet's results,
@@ -39,11 +38,12 @@ export interface ResultActions {
 	/**
 	 * Expands the Input at `input` into a Process with the Recipe at index
 	 * `recipe`, whose Ingredients draw from the Streams numbered in `draws`.
+	 * An Input of a Tag is made from the Item `input` picks.
 	 * Into a Stream, it adds the Process whether or not something puts into the
 	 * Stream already.
 	 */
 	expand: (
-		input: InputPlace,
+		input: MakingPlace,
 		recipe: number,
 		draws: Record<ItemId, number>,
 	) => void;
@@ -52,7 +52,7 @@ export interface ResultActions {
 	 * Streams it draws from (`remakeIngredient`), and removes every Process
 	 * that then no longer leads to a Target.
 	 */
-	remake: (ingredient: ProcessIngredient, recipe: number) => void;
+	remake: (ingredient: IngredientItem, recipe: number) => void;
 	/**
 	 * Adds `saved`, a new Recipe the player wrote to make the Item at `place`,
 	 * with the new Items it names, and makes the Item with it there
@@ -115,7 +115,7 @@ export function resultActions(at: number, edit: Edit): ResultActions {
 /** Writes the results of `flowsheet` as the player reads them. */
 export function useResultText(bundle: Bundle, flowsheet: Flowsheet) {
 	const { t } = useTranslation();
-	const { nameOf, unitOf } = useItemText(bundle.items);
+	const { nameOf, unitOf } = useItemText(bundle.items, bundle.tags);
 	/** In rate mode the rate unit, such as "per minute"; null in total mode. */
 	const per =
 		flowsheet.mode === "rate" ? t(`design.per.${flowsheet.rateUnit}`) : null;
@@ -143,9 +143,9 @@ export function useResultText(bundle: Bundle, flowsheet: Flowsheet) {
 	const perUnit = (amount: string) =>
 		per ? t("design.amountPer", { amount, per }) : amount;
 
-	/** An amount of `item` in its unit, without its name, such as `8` or `250 mB`. */
-	const quantityText = (item: ItemId, amount: Fraction) =>
-		unitOf(item) === "mB"
+	/** An amount of an Item or a Tag in its unit, without its name, such as `8` or `250 mB`. */
+	const quantityText = (of: Written, amount: Fraction) =>
+		unitOf(of) === "mB"
 			? `${formatAmount(amount)} ${t("units.mB")}`
 			: formatAmount(amount);
 

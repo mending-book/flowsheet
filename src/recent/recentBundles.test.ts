@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Bundle, emptyBundle, emptyFlowsheet } from "../bundle";
+import { memoryStorage } from "../testing/memoryStorage";
 import { createRecentStore } from "./recentBundles";
 
 const brass: Bundle = {
@@ -8,20 +9,10 @@ const brass: Bundle = {
 		{ id: "create:zinc_ingot", name: "아연 주괴", unit: "pieces" },
 		{ id: "create:brass_ingot", name: "황동 주괴", unit: "pieces" },
 	],
+	tags: [],
 	recipes: [],
 	flowsheets: [],
 };
-
-/** Browser storage that keeps everything in memory, as `localStorage` would. */
-function memoryStorage() {
-	const values = new Map<string, string>();
-	return {
-		getItem: (key: string) => values.get(key) ?? null,
-		setItem: (key: string, value: string) => {
-			values.set(key, value);
-		},
-	};
-}
 
 describe("Recent Bundles", () => {
 	it("lists a Bundle when it is opened", () => {

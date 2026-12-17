@@ -73,7 +73,7 @@ export function Workspace({
 			? solve(bundle, flowsheet)
 			: null;
 	const summary: Summary = solution
-		? summarize(solution, bundle.items)
+		? summarize(solution, bundle)
 		: { inputs: [], leftovers: [] };
 
 	// Each time a Flowsheet is opened, the workspace starts afresh, on a phone

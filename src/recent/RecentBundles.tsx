@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import type { Bundle } from "../bundle";
 import { PlusGlyph } from "../glyphs";
 import { Popup } from "../Popup";
+import { savePreset } from "../preset/savePreset";
 import { buttonClass, primaryButtonClass } from "../styles";
 import { decodeBundle } from "../url/codec";
 import { describeRecent } from "./describeRecent";
@@ -16,8 +17,9 @@ import type { RecentEntry, RecentStore } from "./recentBundles";
 
 /**
  * The Recent Bundles popup: the Bundles this browser opened or edited most
- * recently, to open again or remove from the list, and + New Bundle. With no
- * Bundle to list, it holds only + New Bundle.
+ * recently, to open again or remove from the list, and + New Bundle. The open
+ * one can be saved as a Preset instead. With no Bundle to list, it holds only
+ * + New Bundle.
  */
 export function RecentBundles({
 	recent,
@@ -135,9 +137,20 @@ function RecentRow({
 				</p>
 			</div>
 			{isOpen ? (
-				<span className="rounded-full bg-ok-soft px-2 py-0.5 text-xs font-semibold text-ok">
-					{t("recent.isOpen")}
-				</span>
+				<div className="flex items-center gap-3">
+					<span className="rounded-full bg-ok-soft px-2 py-0.5 text-xs font-semibold text-ok">
+						{t("recent.isOpen")}
+					</span>
+					<button
+						type="button"
+						onClick={() => bundle && savePreset(bundle)}
+						// Until it is decoded, there is no Bundle to save.
+						disabled={!bundle}
+						className={buttonClass}
+					>
+						{t("recent.saveAsPreset")}
+					</button>
+				</div>
 			) : (
 				<button
 					type="button"

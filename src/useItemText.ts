@@ -5,58 +5,69 @@ import {
 	type Ingredient,
 	type Item,
 	type ItemId,
+	type ItemOrTag,
 	nameAndId,
 	type Output,
 	type Recipe,
+	type Tag,
 	type Unit,
 } from "./bundle";
 import { formatAmount } from "./format";
 import type { Fraction } from "./fraction";
-import { itemIcon } from "./icon";
+import { itemIcon, tagIcon } from "./icon";
 
-/** Writes the Bundle's Items, and amounts of them, as the player reads them. */
-export function useItemText(items: Item[]) {
+/** What is written: an Item, by its ID alone too, or a Tag. */
+export type Written = ItemId | ItemOrTag;
+
+/**
+ * Writes the Bundle's Items, and amounts of them, as the player reads them.
+ * Where an Ingredient can be written, `tags` are the Bundle's, and a Tag is
+ * written as an Item is.
+ */
+export function useItemText(items: Item[], tags: Tag[] = []) {
 	const { t } = useTranslation();
-	return itemText(items, t);
+	return itemText(items, t, tags);
 }
 
 /** `useItemText` outside a component, writing with `t`. */
-export function itemText(items: Item[], t: TFunction) {
-	const byId = new Map(items.map((item) => [item.id, item]));
+export function itemText(items: Item[], t: TFunction, tags: Tag[] = []) {
+	const itemsById = new Map(items.map((item) => [item.id, item]));
+	const tagsById = new Map(tags.map((tag) => [tag.id, tag]));
 
-	/** The Item `id` as `write` writes it, or its ID when it isn't listed yet. */
-	const writeItem = (id: ItemId, write: (item: Item) => string) => {
-		const item = byId.get(id);
-		return item ? write(item) : id;
+	const isTag = (of: Written) => typeof of !== "string" && "tag" in of;
+
+	/** The Item or Tag `of` is. One that isn't listed yet has no name, and is counted in pieces. */
+	const listed = (of: Written): Item => {
+		const what = typeof of === "string" ? { item: of } : of;
+		const [id, found] =
+			"tag" in what
+				? [what.tag, tagsById.get(what.tag)]
+				: [what.item, itemsById.get(what.item)];
+		return found ?? { id, name: "", unit: "pieces" };
 	};
 
-	const nameOf = (id: ItemId) => writeItem(id, displayName);
+	const nameOf = (of: Written) => displayName(listed(of));
 
-	/** An Item where Items are listed for choosing: its name and its ID. */
-	const nameAndIdOf = (id: ItemId) => writeItem(id, nameAndId);
+	/** An Item or a Tag where they are listed for choosing: its name and its ID. */
+	const nameAndIdOf = (of: Written) => nameAndId(listed(of));
 
-	/** How an Item is counted. One that isn't listed yet is counted in pieces. */
-	const unitOf = (id: ItemId): Unit => byId.get(id)?.unit ?? "pieces";
+	/** How an Item or a Tag is counted. */
+	const unitOf = (of: Written): Unit => listed(of).unit;
 
-	/** The icon of the Item `id`. One that isn't listed yet gets its icon from the ID. */
-	const iconOf = (id: ItemId) =>
-		itemIcon(byId.get(id) ?? { id, name: "", unit: "pieces" });
+	/** The icon of an Item or a Tag. An Item that isn't listed yet gets its icon from the ID. */
+	const iconOf = (of: Written) => (isTag(of) ? tagIcon : itemIcon(listed(of)));
 
-	/** An amount of an Item, in its unit, such as `3 × Stick` or `250 mB × Milk`. */
-	const amountText = (amount: number | Fraction, id: ItemId) =>
-		amountNamed(amount, id, nameOf(id));
-
-	/** An amount of the Item `id`, in its unit, with `name` for what it is in. */
-	function amountNamed(amount: number | Fraction, id: ItemId, name: string) {
+	/** An amount of an Item or a Tag, in its unit, such as `3 × Stick` or `250 mB × Milk`. */
+	const amountText = (amount: number | Fraction, of: Written) => {
 		const values = {
 			amount:
 				typeof amount === "number" ? String(amount) : formatAmount(amount),
-			item: name,
+			item: nameOf(of),
 		};
-		return unitOf(id) === "mB"
+		return unitOf(of) === "mB"
 			? t("recipe.fluidAmountOf", values)
 			: t("recipe.amountOf", values);
-	}
+	};
 
 	/** An Output, with its chance when it is a Chance Output, such as `1 × Flint (25%)`. */
 	const outputText = ({ item, amount, chance }: Output) =>
@@ -69,7 +80,9 @@ export function itemText(items: Item[], t: TFunction) {
 
 	const recipeText = (recipe: Recipe) => {
 		const list = (ingredients: Ingredient[]) =>
-			ingredients.map(({ item, amount }) => amountText(amount, item));
+			ingredients.map((ingredient) =>
+				amountText(ingredient.amount, ingredient),
+			);
 		return t("design.recipe", {
 			machine: recipe.machine,
 			ingredients:
