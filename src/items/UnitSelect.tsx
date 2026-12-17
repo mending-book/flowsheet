@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { Unit } from "../bundle";
 import { fieldClass } from "../styles";
 
-/** Picks how an Item is counted: in pieces, or in mB for a fluid. */
+/** Picks how an Item is counted, or how a Tag's amounts read: in pieces, or in mB for a fluid. */
 export function UnitSelect({
 	unit,
 	onChange,

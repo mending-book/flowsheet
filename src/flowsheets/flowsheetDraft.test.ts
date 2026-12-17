@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Item } from "../bundle";
 import { Fraction } from "../fraction";
 import { pickaxe, stick } from "../testing/woodworking";
-import { flowsheetFromDraft } from "./flowsheetDraft";
+import { flowsheetFromDraft, targetsOfItems } from "./flowsheetDraft";
 
 const items: Item[] = [
 	{ id: stick, name: "Stick", unit: "pieces" },
@@ -86,5 +86,27 @@ describe("flowsheetFromDraft", () => {
 				{ id: "brass", name: "Brass", unit: "pieces" },
 			],
 		});
+	});
+});
+
+describe("targetsOfItems", () => {
+	it("keeps the Targets whose Item is one of the Items, and those of a new Item, in order", () => {
+		const log = "minecraft:oak_log";
+
+		expect(
+			targetsOfItems(
+				[
+					{ item: { id: pickaxe }, amount: "1" },
+					{ item: { id: log }, amount: "2" },
+					{ item: { newName: "Brass" }, amount: "3" },
+					{ item: { id: stick }, amount: "4" },
+				],
+				items,
+			),
+		).toEqual([
+			{ item: { id: pickaxe }, amount: "1" },
+			{ item: { newName: "Brass" }, amount: "3" },
+			{ item: { id: stick }, amount: "4" },
+		]);
 	});
 });

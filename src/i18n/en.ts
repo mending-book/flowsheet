@@ -38,6 +38,23 @@ export const en = {
 		itemCount_one: "{{count}} Item",
 		itemCount_other: "{{count}} Items",
 	},
+	presets: {
+		heading: "Presets",
+		url: "Preset URL",
+		urlExample: "https://…",
+		add: "Add Preset",
+		remove: "Remove this Preset",
+		loading: "Loading…",
+		problem: {
+			notHttps: "The address has to start with https://",
+			unreachable:
+				"It couldn't be reached, or its site doesn't let other sites read it",
+			notThere: "It isn't there ({{status}})",
+			tooLarge: "It is too large",
+			notPreset: "It isn't a Preset",
+			newerFormat: "It needs a newer version of Flowsheet",
+		},
+	},
 	recipes: {
 		newTitle: "New Recipe",
 		editTitle: "Edit Recipe",
@@ -113,6 +130,18 @@ export const en = {
 		deleteQuestion: "Delete {{item}}?",
 		deleteConsequence:
 			"The Recipes and the Flowsheet parts that use it are deleted too.",
+	},
+	tags: {
+		heading: "Tags",
+		add: "Add Tag",
+		newTagOf: '+ New Tag "{{name}}" ({{id}})',
+		takeOut: "Take {{item}} out of {{tag}}",
+		needsName: "A Tag needs a name.",
+		needsId: "A Tag needs an ID.",
+		idTaken: "{{tag}} already has this ID.",
+		delete: "Delete Tag",
+		deleteQuestion: "Delete {{tag}}?",
+		deleteConsequence: "The Recipes that use it are deleted too.",
 	},
 	flowsheets: {
 		list: "Flowsheets",

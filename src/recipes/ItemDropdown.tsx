@@ -1,15 +1,23 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { displayName, type Item, type ItemId, type Tag } from "../bundle";
+import {
+	displayName,
+	type Item,
+	type ItemId,
+	type Tag,
+	type TagId,
+	tagIdFromName,
+} from "../bundle";
 import { IconTile } from "../IconTile";
-import { itemIcon } from "../icon";
+import { type Icon, itemIcon, tagIcon } from "../icon";
 import { fieldClass } from "../styles";
 import { useItemText } from "../useItemText";
 import {
-	itemChoices,
 	type NamedItem,
+	type NamedTag,
 	type RowItem,
 	type RowItemOrTag,
+	searchChoices,
 } from "./recipeDraft";
 
 /**
@@ -148,16 +156,13 @@ const entryClass =
 	"flex w-full items-center justify-between gap-4 rounded-md px-2 py-1 text-left text-sm hover:bg-hover";
 
 /**
- * The open dropdown: a search box and the Items it matches, with "+ New Item"
- * first when the search isn't an Item's name or ID. Enter in the search box
- * chooses the first Item that matches, or the new Item when none does, so
- * typing part of an ID doesn't add a new Item by mistake. That entry is
- * highlighted. Escape closes the panel. The New Flowsheet popup's + Add Target
- * opens it too.
+ * The open dropdown: the Bundle's Items to choose from, or a new one. The New
+ * Flowsheet popup's + Add Target and a Tag's popup open it too.
  */
 export function ItemPanel({
 	id,
 	items,
+	except,
 	chosen,
 	newItemId,
 	onChoose,
@@ -165,6 +170,8 @@ export function ItemPanel({
 }: {
 	id: string;
 	items: Item[];
+	/** The Items the list leaves out, such as those a Tag has already. */
+	except?: ItemId[];
 	/** The Item chosen already, which the list marks, if any. */
 	chosen: RowItem;
 	newItemId: (name: string) => ItemId;
@@ -172,19 +179,87 @@ export function ItemPanel({
 	onClose: () => void;
 }) {
 	const { t } = useTranslation();
+
+	return (
+		<ChoicePanel
+			id={id}
+			listed={items}
+			except={except}
+			chosen={chosen && "id" in chosen ? chosen.id : null}
+			iconOf={itemIcon}
+			newText={(name) => t("recipe.newItemOf", { name, id: newItemId(name) })}
+			onChoose={onChoose}
+			onClose={onClose}
+		/>
+	);
+}
+
+/** The list of the Bundle's Tags to choose from, or a new one, as `ItemPanel` is for Items. */
+export function TagPanel({
+	id,
+	tags,
+	except,
+	onChoose,
+	onClose,
+}: {
+	id: string;
+	tags: Tag[];
+	/** The Tags the list leaves out: those the Item is in already. */
+	except: TagId[];
+	onChoose: (tag: NamedTag) => void;
+	onClose: () => void;
+}) {
+	const { t } = useTranslation();
+
+	return (
+		<ChoicePanel
+			id={id}
+			listed={tags}
+			except={except}
+			chosen={null}
+			iconOf={() => tagIcon}
+			newText={(name) =>
+				t("tags.newTagOf", { name, id: tagIdFromName(tags, name) })
+			}
+			onChoose={onChoose}
+			onClose={onClose}
+		/>
+	);
+}
+
+/**
+ * A search box and what it finds of `listed`, with a new one by that name
+ * first when the search isn't the name or ID of any (`searchChoices`). What
+ * Enter in the search box chooses is highlighted. Escape closes the panel.
+ */
+function ChoicePanel<T extends Item | Tag>({
+	id,
+	listed,
+	except,
+	chosen,
+	iconOf,
+	newText,
+	onChoose,
+	onClose,
+}: {
+	id: string;
+	/** The Bundle's Items, or its Tags. */
+	listed: T[];
+	/** The IDs of those the list leaves out. */
+	except: string[] | undefined;
+	/** The ID of the one chosen already, if any. */
+	chosen: string | null;
+	iconOf: (each: T) => Icon;
+	/** What the entry for a new one named `name` says. */
+	newText: (name: string) => string;
+	onChoose: (chosen: { id: string } | { newName: string }) => void;
+	onClose: () => void;
+}) {
+	const { t } = useTranslation();
 	const searchRef = useRef<HTMLInputElement>(null);
 	const [search, setSearch] = useState("");
-	const { items: listed, offersNewItem } = itemChoices(items, search);
+	const { found, offersNew, onEnter } = searchChoices(listed, search, except);
 	const name = search.trim();
-	const [first] = listed;
-	// What Enter chooses, once the player has typed something.
-	const enterChoosesItem = name !== "" && first !== undefined;
-	const enterChoosesNew = name !== "" && !first && offersNewItem;
-	const onEnter: NamedItem | undefined = enterChoosesItem
-		? { id: first.id }
-		: enterChoosesNew
-			? { newName: name }
-			: undefined;
 	const enterClass = (chosenByEnter: boolean) =>
 		chosenByEnter ? "ring-1 ring-inset ring-accent" : "";
 
@@ -219,36 +294,35 @@ export function ItemPanel({
 				className={`${fieldClass()} w-full`}
 			/>
 			<ul className="mt-1 min-h-0 flex-1 overflow-y-auto">
-				{offersNewItem && (
+				{offersNew && (
 					<li>
 						<button
 							type="button"
 							onClick={() => onChoose({ newName: name })}
-							className={`${entryClass} ${enterClass(enterChoosesNew)} font-medium text-accent-ink`}
+							className={`${entryClass} ${enterClass(onEnter !== null && "newName" in onEnter)} font-medium text-accent-ink`}
 						>
-							{t("recipe.newItemOf", { name, id: newItemId(name) })}
+							{newText(name)}
 						</button>
 					</li>
 				)}
-				{listed.map((item) => {
-					const shown = displayName(item);
-					const isChosen =
-						chosen !== null && "id" in chosen && chosen.id === item.id;
+				{found.map((each) => {
+					const shown = displayName(each);
+					const isChosen = chosen === each.id;
 					return (
-						<li key={item.id}>
+						<li key={each.id}>
 							<button
 								type="button"
-								onClick={() => onChoose({ id: item.id })}
+								onClick={() => onChoose({ id: each.id })}
 								aria-current={isChosen || undefined}
-								className={`${entryClass} ${enterClass(enterChoosesItem && item === first)} ${isChosen ? "bg-accent-soft font-medium" : ""}`}
+								className={`${entryClass} ${enterClass(onEnter !== null && "id" in onEnter && onEnter.id === each.id)} ${isChosen ? "bg-accent-soft font-medium" : ""}`}
 							>
 								<span className="flex min-w-0 items-center gap-2">
-									<IconTile icon={itemIcon(item)} />
+									<IconTile icon={iconOf(each)} />
 									<span className="truncate">{shown}</span>
 								</span>
-								{shown !== item.id && (
+								{shown !== each.id && (
 									<span className="shrink-0 font-mono text-xs text-muted">
-										{item.id}
+										{each.id}
 									</span>
 								)}
 							</button>

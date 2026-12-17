@@ -1,28 +1,34 @@
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	addItem,
 	type Bundle,
 	changeItemId,
+	changeTagId,
 	displayName,
+	type Item,
 	type ItemId,
 	nameAndId,
-	searchItems,
+	searchItemsAndTags,
+	type Tag,
+	type TagId,
 } from "../bundle";
 import { PlusGlyph } from "../glyphs";
 import { IconTile } from "../IconTile";
-import { itemIcon } from "../icon";
+import { type Icon, itemIcon, tagIcon } from "../icon";
 import { fieldClass } from "../styles";
 import type { Edit } from "../url/useBundleInUrl";
 import { ItemPopup } from "./ItemPopup";
 import { startItemDrag } from "./itemDrag";
 import { NewItemPopup } from "./NewItemPopup";
+import { TagPopup } from "./TagPopup";
 
 /**
  * The Items grid in the left panel: a search box, + to add an Item, and a tile
- * per Item, which opens the Item's popup with the Recipes that make it and use
- * it. The search matches an Item's name or ID, ignoring case. A tile can be
- * dragged onto the Targets to add one.
+ * per Item and then per Tag, marked with `#`. An Item's tile opens its popup,
+ * with the Recipes that make it and use it, and a Tag's its own. The search
+ * matches a name or ID, ignoring case. An Item's tile can be dragged onto the
+ * Targets to add one; a Tag's can't, as a Target is always of one Item.
  */
 export function ItemsGrid({
 	bundle,
@@ -37,13 +43,17 @@ export function ItemsGrid({
 	const { t } = useTranslation();
 	const [search, setSearch] = useState("");
 	const [addingItem, setAddingItem] = useState(false);
-	/** The Item whose popup is open, and what the popup says when it opens, if anything. */
-	const [shown, setShown] = useState<{
-		id: ItemId;
-		notice?: string | undefined;
-	} | null>(null);
-	const found = searchItems(bundle.items, search);
-	const openItem = bundle.items.find((item) => item.id === shown?.id);
+	/** The Item or Tag whose popup is open, and what an Item's says when it opens, if anything. */
+	const [shown, setShown] = useState<
+		{ item: ItemId; notice?: string | undefined } | { tag: TagId } | null
+	>(null);
+	const found = searchItemsAndTags(bundle, search);
+	const openItem =
+		shown &&
+		"item" in shown &&
+		bundle.items.find((item) => item.id === shown.item);
+	const openTag =
+		shown && "tag" in shown && bundle.tags.find((tag) => tag.id === shown.tag);
 
 	return (
 		<section aria-labelledby="items-heading" className="space-y-3 p-4">
@@ -74,31 +84,31 @@ export function ItemsGrid({
 			</div>
 			{found.length > 0 && (
 				<ul className="grid grid-cols-3 gap-2">
-					{found.map((item) => (
-						<li key={item.id}>
-							<button
-								type="button"
-								onClick={() => setShown({ id: item.id })}
-								draggable
-								onDragStart={(event) => {
-									startItemDrag(event, item.id);
-									onDragItem(item.id);
-								}}
-								onDragEnd={() => onDragItem(null)}
-								title={nameAndId(item)}
-								aria-label={nameAndId(item)}
-								className="block aspect-square w-full overflow-hidden rounded-md border border-line bg-surface hover:bg-hover"
-							>
-								{/* Fills the tile: Firefox starts dragging a button only from its content. */}
-								<span className="flex size-full flex-col items-center justify-center gap-1 p-1">
-									<IconTile icon={itemIcon(item)} size={32} />
-									<span className="line-clamp-2 text-center text-[11px] leading-tight [overflow-wrap:anywhere]">
-										{displayName(item)}
-									</span>
-								</span>
-							</button>
-						</li>
-					))}
+					{found.map((each) =>
+						"tag" in each ? (
+							<li key={`tag ${each.tag.id}`}>
+								<Tile
+									of={each.tag}
+									icon={tagIcon}
+									onClick={() => setShown({ tag: each.tag.id })}
+								/>
+							</li>
+						) : (
+							<li key={`item ${each.item.id}`}>
+								<Tile
+									of={each.item}
+									icon={itemIcon(each.item)}
+									onClick={() => setShown({ item: each.item.id })}
+									draggable
+									onDragStart={(event) => {
+										startItemDrag(event, each.item.id);
+										onDragItem(each.item.id);
+									}}
+									onDragEnd={() => onDragItem(null)}
+								/>
+							</li>
+						),
+					)}
 				</ul>
 			)}
 			{addingItem && (
@@ -107,11 +117,11 @@ export function ItemsGrid({
 					onAdd={(item) => {
 						edit((bundle) => addItem(bundle, item));
 						setAddingItem(false);
-						setShown({ id: item.id });
+						setShown({ item: item.id });
 					}}
 					onOpenItem={(id, notice) => {
 						setAddingItem(false);
-						setShown({ id, notice });
+						setShown({ item: id, notice });
 					}}
 					onClose={() => setAddingItem(false)}
 				/>
@@ -121,16 +131,59 @@ export function ItemsGrid({
 					item={openItem}
 					bundle={bundle}
 					edit={edit}
-					notice={shown?.notice}
+					notice={shown.notice}
 					onChangeId={(to) => {
 						edit((bundle) => changeItemId(bundle, openItem.id, to));
 						// The ID can apply as the popup closes, when its field loses the
 						// focus; a closed popup stays closed.
-						setShown((shown) => shown && { ...shown, id: to });
+						setShown((shown) =>
+							shown && "item" in shown ? { ...shown, item: to } : shown,
+						);
 					}}
+					onOpenTag={(tag) => setShown({ tag })}
+					onClose={() => setShown(null)}
+				/>
+			)}
+			{openTag && (
+				<TagPopup
+					tag={openTag}
+					bundle={bundle}
+					edit={edit}
+					onChangeId={(to) => {
+						edit((bundle) => changeTagId(bundle, openTag.id, to));
+						setShown((shown) =>
+							shown && "tag" in shown ? { tag: to } : shown,
+						);
+					}}
+					onOpenItem={(item) => setShown({ item })}
 					onClose={() => setShown(null)}
 				/>
 			)}
 		</section>
+	);
+}
+
+/** The square tile of an Item or a Tag: its icon over its name. */
+function Tile({
+	of,
+	icon,
+	...button
+}: { of: Item | Tag; icon: Icon } & ComponentProps<"button">) {
+	return (
+		<button
+			{...button}
+			type="button"
+			title={nameAndId(of)}
+			aria-label={nameAndId(of)}
+			className="block aspect-square w-full overflow-hidden rounded-md border border-line bg-surface hover:bg-hover"
+		>
+			{/* Fills the tile: Firefox starts dragging a button only from its content. */}
+			<span className="flex size-full flex-col items-center justify-center gap-1 p-1">
+				<IconTile icon={icon} size={32} />
+				<span className="line-clamp-2 text-center text-[11px] leading-tight [overflow-wrap:anywhere]">
+					{displayName(of)}
+				</span>
+			</span>
+		</button>
 	);
 }

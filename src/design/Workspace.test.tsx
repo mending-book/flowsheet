@@ -3,7 +3,15 @@ import { I18nextProvider } from "react-i18next";
 import { describe, expect, it } from "vitest";
 import { type Bundle, emptyBundle, emptyFlowsheet } from "../bundle";
 import { createI18n } from "../i18n";
-import { bundleOf, pickaxe, target, woodworking } from "../testing/woodworking";
+import {
+	bundleOf,
+	log,
+	pickaxe,
+	planksTag,
+	stick,
+	target,
+	woodworking,
+} from "../testing/woodworking";
 import { Workspace } from "./Workspace";
 
 /** The workspace as HTML, in English, on a computer or on a phone. */
@@ -76,6 +84,24 @@ describe("Workspace", () => {
 
 		expect(panel).toMatch(
 			/^Wooden Tools Rate per second per minute per hour Targets /,
+		);
+	});
+
+	it("shows the Bundle's Tags after its Items, each marked with #, also one that shares an Item's name", () => {
+		const bundle: Bundle = {
+			...emptyBundle,
+			items: [
+				{ id: log, name: "Oak Log", unit: "pieces" },
+				{ id: stick, name: "Planks", unit: "pieces" },
+			],
+			tags: [
+				planksTag,
+				{ id: "#minecraft:logs", name: "Logs", unit: "pieces", items: [log] },
+			],
+		};
+
+		expect(computerText(bundle).panel).toBe(
+			"Items OL Oak Log Pl Planks # Planks # Logs",
 		);
 	});
 

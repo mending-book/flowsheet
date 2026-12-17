@@ -32,10 +32,13 @@ import {
 	disconnect,
 	type Flowsheet,
 	gatherIngredient,
+	type InputPlace,
 	type ItemId,
 	type MakingPlace,
 	newStream,
 	outputItems,
+	type ProcessIngredient,
+	type ProcessOutput,
 	removeTargetsOf,
 	setOutputStream,
 } from "../bundle";
@@ -46,11 +49,10 @@ import { graphFrameClass } from "../styles";
 import { useItemText } from "../useItemText";
 import { elkInWorker } from "./elk";
 import {
-	GatherChoice,
 	GraphMenu,
+	MakeMenu,
 	type MenuAnchor,
 	NewStreamChoice,
-	RecipeChoices,
 } from "./GraphMenu";
 import {
 	type Drag,
@@ -63,14 +65,15 @@ import {
 } from "./GraphNodes";
 import {
 	dropAt,
-	dropOn,
 	type Graph,
 	type GraphEdge,
 	type GraphNode,
 	type LetGo,
 	nodeAfterEdit,
 	type Port,
+	type PortPlace,
 	placeOf,
+	portsTaking,
 	whatMakes,
 } from "./graph";
 import {
@@ -120,8 +123,9 @@ export interface GraphProps {
  * A menu open over the graph. One makes an Item with a Recipe: where a GATHER
  * tag gathers it, or into the Stream whose pill's left dot was dropped on
  * empty space. The others say what to do with a line from an Ingredient or an
- * Output dropped there. A line dropped on empty space stays drawn while the
- * menu it opened is open.
+ * Output dropped there. Where an Ingredient is a Tag, `picked` is the Item of
+ * it the player picked to make, once they did. A line dropped on empty space
+ * stays drawn while the menu it opened is open.
  */
 type Menu = {
 	at: MenuAnchor;
@@ -129,11 +133,9 @@ type Menu = {
 	/** The line dropped, from its port to where it was dropped, in the frame, if one opened the menu. */
 	line: { from: Point; to: Point } | null;
 } & (
-	| { kind: "make"; input: MakingPlace }
-	| {
-			kind: "ingredient" | "output";
-			place: { process: number; item: ItemId };
-	  }
+	| { kind: "make"; place: InputPlace; picked: ItemId | null }
+	| { kind: "ingredient"; place: ProcessIngredient; picked: ItemId | null }
+	| { kind: "output"; place: ProcessOutput }
 );
 
 const nodeTypes = { box: NodeBox };
@@ -164,7 +166,9 @@ const highlightedWidth = 3.5;
  * pill; and fixes a Process's Runs or a Stream's amount in a popup opened by
  * double-clicking it. A GATHER tag, or a pill's left dot dropped on empty
  * space, offers the Recipes that make its Item there, or a new Recipe written
- * for it in a popup when none makes it. A read-only graph only pans and zooms.
+ * for it in a popup when none makes it; where it gathers a Tag with several
+ * Items, the player first picks which of them to make. A read-only graph only
+ * pans and zooms.
  */
 export function FlowsheetGraph(props: GraphProps) {
 	return (
@@ -332,13 +336,14 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 		height: rect.height,
 	});
 
-	const openMake = (input: MakingPlace, anchor: DOMRect) => {
+	const openMake = (input: InputPlace, anchor: DOMRect) => {
 		const rect = frameRect();
 		if (!rect) return;
 		select(null);
 		setMenu({
 			kind: "make",
-			input,
+			place: input,
+			picked: null,
 			at: {
 				x: anchor.left - rect.left,
 				top: anchor.top - rect.top,
@@ -360,8 +365,8 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 			from,
 			takes: new Map(
 				graph.nodes.flatMap((node) => {
-					const drop = dropOn(graph, from, node.id);
-					return drop ? [[node.id, drop.port] as const] : [];
+					const ports = portsTaking(graph, from, node.id);
+					return ports.length > 0 ? [[node.id, ports] as const] : [];
 				}),
 			),
 		});
@@ -403,11 +408,8 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 		}
 		const start = flowToScreenPosition(state.from);
 		const to = { x: point.clientX - rect.left, y: point.clientY - rect.top };
-		const { item } = place;
 		setMenu({
-			...(place.kind === "stream"
-				? { kind: "make", input: { item, stream: place.stream } }
-				: { kind: place.kind, place: { process: place.process, item } }),
+			...menuFor(place),
 			at: { x: to.x, top: to.y, bottom: to.y },
 			frame: frameSize(rect),
 			line: { from: { x: start.x - rect.left, y: start.y - rect.top }, to },
@@ -423,7 +425,7 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 		const [node, port] = fromSource
 			? [connection.target, connection.targetHandle]
 			: [connection.source, connection.sourceHandle];
-		return dropOn(graph, from, node)?.port === port;
+		return !!port && portsTaking(graph, from, node).includes(port);
 	};
 
 	// A Process card keeps its node when its rows change, as when its Recipe or
@@ -502,9 +504,12 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 	const popupNode = popup === null ? undefined : nodeById.get(popup);
 	const closePopup = () => setPopup(null);
 	const closeNewRecipe = () => setNewRecipeFor(null);
-	/** The Recipe of the Process a line was dragged from onto empty space, which names the menu it opened. */
+	/**
+	 * The Recipe of the Process a line was dragged from onto empty space, which
+	 * names the menu it opened, unless that makes a Tag.
+	 */
 	const draggedFrom =
-		menu && "place" in menu
+		menu?.kind === "ingredient" || menu?.kind === "output"
 			? flowsheet.processes[menu.place.process]
 			: undefined;
 	const draggedRecipe = draggedFrom && recipeAt(bundle, draggedFrom.recipe);
@@ -604,56 +609,46 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 					{/* The menus and popups that edit, which a read-only graph never opens. */}
 					{actions && (
 						<>
-							{menu?.kind === "make" && (
-								<GraphMenu
-									title={t("graph.makeWith", { item: nameOf(menu.input.item) })}
-									at={menu.at}
-									frame={menu.frame}
-									onClose={closeMenu}
-								>
-									<RecipeChoices
-										bundle={bundle}
-										flowsheet={flowsheet}
-										item={menu.input.item}
-										onPick={(recipe) => {
-											closeMenu();
-											actions.expand(menu.input, recipe, {});
-										}}
-										onNew={() => startNewRecipe(menu.input)}
-									/>
-								</GraphMenu>
-							)}
-							{menu?.kind === "ingredient" && (
-								<GraphMenu
-									title={t("graph.ingredientFor", {
-										item: nameOf(menu.place.item),
-										process: draggedRecipe
-											? outputItems(draggedRecipe).map(nameOf).join(" + ")
-											: "",
-									})}
-									at={menu.at}
-									frame={menu.frame}
-									onClose={closeMenu}
-								>
-									<GatherChoice
-										onGather={() => {
+							{/* A line from an Ingredient's row can also gather it, or make it in place of what it draws from. */}
+							{(menu?.kind === "make" || menu?.kind === "ingredient") && (
+								<MakeMenu
+									bundle={bundle}
+									flowsheet={flowsheet}
+									place={menu.place}
+									picked={menu.picked}
+									{...(menu.kind === "ingredient" && {
+										title:
+											"item" in menu.place
+												? t("graph.ingredientFor", {
+														item: nameOf(menu.place),
+														process: draggedRecipe
+															? outputItems(draggedRecipe)
+																	.map(nameOf)
+																	.join(" + ")
+															: "",
+													})
+												: undefined,
+										onGather: () => {
 											closeMenu();
 											actions.reconnect((flowsheet) =>
 												gatherIngredient(bundle.tags, flowsheet, menu.place),
 											);
-										}}
-									/>
-									<RecipeChoices
-										bundle={bundle}
-										flowsheet={flowsheet}
-										item={menu.place.item}
-										onPick={(recipe) => {
-											closeMenu();
-											actions.remake(menu.place, recipe);
-										}}
-										onNew={() => startNewRecipe(menu.place)}
-									/>
-								</GraphMenu>
+										},
+									})}
+									onPickItem={(item) => setMenu({ ...menu, picked: item })}
+									onMake={(item, recipe) => {
+										closeMenu();
+										if (menu.kind === "ingredient") {
+											actions.remake({ ...menu.place, item }, recipe);
+										} else {
+											actions.expand({ ...menu.place, item }, recipe, {});
+										}
+									}}
+									onNew={(item) => startNewRecipe({ ...menu.place, item })}
+									at={menu.at}
+									frame={menu.frame}
+									onClose={closeMenu}
+								/>
 							)}
 							{menu?.kind === "output" && (
 								<GraphMenu
@@ -719,6 +714,22 @@ function GraphView({ graph, bundle, flowsheet, actions }: GraphProps) {
 			</LightingContext>
 		</EditingContext>
 	);
+}
+
+/** The menu that a line from `place` opens when dropped on empty space: a Stream's to make it, or what to do with the line. */
+function menuFor(place: PortPlace) {
+	switch (place.kind) {
+		case "stream": {
+			const { item, stream } = place;
+			return { kind: "make", place: { item, stream }, picked: null } as const;
+		}
+		case "ingredient":
+			return { kind: "ingredient", place: place.of, picked: null } as const;
+		case "output": {
+			const { process, item } = place;
+			return { kind: "output", place: { process, item } } as const;
+		}
+	}
 }
 
 /**
