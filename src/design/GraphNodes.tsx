@@ -13,7 +13,13 @@ import {
 	useContext,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { Bundle, Flowsheet, ItemId, MakingPlace } from "../bundle";
+import {
+	type Bundle,
+	type Flowsheet,
+	type InputPlace,
+	type ItemId,
+	itemsToMake,
+} from "../bundle";
 import { formatAmount } from "../format";
 import type { Fraction } from "../fraction";
 import { BullseyeGlyph, RemoveGlyph } from "../glyphs";
@@ -75,10 +81,10 @@ export const LightingContext = createContext<Lighting>({
 	pinned: null,
 });
 
-/** A line being dragged: the port it comes from, and the port of each node that can take it, by the node's ID. */
+/** A line being dragged: the port it comes from, and the ports that can take it of each node that has any, by the node's ID. */
 export interface Drag {
 	from: Port;
-	takes: Map<string, string>;
+	takes: Map<string, string[]>;
 }
 
 /** The node of the graph of one kind. */
@@ -100,8 +106,8 @@ export interface Editing {
 	drag: Drag | null;
 	/** Removes what is selected, asking first where removing it asks. */
 	removeSelected: () => void;
-	/** Shows the Recipes that make what a GATHER tag gathers at `place`, under the tag, which is at `anchor` on the screen. */
-	openMake: (place: MakingPlace, anchor: DOMRect) => void;
+	/** Shows how to make what a GATHER tag gathers at `place`, under the tag, which is at `anchor` on the screen. */
+	openMake: (place: InputPlace, anchor: DOMRect) => void;
 }
 
 export const EditingContext = createContext<Editing>({
@@ -165,7 +171,7 @@ function ProcessCard({ node, bundle, flowsheet }: BoxProps<"process">) {
 	const { id, index, machine, runs, ingredients, outputs } = node;
 	const opacity = useShown(id);
 	const isSelected = selected === id;
-	const dropPort = drag?.takes.get(id);
+	const dropPorts = drag?.takes.get(id);
 	const runsShort =
 		flowsheet.mode === "rate"
 			? t("graph.runsPer", {
@@ -186,7 +192,7 @@ function ProcessCard({ node, bundle, flowsheet }: BoxProps<"process">) {
 				connectable={editable && takesLines(row)}
 				opacity={opacity}
 			>
-				{dropPort === row.port && (
+				{dropPorts?.includes(row.port) && (
 					<DropRing y={y} side={type === "target" ? "left" : "right"} />
 				)}
 			</PortDot>
@@ -490,7 +496,8 @@ function StreamPill({ node, bundle, flowsheet }: BoxProps<"stream">) {
 	const name = nameOf(item);
 	const height = pillHeight(node);
 	const isSelected = wanted !== null && selected === id;
-	const dropPort = drag?.takes.get(id);
+	/** A pill takes a line at one end only. */
+	const dropPort = drag?.takes.get(id)?.[0];
 	const opacity = useShown(id);
 	const dotsShown: DotsShown =
 		!editable || drag
@@ -653,8 +660,10 @@ function StreamTip({ node, bundle, flowsheet }: BoxProps<"stream">) {
 
 /**
  * What the player gathers: a GATHER tag with the icon of its Item or Tag, and
- * the amount. Clicking it shows the Recipes that make its Item, unless it
- * gathers a Tag or the graph is only read, where it is just a tag.
+ * the amount. A Tag's shows its name too, as every Tag has the same icon.
+ * Clicking it shows the Recipes that make its Item, or first, for a Tag with
+ * several Items, those Items. An empty Tag's, or one in a graph only read, is
+ * just a tag.
  */
 function GatherTag({ node, bundle, flowsheet }: BoxProps<"gather">) {
 	const { t } = useTranslation();
@@ -673,7 +682,15 @@ function GatherTag({ node, bundle, flowsheet }: BoxProps<"gather">) {
 			<span className="text-[9.5px] font-bold tracking-[0.04em] text-gather-ink">
 				{t("graph.gather")}
 			</span>
-			<span className="sr-only">{name}</span>
+			<span
+				className={
+					"tag" in node
+						? "text-[11.5px] whitespace-nowrap text-ink-soft"
+						: "sr-only"
+				}
+			>
+				{name}
+			</span>
 			<span className="ml-auto text-[11.5px] font-bold text-ink">
 				{quantityText(node, amount)}
 			</span>
@@ -681,7 +698,7 @@ function GatherTag({ node, bundle, flowsheet }: BoxProps<"gather">) {
 	);
 	return (
 		<div className="transition-opacity" style={{ opacity }}>
-			{editable && "item" in at ? (
+			{editable && itemsToMake(bundle.tags, flowsheet, at).length > 0 ? (
 				<button
 					type="button"
 					onClick={(event) => {

@@ -827,6 +827,25 @@ export function recipeChoices(bundle: Bundle, item: ItemId): number[] {
 }
 
 /**
+ * The Items the player can make in `flowsheet` for an Ingredient of `of`, or
+ * into a Stream of it: the Item itself, or for a Tag among `tags` any of its
+ * Items, those that have a Stream in the Flowsheet first, each group in the
+ * Tag's order. None for an empty Tag.
+ */
+export function itemsToMake(
+	tags: Tag[],
+	flowsheet: Flowsheet,
+	of: ItemOrTag,
+): ItemId[] {
+	const items = itemsOf(tags, of);
+	const streamed = new Set(flowsheet.streams.map(({ item }) => item));
+	return [
+		...items.filter((item) => streamed.has(item)),
+		...items.filter((item) => !streamed.has(item)),
+	];
+}
+
+/**
  * Makes the Recipe at index `recipe` the Default Recipe of `item`, unless it
  * doesn't make the Item.
  */
@@ -1264,6 +1283,13 @@ export function isFor(draw: Draw, ingredient: ProcessIngredient): boolean {
 	);
 }
 
+/** The Items that will do for an Ingredient of `of`: the Item itself, or every Item of the Tag, in its order. */
+export function itemsOf(tags: Tag[], of: ItemOrTag): ItemId[] {
+	return "tag" in of
+		? (tags.find(({ id }) => id === of.tag)?.items ?? [])
+		: [of.item];
+}
+
 /**
  * Whether `item` can be used for the Ingredient it is for: an Item always for
  * one of itself, but for one of a Tag only while the Tag has it.
@@ -1272,10 +1298,7 @@ function isOfItsTag(
 	tags: Tag[],
 	{ item, tag }: { item: ItemId; tag?: TagId },
 ): boolean {
-	return (
-		tag === undefined ||
-		!!tags.find(({ id }) => id === tag)?.items.includes(item)
-	);
+	return tag === undefined || itemsOf(tags, { tag }).includes(item);
 }
 
 /** The Items `recipe` has as Outputs, each once, in order. */
