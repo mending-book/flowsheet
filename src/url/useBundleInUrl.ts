@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Bundle } from "../bundle";
 import { decodeBundle, encodeBundle } from "./codec";
-import { addressInWorker } from "./inWorker";
-import { addressHref, isSharePath } from "./paths";
 
 export type BundleInUrl =
 	| { status: "opening" }
@@ -32,35 +30,26 @@ export interface UrlWatcher {
 const rewriteInterval = 400;
 
 /**
- * What the URL fragment `fragment` (without the `#`) opens as, a share
- * link's when `shared`: no Bundle at the bare address, else the Bundle it
- * holds, or that it can't be decoded. With it, `address`: the page's fragment
- * for it. For a share link, that is its Bundle as the page writes it
- * (ADR-0015), as reading a share link is slow; for the page's own fragment,
- * the fragment itself. A large Bundle takes most of a second to read from a
- * share link, so that is done in a web worker.
+ * What the URL fragment `fragment` (without the `#`) opens as: no Bundle at
+ * the bare address, else the Bundle it holds, or that it can't be decoded.
  */
-export async function openFragment(
-	fragment: string,
-	shared: boolean,
-): Promise<{ state: BundleInUrl; address: string }> {
-	if (fragment === "") return { state: { status: "none" }, address: "" };
+export async function openFragment(fragment: string): Promise<BundleInUrl> {
+	if (fragment === "") return { status: "none" };
 	try {
-		const address = shared ? await addressInWorker(fragment) : fragment;
-		const bundle = await decodeBundle(address);
-		return { state: { status: "open", bundle, edited: false }, address };
+		const bundle = await decodeBundle(fragment);
+		return { status: "open", bundle, edited: false };
 	} catch (error) {
 		console.error(error);
-		return { state: { status: "undecodable" }, address: fragment };
+		return { status: "undecodable" };
 	}
 }
 
 /**
  * The Bundle in the URL's `#` fragment (ADR-0002). It opens the fragment's
- * Bundle, again whenever the fragment changes. It rewrites the fragment after
- * every edit, and turns a share link that opens into the page's address,
- * replacing the current browser history entry instead of adding one. It tells `watcher` about openings and edits, and when the URL
- * holds no Bundle to open.
+ * Bundle, again whenever the fragment changes, and rewrites the fragment after
+ * every edit, replacing the current browser history entry instead of adding
+ * one. It tells `watcher` about both, and when the URL holds no Bundle to
+ * open.
  */
 export function useBundleInUrl(watcher: UrlWatcher): [BundleInUrl, Edit] {
 	const [state, setState] = useState<BundleInUrl>({ status: "opening" });
@@ -73,19 +62,14 @@ export function useBundleInUrl(watcher: UrlWatcher): [BundleInUrl, Edit] {
 		let latest = 0;
 		const open = async () => {
 			const attempt = ++latest;
-			const shared = isSharePath(location.pathname);
 			const opening = location.hash.slice(1);
 			setState({ status: "opening" });
-			const { state: opened, address } = await openFragment(opening, shared);
+			const opened = await openFragment(opening);
 			if (!active || attempt !== latest) return;
 			setState(opened);
-			// A share link that can't be opened stays, so the player sees it.
-			if (shared && opened.status !== "undecodable") {
-				history.replaceState(history.state, "", addressHref(address));
-			}
 			if (opened.status === "open") {
-				shownFragment.current = address;
-				watcher.opened(address, opened.bundle);
+				shownFragment.current = opening;
+				watcher.opened(opening, opened.bundle);
 			} else {
 				watcher.closed();
 			}
@@ -109,7 +93,7 @@ export function useBundleInUrl(watcher: UrlWatcher): [BundleInUrl, Edit] {
 				try {
 					const rewritten = await encodeBundle(state.bundle);
 					if (!current) return;
-					history.replaceState(history.state, "", addressHref(rewritten));
+					history.replaceState(history.state, "", `#${rewritten}`);
 					lastRewrite.current = performance.now();
 					const previous = shownFragment.current;
 					shownFragment.current = rewritten;

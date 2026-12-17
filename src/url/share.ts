@@ -3,9 +3,18 @@ import { decodeBundle, decodeVersioned, encodeBundle } from "./codec";
 import { decodeShareV1, encodeShareV1 } from "./share/v1";
 
 // Share links, which Copy link writes (ADR-0015): the whole Bundle, about half
-// as long as in the page's address, at their own address (`paths.ts`) and in
-// their own format versions. Writing or reading a large Bundle takes most of
-// a second, so the app does both in a web worker (`inWorker.ts`).
+// as long as in the app's address, at a page of their own (`share/index.html`)
+// and in their own format versions. Writing or reading a large Bundle takes
+// most of a second, so both are done in a web worker (`inWorker.ts`).
+
+/**
+ * The address of the share link with the fragment `fragment`: the page
+ * `share/index.html` under the app's address. Every share link has it,
+ * forever (ADR-0004).
+ */
+export function shareHref(fragment: string): string {
+	return `${import.meta.env.BASE_URL}share/#${fragment}`;
+}
 
 /** The share-link format version Copy link writes. */
 const currentVersion = "1";

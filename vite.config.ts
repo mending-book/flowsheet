@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
@@ -22,8 +23,8 @@ const contentSecurityPolicy = [
 ].join("; ");
 
 /**
- * Puts the policy in a `<meta http-equiv>` tag at the top of the built
- * `index.html`, as GitHub Pages can't send headers. Only the build has it:
+ * Puts the policy in a `<meta http-equiv>` tag at the top of each built page,
+ * as GitHub Pages can't send headers. Only the build has it:
  * Vite's dev server runs inline scripts, which it would block.
  */
 function contentSecurityPolicyTag(): Plugin {
@@ -43,36 +44,20 @@ function contentSecurityPolicyTag(): Plugin {
 	};
 }
 
-/**
- * Copies the built `index.html` to `share/index.html`, where share links open
- * (ADR-0015): GitHub Pages serves a folder's `index.html`, and can't send
- * another path to the app's page. The page loads its scripts by absolute
- * paths, so the copy works there too. The dev server sends every path to it.
- */
-function sharePage(): Plugin {
-	return {
-		name: "share-page",
-		apply: "build",
-		enforce: "post",
-		generateBundle(_, bundle) {
-			const page = bundle["index.html"];
-			if (page?.type !== "asset") {
-				throw new Error("The build has no index.html");
-			}
-			this.emitFile({
-				type: "asset",
-				fileName: "share/index.html",
-				source: page.source,
-			});
-		},
-	};
-}
-
 export default defineConfig(({ command, isPreview }) => ({
 	// GitHub Pages serves the app at https://mending-book.github.io/flowsheet/
 	// (docs/releasing.md). The dev server stays at the root.
 	base: command === "build" || isPreview ? "/flowsheet/" : "/",
-	plugins: [react(), tailwindcss(), contentSecurityPolicyTag(), sharePage()],
+	plugins: [react(), tailwindcss(), contentSecurityPolicyTag()],
+	build: {
+		rolldownOptions: {
+			// The app's page, and the page share links open (ADR-0015).
+			input: [
+				fileURLToPath(new URL("index.html", import.meta.url)),
+				fileURLToPath(new URL("share/index.html", import.meta.url)),
+			],
+		},
+	},
 	test: {
 		// Claude Code session worktrees in .claude/worktrees/ hold whole copies of
 		// the repo; without this, `npm test` also runs their in-progress tests.

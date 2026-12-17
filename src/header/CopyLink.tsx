@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { LinkGlyph } from "../glyphs";
 import { headerButtonClass, headerIconButtonClass } from "../styles";
 import { shareInWorker } from "../url/inWorker";
-import { shareHref } from "../url/paths";
+import { shareHref } from "../url/share";
 
 /** How long, in milliseconds, the note that the link was copied stays. */
 const noteTime = 2500;

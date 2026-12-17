@@ -11,7 +11,6 @@ import { Popup } from "../Popup";
 import { savePreset } from "../preset/savePreset";
 import { buttonClass, primaryButtonClass } from "../styles";
 import { decodeBundle } from "../url/codec";
-import { addressHref } from "../url/paths";
 import { describeRecent } from "./describeRecent";
 import { howLongAgo } from "./howLongAgo";
 import type { RecentEntry, RecentStore } from "./recentBundles";
@@ -124,7 +123,7 @@ function RecentRow({
 					<p className="min-h-6 font-semibold">{title}</p>
 				) : (
 					<a
-						href={addressHref(entry.fragment)}
+						href={`#${entry.fragment}`}
 						onClick={open}
 						// The link covers the whole row, so a click anywhere on it opens the
 						// Bundle; Remove sits above it.
