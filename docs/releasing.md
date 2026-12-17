@@ -2,7 +2,7 @@
 
 The app is served by GitHub Pages at <https://mending-book.github.io/flowsheet/>. The Deploy workflow (`.github/workflows/deploy.yml`) checks, builds and deploys it each time a full GitHub Release is published. Pre-releases and pushes to main don't deploy. Changing a pre-release to a full release deploys it.
 
-To try a build under the `/flowsheet/` path before releasing, run `npm run build`, then `npm run preview`, and open <http://localhost:4173/flowsheet/>.
+To try a build under the `/flowsheet/` path before releasing, run `npm run build`, then `npm run preview`, and open <http://localhost:4321/flowsheet/>. The dev server, `npm run dev`, serves under that path too.
 
 ## Steps only a person can do
 
