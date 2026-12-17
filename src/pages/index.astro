@@ -1,0 +1,10 @@
+---
+// The app, at its address. It runs only in the browser, as it starts from the
+// address bar, the browser's storage, and the player's languages.
+import { AppPage } from "../AppPage";
+import Page from "../layouts/Page.astro";
+---
+
+<Page>
+	<AppPage client:only="react" />
+</Page>

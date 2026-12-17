@@ -6,3 +6,6 @@ coverage/
 
 # What scripts/presets/build.ts makes: never commit it (#120).
 scripts/presets/out/
+
+# What Astro makes for its own types.
+.astro/
