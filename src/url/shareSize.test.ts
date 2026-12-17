@@ -16,17 +16,18 @@ const made = import.meta.glob<string>("../../scripts/presets/out/*.json", {
 const vanilla = made["../../scripts/presets/out/minecraft-1.21.1.json"];
 const create = made["../../scripts/presets/out/create-6.0.11.json"];
 
+// Vitest runs a skipped `describe`'s body too, so the Presets are read in the
+// test, which it doesn't run.
 describe.skipIf(vanilla === undefined || create === undefined)(
 	"a share link to a Bundle started from the vanilla and Create Presets",
 	() => {
-		const presets = [vanilla, create].map((text) => {
-			const read = readPreset(text ?? "");
-			if (!("preset" in read)) throw new Error(read.reason);
-			return read.preset;
-		});
-		const bundle = { ...emptyBundle, ...mergePresets(presets) };
-
 		it("is at most 14,000 characters long, and opens as the same Bundle", async () => {
+			const presets = [vanilla, create].map((text) => {
+				const read = readPreset(text ?? "");
+				if (!("preset" in read)) throw new Error(read.reason);
+				return read.preset;
+			});
+			const bundle = { ...emptyBundle, ...mergePresets(presets) };
 			const fragment = await shareFragment(await encodeBundle(bundle));
 			const link = `https://mending-book.github.io/flowsheet/share/#${fragment}`;
 
