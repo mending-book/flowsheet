@@ -7,6 +7,7 @@ import {
 	expandItem,
 	type Flowsheet,
 	fixProcess,
+	gatherIngredient,
 	type ItemId,
 	type ItemOrTag,
 	isAtIngredient,
@@ -15,6 +16,8 @@ import {
 	removeItemFromTag,
 	removeProcess,
 	replaceRecipe,
+	type Tag,
+	type TagId,
 } from "../bundle";
 import { Fraction } from "../fraction";
 import { solve } from "../solver/solve";
@@ -22,6 +25,7 @@ import {
 	anyPlanks,
 	bundleOf,
 	crafting,
+	type DrawTuple,
 	fills,
 	finishedWoodenTools,
 	log,
@@ -32,6 +36,7 @@ import {
 	pickaxe,
 	pickaxeFlowsheet,
 	planks,
+	planksFromOak,
 	planksTag,
 	process,
 	separateSticks,
@@ -45,6 +50,7 @@ import {
 	woodworking,
 } from "../testing/woodworking";
 import {
+	type Drop,
 	dropAt,
 	dropOn,
 	flowsheetGraph,
@@ -54,6 +60,7 @@ import {
 	nodeAfterEdit,
 	type Port,
 	pillPorts,
+	portsTaking,
 	type Row,
 	whatMakes,
 } from "./graph";
@@ -519,19 +526,19 @@ describe("a line the player can remove", () => {
 	});
 });
 
-/** The port of the row of `item` on the card of the Process at `index`: its Ingredient's or its Output's. */
+/** The port of the row of the Item or Tag with the ID `id` on the card of the Process at `index`: its Ingredient's or its Output's. */
 function rowOf(
 	graph: Graph,
 	index: number,
 	side: "ingredients" | "outputs",
-	item: ItemId,
+	id: ItemId | TagId,
 ): Port {
 	const card = graph.nodes.find(
 		(node) => node.kind === "process" && node.index === index,
 	);
 	if (card?.kind !== "process") throw new Error(`No card ${index}`);
-	const row = card[side].find((row) => "item" in row && row.item === item);
-	if (!row) throw new Error(`No row ${item} on card ${index}`);
+	const row = card[side].find((row) => idOf(row) === id);
+	if (!row) throw new Error(`No row ${id} on card ${index}`);
 	return { node: card.id, port: row.port };
 }
 
@@ -546,17 +553,18 @@ function pillOf(graph: Graph, item: ItemId, stream: number): string {
 }
 
 /**
- * Where a line dragged from `from` can be dropped in `graph`: each end that
- * takes it, as `endAt` reads it, with the side of a pill it would join.
+ * Where a line dragged from `from` can be dropped in `graph`, which lights
+ * up: each end that takes it, as `endAt` reads it, with the side of a pill it
+ * would join.
  */
 function takers(graph: Graph, from: Port): string[] {
 	return graph.nodes
-		.flatMap((node) => {
-			const drop = dropOn(graph, from, node.id);
-			if (!drop) return [];
-			const end = endAt(graph, { node: node.id, port: drop.port });
-			return [node.kind === "stream" ? `${end} (${drop.port})` : end];
-		})
+		.flatMap((node) =>
+			portsTaking(graph, from, node.id).map((port) => {
+				const end = endAt(graph, { node: node.id, port });
+				return node.kind === "stream" ? `${end} (${port})` : end;
+			}),
+		)
 		.sort();
 }
 
@@ -886,6 +894,260 @@ describe("dragging a line", () => {
 	});
 });
 
+describe("dragging a line to or from an Ingredient that is a Tag", () => {
+	/** `bundle` after `drop`, as the player reads its lines between cards and pills. */
+	const linesAfter = (bundle: Bundle, drop: Drop | null) => {
+		if (!drop) throw new Error("Nothing there takes the line");
+		return drawingOf(changeFlowsheet(bundle, 0, drop.change)).lines.filter(
+			(line) => !line.startsWith("gather "),
+		);
+	};
+
+	/** 8 Sticks from any Planks, gathered, beside wanted Oak Planks, Spruce Planks, and Oak Logs. */
+	const sticksGathered = bundleOf(
+		anyPlanks,
+		{
+			targets: [
+				target([stick, 1], 8),
+				target([planks, 1], 1),
+				target([sprucePlanks, 1], 1),
+				target([log, 1], 1),
+			],
+			processes: [fills(sticksFromAny, [stick, 1], [])],
+		},
+		[planksTag],
+	);
+
+	it("from the right dot of a pill of any of the Tag's Items makes the Tag draw from it too", () => {
+		const graph = graphFor(sticksGathered);
+		const spruce = {
+			node: pillOf(graph, sprucePlanks, 1),
+			port: pillPorts.out,
+		};
+
+		expect(takers(graph, spruce)).toEqual([`card ${stick}[${planksTag.id}]`]);
+		expect(
+			takers(graph, { node: pillOf(graph, log, 1), port: pillPorts.out }),
+		).toEqual([]);
+
+		const card = rowOf(graph, 0, "ingredients", planksTag.id).node;
+		expect(linesAfter(sticksGathered, dropOn(graph, spruce, card))).toEqual([
+			`card ${stick}[${stick}] → target ${stick} 1`,
+			`target ${sprucePlanks} 1 → card ${stick}[${planksTag.id}]`,
+		]);
+	});
+
+	it("from the Tag's row onto a pill of any of its Items makes it draw from that one too", () => {
+		const graph = graphFor(sticksGathered);
+		const row = rowOf(graph, 0, "ingredients", planksTag.id);
+
+		expect(takers(graph, row)).toEqual([
+			`target ${planks} 1 (out)`,
+			`target ${sprucePlanks} 1 (out)`,
+		]);
+
+		const oak = dropOn(graph, row, pillOf(graph, planks, 1));
+		expect(linesAfter(sticksGathered, oak)).toContain(
+			`target ${planks} 1 → card ${stick}[${planksTag.id}]`,
+		);
+	});
+
+	const sawmill = "create:sawmill";
+	/**
+	 * 8 Sticks from any Planks, gathered, beside a Process whose Recipe has an
+	 * Output of each Planks, Spruce first, and one of no Planks, all left over.
+	 */
+	const bothSawn = bundleOf(
+		[
+			...anyPlanks,
+			{
+				machine: sawmill,
+				ingredients: [{ item: log, amount: 1 }],
+				outputs: [
+					{ item: log, amount: 1 },
+					{ item: sprucePlanks, amount: 4 },
+					{ item: planks, amount: 4 },
+				],
+			},
+		],
+		{
+			targets: [target([stick, 1], 8)],
+			processes: [
+				fills(sticksFromAny, [stick, 1], []),
+				process(anyPlanks.length, [], []),
+			],
+		},
+		[planksTag],
+	);
+	const sawn = `card ${log} + ${sprucePlanks} + ${planks}`;
+
+	it("from the Tag's row onto a card with several of its Items as Outputs joins the first, or the one whose dot it is dropped on", () => {
+		const graph = graphFor(bothSawn);
+		const row = rowOf(graph, 0, "ingredients", planksTag.id);
+		const oak = rowOf(graph, 1, "outputs", planks);
+
+		expect(takers(graph, row)).toEqual([
+			`${sawn}[${planks}]`,
+			`${sawn}[${sprucePlanks}]`,
+		]);
+		expect(linesAfter(bothSawn, dropOn(graph, row, oak.node))).toEqual([
+			`${sawn}[${log}] → leftover ${log}`,
+			`${sawn}[${planks}] → leftover ${planks}`,
+			`${sawn}[${sprucePlanks}] → pill ${sprucePlanks} 1`,
+			`card ${stick}[${stick}] → target ${stick} 1`,
+			`pill ${sprucePlanks} 1 → card ${stick}[${planksTag.id}]`,
+		]);
+		expect(dropAt(graph, row, { node: oak.node, port: null })?.port).toBe(
+			rowOf(graph, 1, "outputs", sprucePlanks).port,
+		);
+
+		const onDot = dropAt(graph, row, oak);
+		expect(linesAfter(bothSawn, onDot)).toEqual(
+			expect.arrayContaining([
+				`${sawn}[${planks}] → pill ${planks} 1`,
+				`pill ${planks} 1 → card ${stick}[${planksTag.id}]`,
+			]),
+		);
+		// A dot that can't take the line is anywhere else on the card.
+		expect(dropAt(graph, row, rowOf(graph, 1, "outputs", log))?.port).toBe(
+			rowOf(graph, 1, "outputs", sprucePlanks).port,
+		);
+	});
+
+	it("from an Output of any of the Tag's Items makes the Tag draw from the Stream it goes into, or from a new one", () => {
+		const graph = graphFor(bothSawn);
+		const row = rowOf(graph, 0, "ingredients", planksTag.id);
+		const spruce = rowOf(graph, 1, "outputs", sprucePlanks);
+
+		expect(takers(graph, spruce)).toEqual([`card ${stick}[${planksTag.id}]`]);
+		expect(takers(graph, rowOf(graph, 1, "outputs", log))).toEqual([
+			`${sawn}[${log}]`,
+		]);
+
+		const joined = changeFlowsheet(
+			bothSawn,
+			0,
+			dropOn(graph, spruce, row.node)?.change ?? ((same) => same),
+		);
+		expect(drawingOf(joined).lines).toEqual(
+			expect.arrayContaining([
+				`${sawn}[${sprucePlanks}] → pill ${sprucePlanks} 1`,
+				`pill ${sprucePlanks} 1 → card ${stick}[${planksTag.id}]`,
+			]),
+		);
+		expect(dropOn(graphFor(joined), spruce, row.node)).toBeNull();
+	});
+
+	it("takes none of an Item that has left the Tag, and none at all once the Tag is empty", () => {
+		const without = removeItemFromTag(
+			sticksGathered,
+			planksTag.id,
+			sprucePlanks,
+		);
+		const empty = removeItemFromTag(without, planksTag.id, planks);
+		/** What takes a line from the Tag's row, and from the right dot of each Planks' pill. */
+		const taking = (bundle: Bundle) => {
+			const graph = graphFor(bundle);
+			const dotOf = (item: ItemId) => ({
+				node: pillOf(graph, item, 1),
+				port: pillPorts.out,
+			});
+			return [
+				rowOf(graph, 0, "ingredients", planksTag.id),
+				dotOf(planks),
+				dotOf(sprucePlanks),
+			].map((from) => takers(graph, from));
+		};
+
+		expect(taking(without)).toEqual([
+			[`target ${planks} 1 (out)`],
+			[`card ${stick}[${planksTag.id}]`],
+			[],
+		]);
+		expect(taking(empty)).toEqual([[], [], []]);
+	});
+
+	const burnable: Tag = { ...planksTag, id: "#burnable", items: [log, planks] };
+	const crate = "quark:crate";
+	/** A Crate from any Planks, Oak Planks, and anything burnable, with those Planks made from Logs. */
+	const crates = (draws: DrawTuple[]) =>
+		bundleOf(
+			[
+				{
+					machine: "Crafting Table",
+					ingredients: [
+						{ tag: planksTag.id, amount: 2 },
+						{ item: planks, amount: 1 },
+						{ tag: burnable.id, amount: 1 },
+					],
+					outputs: [{ item: crate, amount: 1 }],
+				},
+				crafting([[log, 1]], [[planks, 4]]),
+			],
+			{
+				targets: [target([crate, 1], 1)],
+				processes: [fills(0, [crate, 1], draws), process(1, [], [[planks, 1]])],
+			},
+			[planksTag, burnable],
+		);
+	const own: DrawTuple = [planks, 1];
+	const anyPlank: DrawTuple = [planks, 1, planksTag.id];
+	const anyBurnable: DrawTuple = [planks, 1, burnable.id];
+	/** Where a line of Oak Planks starts: the right dot of their pill, or the Output that goes into it. */
+	const oakPlanksFrom: [string, (graph: Graph) => Port][] = [
+		[
+			"a pill",
+			(graph) => ({ node: pillOf(graph, planks, 1), port: pillPorts.out }),
+		],
+		["an Output", (graph) => rowOf(graph, 1, "outputs", planks)],
+	];
+
+	it.each(oakPlanksFrom)(
+		"from %s onto a card with several rows that take it joins the Item's own row first, then the first Tag's that doesn't draw from its Stream yet",
+		(_, from) => {
+			/** The row a line let go on the Crate's card joins, while the card draws `draws`. */
+			const joins = (draws: DrawTuple[]) => {
+				const graph = graphFor(crates(draws));
+				const { node } = rowOf(graph, 0, "ingredients", planks);
+				const drop = dropAt(graph, from(graph), { node, port: null });
+				return drop && endAt(graph, { node, port: drop.port });
+			};
+
+			expect(joins([])).toBe(`card ${crate}[${planks}]`);
+			expect(joins([own])).toBe(`card ${crate}[${planksTag.id}]`);
+			expect(joins([anyPlank])).toBe(`card ${crate}[${planks}]`);
+			expect(joins([own, anyPlank])).toBe(`card ${crate}[${burnable.id}]`);
+			expect(joins([own, anyPlank, anyBurnable])).toBeNull();
+		},
+	);
+
+	it.each(oakPlanksFrom)(
+		"from %s onto the dot of one of several rows that take it joins that row, and onto the dot of one joined already, the row it would join anywhere else on the card",
+		(_, from) => {
+			const bundle = crates([anyPlank]);
+			const graph = graphFor(bundle);
+			const row = rowOf(graph, 0, "ingredients", burnable.id);
+
+			expect(portsTaking(graph, from(graph), row.node)).toEqual([
+				rowOf(graph, 0, "ingredients", planks).port,
+				row.port,
+			]);
+
+			const drop = dropAt(graph, from(graph), row);
+			expect(
+				linesAfter(bundle, drop).filter((line) => line.startsWith("pill ")),
+			).toEqual([
+				`pill ${planks} 1 → card ${crate}[${burnable.id}]`,
+				`pill ${planks} 1 → card ${crate}[${planksTag.id}]`,
+			]);
+			const joined = rowOf(graph, 0, "ingredients", planksTag.id);
+			expect(dropAt(graph, from(graph), joined)?.port).toBe(
+				rowOf(graph, 0, "ingredients", planks).port,
+			);
+		},
+	);
+});
+
 describe("editing the wooden tools in the graph", () => {
 	/** `bundle` with the Input at the GATHER tag `at` made with the Recipe at `recipe`, as picking it from the tag's popover does. */
 	const make = (bundle: Bundle, at: MakingPlace, recipe: number) =>
@@ -971,6 +1233,53 @@ describe("editing the wooden tools in the graph", () => {
 			`pill ${stick} 1: 4 put in, 1 left over`,
 		);
 		expect(drawingOf(done)).toEqual(drawingOf(finished));
+	});
+
+	it("makes 8 Sticks from any Planks: its gathered Planks from Oak Planks, and then from a pill of Spruce Planks dragged onto its card too", () => {
+		const sticks = make(
+			bundleOf(
+				anyPlanks,
+				{ targets: [target([stick, 1], 8), target([sprucePlanks, 1], 1)] },
+				[planksTag],
+			),
+			{ item: stick, stream: 1 },
+			sticksFromAny,
+		);
+		// Its Planks draw from the Spruce Planks as it is added, so they are gathered first.
+		const gathered = changeFlowsheet(sticks, 0, (flowsheet) =>
+			gatherIngredient(sticks.tags, flowsheet, {
+				process: 0,
+				tag: planksTag.id,
+			}),
+		);
+		const fromOak = make(
+			gathered,
+			{ process: 0, item: planks, tag: planksTag.id },
+			planksFromOak,
+		);
+		const fromBoth = drag(
+			fromOak,
+			rightDotOf(sprucePlanks),
+			(graph) => rowOf(graph, 0, "ingredients", planksTag.id).node,
+		);
+
+		const card = `card ${stick}[${planksTag.id}]`;
+		expect(drawingOf(gathered).nodes).toContain(`gather ${planksTag.id}: 4`);
+		expect(drawingOf(fromOak)).toMatchObject({
+			nodes: expect.arrayContaining([
+				`pill ${planks} 1: 4 put in, 0 left over`,
+			]),
+			lines: expect.arrayContaining([
+				`card ${planks}[${planks}] → pill ${planks} 1`,
+				`pill ${planks} 1 → ${card}`,
+			]),
+		});
+		expect(drawingOf(fromBoth).lines).toEqual(
+			expect.arrayContaining([
+				`pill ${planks} 1 → ${card}`,
+				`target ${sprucePlanks} 1 → ${card}`,
+			]),
+		);
 	});
 
 	it("gathers the sword's 2 Oak Planks at its row once their line is removed, and connects it again when the Oak Planks pill's right dot is dragged back", () => {
