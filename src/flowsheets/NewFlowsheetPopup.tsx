@@ -3,6 +3,7 @@ import {
 	type Ref,
 	useEffect,
 	useId,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -18,11 +19,13 @@ import { CloseGlyph, PlusGlyph } from "../glyphs";
 import { IconTile } from "../IconTile";
 import { itemIcon } from "../icon";
 import { Popup } from "../Popup";
+import type { Preset } from "../preset/preset";
 import { ItemPanel } from "../recipes/ItemDropdown";
 import type { NamedItem } from "../recipes/recipeDraft";
 import {
 	buttonClass,
 	fieldClass,
+	popupLabelClass,
 	primaryButtonClass,
 	problemClass,
 } from "../styles";
@@ -40,36 +43,49 @@ import {
 	flowsheetFromDraft,
 	newTargetItemIds,
 	type TargetDraft,
+	targetsOfItems,
 } from "./flowsheetDraft";
-
-/** A field's label: 13 pixels, semibold, 6 pixels above the field. */
-const labelClass = "mb-1.5 block text-[13px] font-semibold text-ink-soft";
+import { type FieldsChange, PresetFields } from "./PresetFields";
+import { mergeLoaded, type PresetField, presetsReady } from "./presetFields";
 
 /**
  * Sets up a new Flowsheet: its name, its mode, which it keeps (ADR-0007), and
  * its Targets, if any. A Target's Item is one of the Bundle's, or a new Item
  * by the name the player searched for, added on Create. Create stays off while
  * a Target's amount has a problem. It also sets up a new Bundle under that
- * `title`, whose Name field then names the Bundle and not its first Flowsheet.
+ * `title`, whose Name field then names the Bundle and not its first Flowsheet,
+ * and which can start from Presets.
  */
 export function NewFlowsheetPopup({
 	title,
-	items,
+	items = [],
+	withPresets = false,
 	placeholder,
 	onCreate,
 	onClose,
 }: {
 	/** "New Flowsheet", or "New Bundle" for a new Bundle and its first Flowsheet. */
 	title: string;
-	/** The Bundle's Items, to pick Targets from. */
-	items: Item[];
+	/** The Bundle's Items, to pick Targets from. A new Bundle has none. */
+	items?: Item[];
+	/**
+	 * Whether it has the Presets field, as the New Bundle popup does: the URLs
+	 * of Presets to start the Bundle from (ADR-0013). Targets are then picked
+	 * from the Items of the Presets that have loaded, and Create stays off while
+	 * a URL is loading or has a problem.
+	 */
+	withPresets?: boolean;
 	/**
 	 * What the Name field shows while it is empty: what the Flowsheet is called
 	 * while it has no name, such as "Flowsheet 2", or "Untitled Bundle" for a
 	 * new Bundle.
 	 */
 	placeholder: string;
-	onCreate: (created: CreatedFlowsheet) => void;
+	/**
+	 * Creates the Flowsheet; for a new Bundle, with everything in its Presets,
+	 * `fromPresets`, merged (`mergePresets`).
+	 */
+	onCreate: (created: CreatedFlowsheet, fromPresets: Preset) => void;
 	onClose: () => void;
 }) {
 	const { t } = useTranslation();
@@ -77,20 +93,30 @@ export function NewFlowsheetPopup({
 	const nameRef = useRef<HTMLInputElement>(null);
 	const addRef = useRef<HTMLButtonElement>(null);
 	const lastAmountRef = useRef<HTMLInputElement>(null);
-	const [draft, setDraft] = useState<FlowsheetDraft>({
-		name: "",
-		mode: "total",
-		rateUnit: "minute",
-		targets: [],
+	/**
+	 * The Flowsheet as set up so far, and the Presets' fields, kept together so
+	 * that a Preset that goes takes the Targets of its Items in the same change.
+	 */
+	const [form, setForm] = useState<{
+		draft: FlowsheetDraft;
+		fields: PresetField[];
+	}>({
+		draft: { name: "", mode: "total", rateUnit: "minute", targets: [] },
+		fields: [{ key: 0, url: "" }],
 	});
+	const { draft, fields } = form;
 	/** Whether the search list under + Add Target is open. */
 	const [searching, setSearching] = useState(false);
 	/** How many Targets the player has picked, so the newest one's amount gets the focus. */
 	const [picked, setPicked] = useState(0);
 
-	const created = flowsheetFromDraft(items, draft);
+	const fromPresets = useMemo(() => mergeLoaded(fields), [fields]);
+	/** The Items to pick Targets from. */
+	const targetItems = withPresets ? fromPresets.items : items;
+	const created = flowsheetFromDraft(targetItems, draft);
 	const problems = "problems" in created ? created.problems : [];
-	const newItemId = newTargetItemIds(items, draft);
+	const newItemId = newTargetItemIds(targetItems, draft);
+	const canCreate = problems.length === 0 && presetsReady(fields);
 
 	// The popup gives the focus to its first button, ×. The player starts with
 	// the name.
@@ -102,11 +128,25 @@ export function NewFlowsheetPopup({
 		lastAmountRef.current?.select();
 	}, [picked]);
 
+	const setDraft = (change: (draft: FlowsheetDraft) => FlowsheetDraft) =>
+		setForm((form) => ({ ...form, draft: change(form.draft) }));
+
 	const change = (changed: Partial<FlowsheetDraft>) =>
 		setDraft((draft) => ({ ...draft, ...changed }));
 
 	const changeTargets = (change: (targets: TargetDraft[]) => TargetDraft[]) =>
 		setDraft((draft) => ({ ...draft, targets: change(draft.targets) }));
+
+	/** Changes the Presets' fields, and removes the Targets whose Item is in none of them any more. */
+	const changeFields = (change: FieldsChange) =>
+		setForm(({ draft, fields }) => {
+			const changed = change(fields);
+			const { items } = mergeLoaded(changed);
+			return {
+				fields: changed,
+				draft: { ...draft, targets: targetsOfItems(draft.targets, items) },
+			};
+		});
 
 	const pick = (item: NamedItem) => {
 		changeTargets((targets) => [...targets, { item, amount: "1" }]);
@@ -116,14 +156,14 @@ export function NewFlowsheetPopup({
 
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
-		if (!("problems" in created)) onCreate(created);
+		if (canCreate && !("problems" in created)) onCreate(created, fromPresets);
 	};
 
 	return (
 		<Popup title={title} onClose={onClose}>
 			<form onSubmit={submit} noValidate className="space-y-4.5">
 				<div>
-					<label htmlFor={`${id}-name`} className={labelClass}>
+					<label htmlFor={`${id}-name`} className={popupLabelClass}>
 						{t("flowsheets.name")}
 					</label>
 					<input
@@ -135,8 +175,11 @@ export function NewFlowsheetPopup({
 						className={`${fieldClass()} w-full`}
 					/>
 				</div>
+				{withPresets && (
+					<PresetFields fields={fields} onChange={changeFields} />
+				)}
 				<fieldset>
-					<legend className={labelClass}>{t("design.mode")}</legend>
+					<legend className={popupLabelClass}>{t("design.mode")}</legend>
 					<ModeChoice
 						mode={draft.mode}
 						rateUnit={draft.rateUnit}
@@ -145,7 +188,7 @@ export function NewFlowsheetPopup({
 					/>
 				</fieldset>
 				<fieldset>
-					<legend className={labelClass}>{t("design.targets")}</legend>
+					<legend className={popupLabelClass}>{t("design.targets")}</legend>
 					{draft.targets.length > 0 && (
 						<ul className="mb-2">
 							{draft.targets.map((target, index) => (
@@ -154,7 +197,7 @@ export function NewFlowsheetPopup({
 								<li key={index}>
 									<TargetDraftRow
 										target={target}
-										items={items}
+										items={targetItems}
 										newItemId={newItemId}
 										mode={draft.mode}
 										rateUnit={draft.rateUnit}
@@ -196,7 +239,7 @@ export function NewFlowsheetPopup({
 						<div className="mt-2">
 							<ItemPanel
 								id={`${id}-search`}
-								items={items}
+								items={targetItems}
 								chosen={null}
 								newItemId={newItemId}
 								onChoose={pick}
@@ -214,7 +257,7 @@ export function NewFlowsheetPopup({
 					</button>
 					<button
 						type="submit"
-						disabled={problems.length > 0}
+						disabled={!canCreate}
 						className={primaryButtonClass}
 					>
 						{t("flowsheets.create")}
