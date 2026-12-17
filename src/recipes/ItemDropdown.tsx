@@ -13,19 +13,25 @@ import { type Icon, itemIcon, tagIcon } from "../icon";
 import { fieldClass } from "../styles";
 import { useItemText } from "../useItemText";
 import {
+	ingredientChoices,
 	type NamedItem,
 	type NamedTag,
+	namesTag,
 	type RowItem,
 	type RowItemOrTag,
 	searchChoices,
 } from "./recipeDraft";
 
+/** What a row of the Recipe editor can name once the player chooses. */
+type RowChoice = NonNullable<RowItemOrTag>;
+
 /**
- * The Item of a row in the Recipe editor: a field showing the chosen Item,
- * which opens a panel to choose another. The panel is a search box that starts
- * empty, so a chosen Item never filters the list, above every Item. A search
- * that isn't an Item's name or ID offers to add a new Item by that name. An
- * Ingredient row that has a Tag shows it, until the player chooses an Item.
+ * The Item of a row in the Recipe editor, or of an Ingredient row its Item or
+ * Tag: a field showing the chosen one, which opens a panel to choose another.
+ * The panel is a search box that starts empty, so a chosen one never filters
+ * the list, above every Item and, for an Ingredient row, every Tag after them.
+ * A search that isn't the name or ID of any offers to add a new Item by that
+ * name, and for an Ingredient row a new Tag too.
  *
  * Put it in a wrapping flex row: the field fills what the row's other fields
  * leave, and the panel takes a line of its own below them.
@@ -34,7 +40,9 @@ export function ItemDropdown({
 	item,
 	items,
 	tags,
+	withTags,
 	newItemId,
+	newTagId,
 	open,
 	onOpenChange,
 	onChoose,
@@ -42,11 +50,15 @@ export function ItemDropdown({
 	item: RowItemOrTag;
 	items: Item[];
 	tags: Tag[];
+	/** Whether the row can name a Tag, as an Ingredient row can. */
+	withTags: boolean;
 	/** The ID a new Item named `name` gets when the Recipe is saved. */
 	newItemId: (name: string) => ItemId;
+	/** The ID a new Tag named `name` gets when the Recipe is saved. */
+	newTagId: (name: string) => TagId;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-	onChoose: (item: RowItem) => void;
+	onChoose: (item: RowChoice) => void;
 }) {
 	const panelId = useId();
 	const fieldRef = useRef<HTMLButtonElement>(null);
@@ -54,6 +66,10 @@ export function ItemDropdown({
 	const close = () => {
 		onOpenChange(false);
 		fieldRef.current?.focus();
+	};
+	const choose = (chosen: RowChoice) => {
+		onChoose(chosen);
+		close();
 	};
 
 	return (
@@ -71,6 +87,7 @@ export function ItemDropdown({
 					items={items}
 					tags={tags}
 					newItemId={newItemId}
+					newTagId={newTagId}
 				/>
 				<svg
 					viewBox="0 0 16 16"
@@ -85,37 +102,48 @@ export function ItemDropdown({
 					/>
 				</svg>
 			</button>
-			{open && (
-				<ItemPanel
-					id={panelId}
-					items={items}
-					chosen={item && "tag" in item ? null : item}
-					newItemId={newItemId}
-					onChoose={(chosen) => {
-						onChoose(chosen);
-						close();
-					}}
-					onClose={close}
-				/>
-			)}
+			{open &&
+				(withTags ? (
+					<IngredientPanel
+						id={panelId}
+						items={items}
+						tags={tags}
+						chosen={item}
+						newItemId={newItemId}
+						newTagId={newTagId}
+						onChoose={choose}
+						onClose={close}
+					/>
+				) : (
+					<ItemPanel
+						id={panelId}
+						items={items}
+						chosen={namesTag(item) ? null : item}
+						newItemId={newItemId}
+						onChoose={choose}
+						onClose={close}
+					/>
+				))}
 		</>
 	);
 }
 
 /**
  * What the field shows: the Item's or Tag's icon and "Name (ID)", a new Item's
- * name with the icon and the ID it will get, or a prompt to choose.
+ * or Tag's name with the icon and the ID it will get, or a prompt to choose.
  */
 function ChosenItem({
 	item,
 	items,
 	tags,
 	newItemId,
+	newTagId,
 }: {
 	item: RowItemOrTag;
 	items: Item[];
 	tags: Tag[];
 	newItemId: (name: string) => ItemId;
+	newTagId: (name: string) => TagId;
 }) {
 	const { t } = useTranslation();
 	const { nameAndIdOf, iconOf } = useItemText(items, tags);
@@ -127,7 +155,7 @@ function ChosenItem({
 			</span>
 		);
 	}
-	if (!("newName" in item)) {
+	if ("id" in item || "tag" in item) {
 		const of = "tag" in item ? item : item.id;
 		return (
 			<span className="flex min-w-0 flex-1 items-center gap-2">
@@ -136,14 +164,17 @@ function ChosenItem({
 			</span>
 		);
 	}
-	const name = item.newName.trim();
-	const id = newItemId(item.newName);
+	const isTag = "newTag" in item;
+	const name = (isTag ? item.newTag : item.newName).trim();
+	const id = isTag ? newTagId(item.newTag) : newItemId(item.newName);
 	return (
 		<span className="flex min-w-0 flex-1 items-center gap-2">
-			<IconTile icon={itemIcon({ id, name, unit: "pieces" })} />
+			<IconTile
+				icon={isTag ? tagIcon : itemIcon({ id, name, unit: "pieces" })}
+			/>
 			<span className="truncate">{name}</span>
 			<span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent-ink">
-				{t("recipe.newItem")}
+				{isTag ? t("recipe.newTag") : t("recipe.newItem")}
 			</span>
 			<span className="shrink-0 font-mono text-xs text-muted">
 				{t("recipe.idInParentheses", { id })}
@@ -181,13 +212,33 @@ export function ItemPanel({
 	const { t } = useTranslation();
 
 	return (
-		<ChoicePanel
+		<ChoicePanel<NamedItem>
 			id={id}
-			listed={items}
-			except={except}
-			chosen={chosen && "id" in chosen ? chosen.id : null}
-			iconOf={itemIcon}
-			newText={(name) => t("recipe.newItemOf", { name, id: newItemId(name) })}
+			listingFor={(search) => {
+				const { found, offersNew, onEnter } = searchChoices(
+					items,
+					search,
+					except,
+				);
+				const name = search.trim();
+				return {
+					offered: offersNew
+						? [
+								{
+									text: t("recipe.newItemOf", { name, id: newItemId(name) }),
+									choice: { newName: name },
+								},
+							]
+						: [],
+					found: found.map((item) => ({
+						of: item,
+						icon: itemIcon(item),
+						choice: { id: item.id },
+					})),
+					onEnter,
+				};
+			}}
+			chosen={chosen}
 			onChoose={onChoose}
 			onClose={onClose}
 		/>
@@ -212,15 +263,36 @@ export function TagPanel({
 	const { t } = useTranslation();
 
 	return (
-		<ChoicePanel
+		<ChoicePanel<NamedTag>
 			id={id}
-			listed={tags}
-			except={except}
+			listingFor={(search) => {
+				const { found, offersNew, onEnter } = searchChoices(
+					tags,
+					search,
+					except,
+				);
+				const name = search.trim();
+				return {
+					offered: offersNew
+						? [
+								{
+									text: t("tags.newTagOf", {
+										name,
+										id: tagIdFromName(tags, name),
+									}),
+									choice: { newName: name },
+								},
+							]
+						: [],
+					found: found.map((tag) => ({
+						of: tag,
+						icon: tagIcon,
+						choice: { id: tag.id },
+					})),
+					onEnter,
+				};
+			}}
 			chosen={null}
-			iconOf={() => tagIcon}
-			newText={(name) =>
-				t("tags.newTagOf", { name, id: tagIdFromName(tags, name) })
-			}
 			onChoose={onChoose}
 			onClose={onClose}
 		/>
@@ -228,40 +300,114 @@ export function TagPanel({
 }
 
 /**
- * A search box and what it finds of `listed`, with a new one by that name
- * first when the search isn't the name or ID of any (`searchChoices`). What
- * Enter in the search box chooses is highlighted. Escape closes the panel.
+ * The list to choose an Ingredient from: the Bundle's Items, then its Tags,
+ * or a new Item or a new Tag (`ingredientChoices`).
  */
-function ChoicePanel<T extends Item | Tag>({
+function IngredientPanel({
 	id,
-	listed,
-	except,
+	items,
+	tags,
 	chosen,
-	iconOf,
-	newText,
+	newItemId,
+	newTagId,
 	onChoose,
 	onClose,
 }: {
 	id: string;
-	/** The Bundle's Items, or its Tags. */
-	listed: T[];
-	/** The IDs of those the list leaves out. */
-	except: string[] | undefined;
-	/** The ID of the one chosen already, if any. */
-	chosen: string | null;
-	iconOf: (each: T) => Icon;
-	/** What the entry for a new one named `name` says. */
-	newText: (name: string) => string;
-	onChoose: (chosen: { id: string } | { newName: string }) => void;
+	items: Item[];
+	tags: Tag[];
+	/** The Item or Tag chosen already, which the list marks, if any. */
+	chosen: RowItemOrTag;
+	newItemId: (name: string) => ItemId;
+	newTagId: (name: string) => TagId;
+	onChoose: (chosen: RowChoice) => void;
+	onClose: () => void;
+}) {
+	const { t } = useTranslation();
+
+	return (
+		<ChoicePanel<RowChoice>
+			id={id}
+			listingFor={(search) => {
+				const { found, offersNew, onEnter } = ingredientChoices(
+					{ items, tags },
+					search,
+				);
+				const name = search.trim();
+				return {
+					offered: offersNew
+						? [
+								{
+									text: t("recipe.newItemOf", { name, id: newItemId(name) }),
+									choice: { newName: name },
+								},
+								{
+									text: t("tags.newTagOf", { name, id: newTagId(name) }),
+									choice: { newTag: name },
+								},
+							]
+						: [],
+					found: found.map((each) =>
+						"item" in each
+							? {
+									of: each.item,
+									icon: itemIcon(each.item),
+									choice: { id: each.item.id },
+								}
+							: { of: each.tag, icon: tagIcon, choice: { tag: each.tag.id } },
+					),
+					onEnter,
+				};
+			}}
+			chosen={chosen}
+			onChoose={onChoose}
+			onClose={onClose}
+		/>
+	);
+}
+
+/**
+ * What a list to choose from shows for a search: the new ones it offers by
+ * the name searched, what it finds, and what Enter in the search box chooses.
+ * A choice is a small object of what the player picks, such as `{ id }` for
+ * an Item, and the list tells two apart by their JSON.
+ */
+interface Listing<C> {
+	/** The new ones offered, in order, each with what its entry says. */
+	offered: { text: string; choice: C }[];
+	/** The Items or Tags found, in order. */
+	found: { of: Item | Tag; icon: Icon; choice: C }[];
+	onEnter: C | null;
+}
+
+/**
+ * A search box and the list `listingFor` gives for it, the new ones offered
+ * first. What Enter in the search box chooses is highlighted, and so is the
+ * one chosen already among those found. Escape closes the panel.
+ */
+function ChoicePanel<C>({
+	id,
+	listingFor,
+	chosen,
+	onChoose,
+	onClose,
+}: {
+	id: string;
+	listingFor: (search: string) => Listing<C>;
+	/** The one chosen already, if any. */
+	chosen: C | null;
+	onChoose: (chosen: C) => void;
 	onClose: () => void;
 }) {
 	const { t } = useTranslation();
 	const searchRef = useRef<HTMLInputElement>(null);
 	const [search, setSearch] = useState("");
-	const { found, offersNew, onEnter } = searchChoices(listed, search, except);
-	const name = search.trim();
-	const enterClass = (chosenByEnter: boolean) =>
-		chosenByEnter ? "ring-1 ring-inset ring-accent" : "";
+	const { offered, found, onEnter } = listingFor(search);
+	const keyOf = (choice: C) => JSON.stringify(choice);
+	const enterKey = onEnter === null ? null : keyOf(onEnter);
+	const chosenKey = chosen === null ? null : keyOf(chosen);
+	const enterClass = (key: string) =>
+		key === enterKey ? "ring-1 ring-inset ring-accent" : "";
 
 	useEffect(() => searchRef.current?.focus(), []);
 
@@ -279,7 +425,7 @@ function ChoicePanel<T extends Item | Tag>({
 					if (event.key === "Enter") {
 						// Choosing, not saving the Recipe.
 						event.preventDefault();
-						if (onEnter) onChoose(onEnter);
+						if (onEnter !== null) onChoose(onEnter);
 					}
 					if (event.key === "Escape") {
 						event.preventDefault();
@@ -294,35 +440,39 @@ function ChoicePanel<T extends Item | Tag>({
 				className={`${fieldClass()} w-full`}
 			/>
 			<ul className="mt-1 min-h-0 flex-1 overflow-y-auto">
-				{offersNew && (
-					<li>
-						<button
-							type="button"
-							onClick={() => onChoose({ newName: name })}
-							className={`${entryClass} ${enterClass(onEnter !== null && "newName" in onEnter)} font-medium text-accent-ink`}
-						>
-							{newText(name)}
-						</button>
-					</li>
-				)}
-				{found.map((each) => {
-					const shown = displayName(each);
-					const isChosen = chosen === each.id;
+				{offered.map(({ text, choice }) => {
+					const key = keyOf(choice);
 					return (
-						<li key={each.id}>
+						<li key={key}>
 							<button
 								type="button"
-								onClick={() => onChoose({ id: each.id })}
+								onClick={() => onChoose(choice)}
+								className={`${entryClass} ${enterClass(key)} font-medium text-accent-ink`}
+							>
+								{text}
+							</button>
+						</li>
+					);
+				})}
+				{found.map(({ of, icon, choice }) => {
+					const key = keyOf(choice);
+					const shown = displayName(of);
+					const isChosen = key === chosenKey;
+					return (
+						<li key={key}>
+							<button
+								type="button"
+								onClick={() => onChoose(choice)}
 								aria-current={isChosen || undefined}
-								className={`${entryClass} ${enterClass(onEnter !== null && "id" in onEnter && onEnter.id === each.id)} ${isChosen ? "bg-accent-soft font-medium" : ""}`}
+								className={`${entryClass} ${enterClass(key)} ${isChosen ? "bg-accent-soft font-medium" : ""}`}
 							>
 								<span className="flex min-w-0 items-center gap-2">
-									<IconTile icon={iconOf(each)} />
+									<IconTile icon={icon} />
 									<span className="truncate">{shown}</span>
 								</span>
-								{shown !== each.id && (
+								{shown !== of.id && (
 									<span className="shrink-0 font-mono text-xs text-muted">
-										{each.id}
+										{of.id}
 									</span>
 								)}
 							</button>

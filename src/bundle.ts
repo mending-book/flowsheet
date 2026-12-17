@@ -559,7 +559,7 @@ export function itemIdProblem(
  * followed by `_2`, `_3`, and so on when one of `items` has that ID already.
  * Empty when the name is.
  */
-export function idFromName(items: Item[], name: string): ItemId {
+export function idFromName(items: Pick<Item, "id">[], name: string): ItemId {
 	const made = idText(name);
 	return made === "" ? "" : unusedId(items, made);
 }
@@ -689,7 +689,7 @@ export function tagIdProblem(
  * for Oak Logs. When that is a Tag's ID already, as for a name such as
  * `#minecraft:logs`, it gets no second `#`. Empty when the name is.
  */
-export function tagIdFromName(tags: Tag[], name: string): TagId {
+export function tagIdFromName(tags: Pick<Tag, "id">[], name: string): TagId {
 	const made = idText(name);
 	if (made === "") return "";
 	return unusedId(tags, isTagId(made) ? made : `#${made}`);
@@ -1250,25 +1250,26 @@ export function remakeIngredient(
 export type MakingPlace = Stream | IngredientItem;
 
 /**
- * Adds `recipe` as the Bundle's last Recipe, with the Items new to the Bundle
- * that it names (`newItems`).
+ * Adds the Items and the Tags new to the Bundle that a Recipe the player
+ * wrote names (`addItem`, `addTag`). Add them before the Recipe, which would
+ * otherwise list them without names.
  */
-function addRecipeWithItems(
+export function addNewItemsAndTags(
 	bundle: Bundle,
-	recipe: Recipe,
 	newItems: NewItem[],
+	newTags: NewTag[],
 ): Bundle {
-	return addRecipe(newItems.reduce(addItem, bundle), recipe);
+	return newTags.reduce(addTag, newItems.reduce(addItem, bundle));
 }
 
 /**
  * Adds `recipe`, which the player wrote to make the Item at `place` in the
- * Flowsheet at `index`, with the new Items it names (`addRecipeWithItems`),
- * and makes the Item with it there, as when the player picks a Recipe that
- * makes it: into the Stream `place` (`expandItem`), or at the Ingredient
- * `place` in place of the Streams it draws from, if any
- * (`remakeIngredient`). When `recipe` doesn't make the Item, it is only
- * added.
+ * Flowsheet at `index`, as the Bundle's last Recipe with the new Items and
+ * Tags it names (`addNewItemsAndTags`), and makes the Item with it there, as
+ * when the player picks a Recipe that makes it: into the Stream `place`
+ * (`expandItem`), or at the Ingredient `place` in place of the Streams it
+ * draws from, if any (`remakeIngredient`). When `recipe` doesn't make the
+ * Item, it is only added.
  */
 export function makeWithNewRecipe(
 	bundle: Bundle,
@@ -1276,8 +1277,12 @@ export function makeWithNewRecipe(
 	place: MakingPlace,
 	recipe: Recipe,
 	newItems: NewItem[],
+	newTags: NewTag[] = [],
 ): Bundle {
-	const added = addRecipeWithItems(bundle, recipe, newItems);
+	const added = addRecipe(
+		addNewItemsAndTags(bundle, newItems, newTags),
+		recipe,
+	);
 	const newRecipe = added.recipes.length - 1;
 	return isAtIngredient(place)
 		? remakeIngredient(added, index, place, newRecipe)
