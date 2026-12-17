@@ -1,6 +1,6 @@
 import { type Coder, squash, stretch } from "./coder";
 
-// The model of version 2's mode for links (ADR-0015): several small models each
+// The model of share-link format version 1 (ADR-0015): several small models each
 // guess the next bit from something different, a context, and their guesses
 // are mixed, with weights that learn as it goes. The writer and the reader run
 // this same code, so they make the same guesses. Every number here is part of

@@ -8,10 +8,10 @@ import {
 	woodworking,
 } from "../../testing/woodworking";
 import { toBase64Url } from "../bytes";
-import { DecodeError, decodeBundle } from "../codec";
-import { Encoder } from "./coder";
-import { encodeV2Mixing } from "./mixing";
-import { Model } from "./model";
+import { DecodeError } from "../codec";
+import { decodeShared, encodeShared } from "../share";
+import { Encoder } from "./v1/coder";
+import { Model } from "./v1/model";
 
 /** Whole numbers from 0 up to `below`, the same each run. */
 function numbers(seed: number, below: number): () => number {
@@ -22,11 +22,11 @@ function numbers(seed: number, below: number): () => number {
 	};
 }
 
-describe("version 2's mode for links", () => {
+describe("share-link format version 1", () => {
 	it("opens as the Bundle it was written from", async () => {
 		const bundle = bundleOf(woodworking, pickaxeFlowsheet);
 
-		expect(await decodeBundle(`2.m${encodeV2Mixing(bundle)}`)).toEqual(bundle);
+		expect(await decodeShared(encodeShared(bundle))).toEqual(bundle);
 	});
 
 	it("keeps IDs and names in any language", async () => {
@@ -50,13 +50,11 @@ describe("version 2's mode for links", () => {
 			],
 		};
 
-		expect(await decodeBundle(`2.m${encodeV2Mixing(bundle)}`)).toEqual(bundle);
+		expect(await decodeShared(encodeShared(bundle))).toEqual(bundle);
 	});
 
-	it("starts with its format version and mode, followed by URL-safe text", () => {
-		expect(`2.m${encodeV2Mixing(smeltery(20))}`).toMatch(
-			/^2\.m[A-Za-z0-9_-]+$/,
-		);
+	it("starts with its format version, followed by URL-safe text", () => {
+		expect(encodeShared(smeltery(20))).toMatch(/^1\.[A-Za-z0-9_-]+$/);
 	});
 
 	it("can't be opened with a Target of 0, which the app never makes", async () => {
@@ -71,25 +69,23 @@ describe("version 2's mode for links", () => {
 			],
 		};
 
-		await expect(decodeBundle(`2.m${encodeV2Mixing(zero)}`)).rejects.toThrow(
-			DecodeError,
-		);
+		await expect(decodeShared(encodeShared(zero))).rejects.toThrow(DecodeError);
 	});
 });
 
-describe("a link in the mode for links that was cut off or changed", () => {
-	const fragment = `2.m${encodeV2Mixing(smeltery(30))}`;
+describe("a share link that was cut off or changed", () => {
+	const fragment = encodeShared(smeltery(30));
 
 	it("can't be opened, wherever it was cut off", async () => {
 		for (let length = 2; length < fragment.length; length++) {
-			await expect(decodeBundle(fragment.slice(0, length))).rejects.toThrow(
+			await expect(decodeShared(fragment.slice(0, length))).rejects.toThrow(
 				DecodeError,
 			);
 		}
 	});
 
 	it("can't be opened with anything after it", async () => {
-		await expect(decodeBundle(`${fragment}AAAA`)).rejects.toThrow(DecodeError);
+		await expect(decodeShared(`${fragment}AAAA`)).rejects.toThrow(DecodeError);
 	});
 
 	it("can't be opened with any one of its characters changed", async () => {
@@ -102,7 +98,7 @@ describe("a link in the mode for links that was cut off or changed", () => {
 			let changed = old;
 			while (changed === old) changed = characters[next()] ?? "";
 			await expect(
-				decodeBundle(fragment.slice(0, at) + changed + fragment.slice(at + 1)),
+				decodeShared(fragment.slice(0, at) + changed + fragment.slice(at + 1)),
 			).rejects.toThrow(DecodeError);
 		}
 	});
@@ -111,7 +107,7 @@ describe("a link in the mode for links that was cut off or changed", () => {
 		const next = numbers(7, 256);
 		for (let link = 0; link < 200; link++) {
 			const bytes = Uint8Array.from({ length: 1 + (link % 50) * 20 }, next);
-			await expect(decodeBundle(`2.m${toBase64Url(bytes)}`)).rejects.toThrow(
+			await expect(decodeShared(`1.${toBase64Url(bytes)}`)).rejects.toThrow(
 				DecodeError,
 			);
 		}
@@ -120,8 +116,8 @@ describe("a link in the mode for links that was cut off or changed", () => {
 	it("stops at once on a count it couldn't hold, such as a billion Items", async () => {
 		const encoder = new Encoder();
 		new Model(encoder).number("n", [0], 1_000_000_000);
-		const fragment = `2.m${toBase64Url(encoder.end())}`;
+		const fragment = `1.${toBase64Url(encoder.end())}`;
 
-		await expect(decodeBundle(fragment)).rejects.toThrow(DecodeError);
+		await expect(decodeShared(fragment)).rejects.toThrow(DecodeError);
 	});
 });

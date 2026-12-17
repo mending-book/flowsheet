@@ -6,7 +6,7 @@ Before pushing, run `npm run check`: type check, lint, tests, and build, the sam
 
 ## URL format
 
-The app writes URL format version 2 and reads every version. Version 2 has two modes (ADR-0015): the address bar's, fast, and Copy link's, short. Version 1 is frozen: every URL the app wrote keeps opening (ADR-0004). The first release that has version 2 freezes it too, both modes. Before changing the Bundle types in `src/bundle.ts` or anything in `src/url/`, read the rules at the top of each `src/url/v*Samples.test.ts`.
+The app writes URL format version 2 and reads every version. Copy link writes share links, at `share/` under the app's address, in their own format versions, now 1 (ADR-0015). Version 1 is frozen: every URL the app wrote keeps opening (ADR-0004). The first release that has version 2 and share links freezes them too. Before changing the Bundle types in `src/bundle.ts` or anything in `src/url/`, read the rules at the top of `src/url/v1Samples.test.ts`, `src/url/v2Samples.test.ts`, and `src/url/share/v1Samples.test.ts`.
 
 ## Agent skills
 

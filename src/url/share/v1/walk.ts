@@ -17,10 +17,10 @@ import {
 	streamKey,
 	type Tag,
 	type Target,
-} from "../../bundle";
-import { Fraction } from "../../fraction";
-// The name made from an ID is part of both modes of version 2.
-import { nameFromId } from "../v2";
+} from "../../../bundle";
+import { Fraction } from "../../../fraction";
+// The name made from an ID is part of this format and of URL format version 2.
+import { nameFromId } from "../../v2";
 import type { Context, Model } from "./model";
 import {
 	codeText,
@@ -34,11 +34,11 @@ import {
 	swap,
 } from "./texts";
 
-// The walk through a Bundle that version 2's mode for links (ADR-0015) codes. The
+// The walk through a Bundle that share-link format version 1 (ADR-0015) codes. The
 // writer walks the Bundle it is given, and the reader the one it reads, with
 // the same code, so they can't come apart: each value is coded from the
 // values before it, given when writing and undefined when reading. Every
-// context, order, and number here is part of the mode.
+// context, order, and number here is part of the format.
 
 /** What the walk keeps of a coded Recipe to guess later ones from. */
 interface Coded {

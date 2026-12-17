@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { LinkGlyph } from "../glyphs";
 import { headerButtonClass, headerIconButtonClass } from "../styles";
-import { linkInWorker } from "../url/inWorker";
+import { shareInWorker } from "../url/inWorker";
+import { shareHref } from "../url/paths";
 
 /** How long, in milliseconds, the note that the link was copied stays. */
 const noteTime = 2500;
@@ -11,19 +12,21 @@ const noteTime = 2500;
 const fadeTime = 500;
 
 /**
- * The page's URL with the Bundle in the address bar written as Copy link
- * writes it, in the mode made for links (ADR-0015); or the URL as
- * it is, where that can't be made.
+ * The link Copy link copies: a share link to the open Bundle (ADR-0015), or
+ * the page's URL where that is shorter, as for a small Bundle, or where the
+ * share link can't be made.
  */
 async function shortLink(): Promise<string> {
-	const url = new URL(location.href);
-	if (url.hash === "") return url.href;
+	const page = new URL(location.href);
+	if (page.hash === "") return page.href;
 	try {
-		url.hash = await linkInWorker(url.hash.slice(1));
+		const fragment = await shareInWorker(page.hash.slice(1));
+		const shared = new URL(shareHref(fragment), page).href;
+		return shared.length < page.href.length ? shared : page.href;
 	} catch (error) {
 		console.error(error);
+		return page.href;
 	}
-	return url.href;
 }
 
 /**

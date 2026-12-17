@@ -1,13 +1,14 @@
-import { DecodeError, isInLinkMode, linkTasks } from "./codec";
-import type { LinkAnswer, LinkTask } from "./linkWorker";
+import { DecodeError } from "./codec";
+import { shareTasks } from "./share";
+import type { ShareAnswer, ShareTask } from "./shareWorker";
 
-// Writes and reads links in a web worker (`linkWorker.ts`), so the page stays
-// responsive while it takes most of a second for a large Bundle. The worker
-// starts on first use. Where there is no worker, as in tests, or it can't
-// start, such as on a page left open across a new release, the work is done
-// here instead.
+// Writes and reads share links in a web worker (`shareWorker.ts`), so the page
+// stays responsive while it takes most of a second for a large Bundle. The
+// worker starts on first use. Where there is no worker, as in tests, or it
+// can't start, such as on a page left open across a new release, the work is
+// done here instead.
 
-type Task = LinkTask["task"];
+type Task = ShareTask["task"];
 
 let worker: Worker | undefined;
 /** Whether a worker failed to start, after which the work is done here. */
@@ -24,24 +25,23 @@ const waiting = new Map<
 >();
 
 /**
- * The URL fragment Copy link copies for the Bundle in the address bar's
- * fragment `address`, as `linkFragment` makes it.
+ * The fragment of the share link Copy link copies for the Bundle in the
+ * page's fragment `address`, as `shareFragment` makes it.
  */
-export function linkInWorker(address: string): Promise<string> {
-	return run("link", address);
+export function shareInWorker(address: string): Promise<string> {
+	return run("share", address);
 }
 
 /**
- * The URL fragment the address bar shows once the link fragment `link` is
- * open, as `addressFragment` makes it. Only a link in the mode made for links
- * needs the worker.
+ * The page's fragment for the Bundle in the share link's fragment `shared`,
+ * as `addressFragment` makes it.
  */
-export function addressInWorker(link: string): Promise<string> {
-	return isInLinkMode(link) ? run("address", link) : Promise.resolve(link);
+export function addressInWorker(shared: string): Promise<string> {
+	return run("address", shared);
 }
 
 function runHere(task: Task, fragment: string): Promise<string> {
-	return linkTasks[task](fragment);
+	return shareTasks[task](fragment);
 }
 
 function run(task: Task, fragment: string): Promise<string> {
@@ -50,15 +50,15 @@ function run(task: Task, fragment: string): Promise<string> {
 	const id = nextId++;
 	return new Promise((resolve, reject) => {
 		waiting.set(id, { task, fragment, resolve, reject });
-		worker?.postMessage({ id, task, fragment } satisfies LinkTask);
+		worker?.postMessage({ id, task, fragment } satisfies ShareTask);
 	});
 }
 
 function startWorker(): Worker {
-	const started = new Worker(new URL("./linkWorker.ts", import.meta.url), {
+	const started = new Worker(new URL("./shareWorker.ts", import.meta.url), {
 		type: "module",
 	});
-	started.addEventListener("message", ({ data }: MessageEvent<LinkAnswer>) => {
+	started.addEventListener("message", ({ data }: MessageEvent<ShareAnswer>) => {
 		const task = waiting.get(data.id);
 		waiting.delete(data.id);
 		if (!task) return;
@@ -67,7 +67,7 @@ function startWorker(): Worker {
 	});
 	// A worker whose script can't load never answers: do its tasks here.
 	started.addEventListener("error", (event) => {
-		console.error("The link worker failed", event);
+		console.error("The share worker failed", event);
 		started.terminate();
 		failed = true;
 		worker = undefined;

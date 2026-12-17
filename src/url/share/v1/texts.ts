@@ -1,6 +1,6 @@
 import type { Context, Model } from "./model";
 
-// How version 2's mode for links (ADR-0015) codes text: one character at a time,
+// How share-link format version 1 (ADR-0015) codes text: one character at a time,
 // each a symbol of 7 bits guessed from the characters before it, and for IDs
 // also from the IDs before it. Every number and every order here is part of
 // the format.

@@ -1,31 +1,21 @@
 import { describe, expect, it } from "vitest";
-import type { Bundle, Item, Recipe, Tag } from "../bundle";
+import type { Bundle } from "../bundle";
 import { Fraction } from "../fraction";
 import { decodeBundle } from "./codec";
 
-// Samples of URL format version 2 (ADR-0004, ADR-0015), in both its modes:
-// `d`, which the address bar holds, and `m`, which Copy link writes.
+// Samples of URL format version 2 (ADR-0004, ADR-0015).
 //
 // Each fragment is literal text the app wrote, and the Bundle beside it is
-// what the fragment opens as. The first release that has version 2 freezes it,
-// both modes, with every number in the model of the mode for links. Before
-// that release, the format can change in place, and the fragments here with
-// it: update this note when the release is out. From then on:
+// what the fragment opens as. The first release that has version 2 freezes it.
+// Before that release, the format can change in place, and the fragments here
+// with it: update this note when the release is out. From then on:
 //
-// - Never change or remove a fragment here. In the mode for links, one bit
-//   read differently ruins everything after it, so any change to its model
-//   (`v2/`), however small, breaks these fragments. The same goes for
-//   `nameFromId` in `v2.ts`, which both modes share.
+// - Never change or remove a fragment here.
 // - When the internal representation of a Bundle changes, update the
-//   version-2 decoders (`v2.ts`, `v2/`) only where they build the Bundle, and
-//   the expected Bundles here, so the same fragments open as the same Bundles
-//   in the new representation.
+//   version-2 decoder (`v2.ts`) and the expected Bundles here, so the same
+//   fragments open as the same Bundles in the new representation.
 // - When the format itself changes, write it as a new format version with its
 //   own decoder and its own samples, as `v1Samples.test.ts` says.
-//
-// These samples must open the same in every browser, as they do in Node: the
-// mode for links uses only arithmetic that every browser does alike
-// (`v2/coder.ts`).
 
 const oakLog = "minecraft:oak_log";
 const spruceLog = "minecraft:spruce_log";
@@ -59,140 +49,7 @@ function fraction(text: string): Fraction {
 	return parsed;
 }
 
-/**
- * A Bundle like the start of the vanilla Preset, sorted as `scripts/presets/`
- * sorts it, so that the model guesses by analogy: Items of seven woods, the
- * same Recipes for each, Tags alike, a Machine with a Chance Output, an Item
- * whose ID isn't in Latin letters, a Default Recipe, and a Flowsheet.
- */
-function woods(): Bundle {
-	const kinds = ["acacia", "birch", "cherry", "dark_oak", "jungle", "oak"];
-	/** What each wood's Planks make: how many Planks, and how many it makes. */
-	const shapes: [shape: string, planks: number, makes: number][] = [
-		["button", 1, 1],
-		["door", 6, 3],
-		["fence", 4, 3],
-		["pressure_plate", 2, 1],
-		["slab", 3, 6],
-		["stairs", 6, 4],
-		["trapdoor", 6, 2],
-	];
-	const id = (name: string) => `minecraft:${name}`;
-	const ids = [
-		...kinds.flatMap((kind) =>
-			["log", "planks", ...shapes.map(([shape]) => shape)].map((shape) =>
-				id(`${kind}_${shape}`),
-			),
-		),
-		id("stick"),
-		"나무:톱밥",
-	].sort();
-	const items: Item[] = ids.map((itemId) => ({
-		id: itemId,
-		name: itemId === "나무:톱밥" ? "톱밥" : nameOf(itemId),
-		unit: "pieces",
-	}));
-	const tags: Tag[] = [
-		{
-			id: "#minecraft:logs",
-			name: "Logs",
-			unit: "pieces",
-			items: kinds.map((kind) => id(`${kind}_log`)),
-		},
-		{
-			id: "#minecraft:planks",
-			name: "Planks",
-			unit: "pieces",
-			items: kinds.map((kind) => id(`${kind}_planks`)),
-		},
-		{
-			id: "#minecraft:wooden_slabs",
-			name: "Wooden Slabs",
-			unit: "pieces",
-			items: kinds.map((kind) => id(`${kind}_slab`)),
-		},
-	];
-	const crafting: Recipe[] = [
-		...kinds.flatMap((kind): Recipe[] => [
-			{
-				machine: "Crafting Table",
-				ingredients: [{ item: id(`${kind}_log`), amount: 1 }],
-				outputs: [{ item: id(`${kind}_planks`), amount: 4 }],
-			},
-			...shapes.map(
-				([shape, planks, makes]): Recipe => ({
-					machine: "Crafting Table",
-					ingredients: [
-						{ item: id(`${kind}_planks`), amount: planks },
-						...(shape === "fence" ? [{ item: id("stick"), amount: 2 }] : []),
-					],
-					outputs: [{ item: id(`${kind}_${shape}`), amount: makes }],
-				}),
-			),
-		]),
-		{
-			machine: "Crafting Table",
-			ingredients: [{ tag: "#minecraft:planks", amount: 2 }],
-			outputs: [{ item: id("stick"), amount: 4 }],
-		},
-	];
-	const sawing = kinds.map(
-		(kind): Recipe => ({
-			machine: "Cutting",
-			ingredients: [{ item: id(`${kind}_log`), amount: 1 }],
-			outputs: [
-				{ item: id(`${kind}_planks`), amount: 6 },
-				{ item: "나무:톱밥", amount: 1, chance: 12.5 },
-			],
-		}),
-	);
-	const recipes = [...crafting, ...sawing];
-	const oakPlanks = id("oak_planks");
-	const oakStairs = id("oak_stairs");
-	const sawOak = recipes.findIndex(
-		(recipe) =>
-			recipe.machine === "Cutting" && recipe.outputs[0]?.item === oakPlanks,
-	);
-	const makeStairs = recipes.findIndex(
-		(recipe) => recipe.outputs[0]?.item === oakStairs,
-	);
-	return {
-		name: "Woodworking",
-		items: items.map((item) =>
-			item.id === oakPlanks ? { ...item, chosenRecipe: sawOak } : item,
-		),
-		tags,
-		recipes,
-		flowsheets: [
-			{
-				name: "Stairs",
-				mode: "rate",
-				rateUnit: "minute",
-				streams: [
-					{ item: oakStairs, stream: 1 },
-					{ item: oakPlanks, stream: 1 },
-				],
-				targets: [{ item: oakStairs, stream: 1, amount: fraction("8") }],
-				processes: [{ recipe: makeStairs }, { recipe: sawOak }],
-				draws: [{ process: 0, item: oakPlanks, stream: 1 }],
-				puts: [
-					{ process: 0, item: oakStairs, stream: 1 },
-					{ process: 1, item: oakPlanks, stream: 1 },
-				],
-			},
-		],
-	};
-}
-
-/** The name made from a Minecraft ID, such as "Oak Planks". */
-function nameOf(id: string): string {
-	return (id.split(":").at(-1) ?? "")
-		.split("_")
-		.map((word) => (word[0] ?? "").toUpperCase() + word.slice(1))
-		.join(" ");
-}
-
-const samples: { title: string; fragments: string[]; bundle: Bundle }[] = [
+const samples: { title: string; fragment: string; bundle: Bundle }[] = [
 	// A named Bundle with Tags: two whose names can be made from their IDs, one
 	// of which no Recipe uses, one without a name and without Items, and one
 	// named in Korean and counted in mB. An Ingredient that is a Tag and
@@ -202,10 +59,8 @@ const samples: { title: string; fragments: string[]; bundle: Bundle }[] = [
 	// carry nothing. Separate Streams of one Item, and an empty Flowsheet.
 	{
 		title: "Any planks",
-		fragments: [
-			"2.dbY69TsMwFEbvtZ0g9Smiy-qhUhEDG_ACSCAxVFXkhLSN6iaVk6piQ2xIHcoEUxcGFoYODDwTCe-AbPpL68Xyufc7n9t0nt0HI62yQUGyTcM0S2KjuuVZrgahznskt1gxMuM42cNRauJ-uJL8cxzAS82hSZnGg123MibRe9ZCq4g6sk2XFqVZL7hRkU5I0pVJ4rRI8yy4VpNhqrVbO97E17VbTOe9Iiz7qgyjscl2Z5M8v0sy1-hS3XHy56zns3r-XD2-Vh-fwc90Vs9nJOnWrQfrf9cvi-ptagM2c-Gw9ZCk6v2pmj58fy2crkWSWs0mSTo9oU4HBAACInK0BwCQAxMM0UfW4EwI4VsKgAwAGGwdBrgeIGeAPuOIDXt7vudzTxxZK0O-CnBAhqu4KxTcY2DLBSDjAhhyD3CzAegtX78",
-			"2.mHJs0APk8KsTSPlZX_b8nsuzN0aLD_JJhzu7OrrCN9Cc9pumy456Q3AO_BOZLITJUoJOd3Dc7_IcaHm46XcY7sBEGqi_QprPgkZNavu_uByMy9_aa4AfHerbnrqv6lBbVNIy7ehy-DFDR0h8U1HXMsxqH8pi6dGymqvwi2l1BnSp8XmMQtui6XyHgTffIAx5aKKkTvKRCDGmb9prtypoNbp9_PPJNRVhgDB4rsKXYqBLmVkKCngoB603CiP1OG0PHYGso99REeH_Pmoy4a8dGyqdrC50fWLqwGd4w",
-		],
+		fragment:
+			"2.bY69TsMwFEbvtZ0g9Smiy-qhUhEDG_ACSCAxVFXkhLSN6iaVk6piQ2xIHcoEUxcGFoYODDwTCe-AbPpL68Xyufc7n9t0nt0HI62yQUGyTcM0S2KjuuVZrgahznskt1gxMuM42cNRauJ-uJL8cxzAS82hSZnGg123MibRe9ZCq4g6sk2XFqVZL7hRkU5I0pVJ4rRI8yy4VpNhqrVbO97E17VbTOe9Iiz7qgyjscl2Z5M8v0sy1-hS3XHy56zns3r-XD2-Vh-fwc90Vs9nJOnWrQfrf9cvi-ptagM2c-Gw9ZCk6v2pmj58fy2crkWSWs0mSTo9oU4HBAACInK0BwCQAxMM0UfW4EwI4VsKgAwAGGwdBrgeIGeAPuOIDXt7vudzTxxZK0O-CnBAhqu4KxTcY2DLBSDjAhhyD3CzAegtX78",
 		bundle: {
 			name: "Any planks",
 			items: [
@@ -331,10 +186,8 @@ const samples: { title: string; fragments: string[]; bundle: Bundle }[] = [
 	// a Loop.
 	{
 		title: "Iron",
-		fragments: [
-			"2.dbU_LTttQEJ0ZPyLnK6xZXzW2aRpgCZWqSu0GVUJqFEU3ZghW3Ovq2oZu-x8s6B-gfhWq-Ih2jBFFMIv7mHPmnDNLZrPkb5WT0tvz7tDbq3XlG8eGSy-2k8PS9-2FnK1fIvLju_hKXClr12-30rH5T0m5r_W9nLVd4-QluXLb5jn3ynbin3Vqe2m10dSduMc8T_CmL3ev5djUTbnjlVnysa5TuW16eiFSt2z4qK936akdumz4WKeU8MVuak35WeqHFJ_spU0_iBNvu8armgre_75J73_d_rn9yYZPxuXS932rMY7UN23O04-adGWWi7nJizdzHXyyHFjtEC-f7bHhjA3PZwUbXsxyvfJi7-383WL_YJZnmaKFHvlILbKMVyuYAFIQEiEhAiIFqAVj0TQKYYp4N0kwQSICohjjBDEhxK8314gJINDjABIBIACN31GJYAIQKhxhQFEUIIU4GikbAeJA3YcZIsCQAkDCgIJpNNCiOIYh4YPNv8df",
-			"2.mF1Z8a9LKRsCw7pIdze2FopJsS4bSP3ofJtKBT5DMtjSyP-Ha7Mn26weyysbu2Cfx8yPNcTN-J6ozN8r-24RTi4odbX8Had9wpUDwU3f72hAtTgVd2a-zQo2GdZ1AJ9I4vaSWmS_3ZdwP-IW73ZK64qptmw0eaO-iPAcfBWwmn6LCOJHID7mvdcUsuUWTUnb6j5ViQs7Vled4CEFIlyf9AJZMkdN1ybvoX-dgG0pmfkZAXOBhabOGhYC8bBmF4HJQHWRCr7hmpBS2W1T6QpIffwmT3SatYFfdJQx6jyJI8IlcRVJ0yubTL8Ja4XdiiS8YvMvUCVA6wDq7mvIDfqx-7Ac0QPrwgXd5WnigMw",
-		],
+		fragment:
+			"2.bU_LTttQEJ0ZPyLnK6xZXzW2aRpgCZWqSu0GVUJqFEU3ZghW3Ovq2oZu-x8s6B-gfhWq-Ih2jBFFMIv7mHPmnDNLZrPkb5WT0tvz7tDbq3XlG8eGSy-2k8PS9-2FnK1fIvLju_hKXClr12-30rH5T0m5r_W9nLVd4-QluXLb5jn3ynbin3Vqe2m10dSduMc8T_CmL3ev5djUTbnjlVnysa5TuW16eiFSt2z4qK936akdumz4WKeU8MVuak35WeqHFJ_spU0_iBNvu8armgre_75J73_d_rn9yYZPxuXS932rMY7UN23O04-adGWWi7nJizdzHXyyHFjtEC-f7bHhjA3PZwUbXsxyvfJi7-383WL_YJZnmaKFHvlILbKMVyuYAFIQEiEhAiIFqAVj0TQKYYp4N0kwQSICohjjBDEhxK8314gJINDjABIBIACN31GJYAIQKhxhQFEUIIU4GikbAeJA3YcZIsCQAkDCgIJpNNCiOIYh4YPNv8df",
 		bundle: {
 			name: "",
 			items: [
@@ -458,28 +311,11 @@ const samples: { title: string; fragments: string[]; bundle: Bundle }[] = [
 			],
 		},
 	},
-	{
-		title: "Woodworking",
-		fragments: [
-			"2.dzZLPTtwwEMYdLzIt5YB6pUXIvaZbQG1BXMqfJ6BQcYhWyOtkQ5o0XjlZoV574Bl4AW4cQOKtVn0H5GSS3a7HKumpYyme_b7xxL_MBvxcqfBK6TTJY-4H_EeSR1KLUbkvpJCJuBhOylLl3LedUCmN6aMolxFmZCrG5HEm8rRAHR0VxURHpqREWxaZGKJ6KRKN9iy1GFs3HyZaXmKoteGot0FrfZGzVhFMMNyUdYEFCbLNWBsooryMtP6JMYLjOmFTgrGICTLC2ThuUKiwSBvdRgUHZQ2FTi-USDHa1nOfsolba5G5NRDqmefmbmss8pljs7ceSv99ksdZhLGD4zphc4OxSA0ywtw4bmKosHgb3aYFB2V1DBmdLz5abKqOgf5llugYHRN0Dq8oE5lyn09_3UzvHvd_Xz9M72_5wA_4sfGTPN48E8PMvPl4Uprflflu1iFTsXnXnNKizGlXSoVRXt23MB0GfrC90_9kep3W1zXpHh8MyC7pGl4TtOP-T0Gr6HzJKuAYo4SEkhCyRgn5egLJwRdI-u8hebMOycpLQkjw2oTnsSVKe4x1SoD4xTKljFK68sydytHp2eHRh623G69Wl7xez_R79s682er-rby59b_HH_9ZxhirRnVePb_B2KhZH7c9Q9P_XAEatic",
-			"2.mBvA6d0AdKXbK9l1ttiLU16fFuCtX30f9tHiAM4oMv10bVCKiZjef77XddYT8-_KphTKag-Un03CnqPXB39bsZqgpJRiJcNvtx029Qg5r-bACdXLVsAxpxv7K_Nn8aBO4qQTzCn7Vr4PTTTFZ17G72bhAI6zbO5-czG6rbrpOi6c308C8uRYnSr9V7drEBoS-tSQ0HC-di6NpTxLmPzDBKpNWpqJmtO8L_qAb8nVwhMDkRsh-_bh2JXBa2sNGctU0ojZ3GU4tVNJxNo8gWP4hCA-7YgVyHI85gST5mH134Y0AhwfISmfwpiG3quDq3bvNxyOrmArh51fFPhKUhc188GTHYhuxSA",
-		],
-		bundle: woods(),
-	},
 ];
 
 describe("a sample URL in format version 2", () => {
-	it.each(
-		samples.flatMap(({ title, fragments, bundle }) =>
-			fragments.map((fragment) => ({
-				title,
-				mode: fragment[2],
-				fragment,
-				bundle,
-			})),
-		),
-	)(
-		"opens $title, in mode $mode, as the same Bundle",
+	it.each(samples)(
+		"opens $title as the same Bundle",
 		async ({ fragment, bundle }) => {
 			expect(await decodeBundle(fragment)).toEqual(bundle);
 		},

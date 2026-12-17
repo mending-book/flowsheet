@@ -17,6 +17,7 @@ import { RecentBundles } from "./recent/RecentBundles";
 import type { RecentStore } from "./recent/recentBundles";
 import { columnClass, headerButtonClass } from "./styles";
 import { encodeBundle } from "./url/codec";
+import { addressHref } from "./url/paths";
 import { useBundleInUrl } from "./url/useBundleInUrl";
 import { useFlowsheetNames } from "./useFlowsheetNames";
 import { usePhone } from "./usePhone";
@@ -103,7 +104,8 @@ export function App({
 	 */
 	const openBundle = (fragment: string) => {
 		history.replaceState({ ...history.state, recent: recentOpen }, "");
-		location.hash = fragment;
+		// At a share link that couldn't be opened, this also leaves its path.
+		location.href = addressHref(fragment);
 		showRecentBundles(false);
 	};
 

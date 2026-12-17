@@ -1,4 +1,4 @@
-// The binary arithmetic coder of version 2's mode for links (ADR-0015), and
+// The binary arithmetic coder of share-link format version 1 (ADR-0015), and
 // the logistic functions its model mixes with.
 //
 // Once a link is out, its reader must give the same bits forever, in every

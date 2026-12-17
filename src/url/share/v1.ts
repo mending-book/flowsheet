@@ -1,21 +1,22 @@
 import type { Bundle } from "../../bundle";
 import { fromBase64Url, toBase64Url } from "../bytes";
 import { asWhole } from "../v2";
-import { Decoder, Encoder } from "./coder";
-import { Model } from "./model";
-import { walk } from "./walk";
+import { Decoder, Encoder } from "./v1/coder";
+import { Model } from "./v1/model";
+import { walk } from "./v1/walk";
 
 /**
- * Copy link's mode of URL format version 2 (ADR-0015), `m` in `codec.ts`: the
- * whole Bundle, in its order, made about half as long as in the address bar's
- * mode by a compressor of our own. An arithmetic coder writes one bit at a
- * time, each guessed by a model from what came before (`model.ts`, `walk.ts`). After the Bundle come 32 bits of
+ * Share-link format version 1 (ADR-0015), which Copy link writes: the whole
+ * Bundle, in its order, made about half as long as in the page's address by a
+ * compressor of our own. An arithmetic coder writes one bit at a time, each
+ * guessed by a model from what came before (`v1/model.ts`, `v1/walk.ts`).
+ * After the Bundle come 32 bits of
  * a hash of every bit before them, so that a changed link is told from a right
  * one. The payload is those bytes in base64url.
  *
  * Writing or reading a large Bundle takes most of a second, so the app does it
- * in a web worker. The first release that has version 2 freezes this mode
- * too, with every number in it, as `v2Samples.test.ts` says.
+ * in a web worker. The first release that has it freezes it, with every
+ * number in it, as `v1Samples.test.ts` says.
  */
 
 /**
@@ -30,21 +31,23 @@ function budget(bytes: number): number {
 
 const hashBits = 32;
 
-/** Writes `bundle` in version 2's mode for links, without the version or the mode. Throws when the Bundle doesn't fit in it. */
-export function encodeV2Mixing(bundle: Bundle): string {
+/** Writes `bundle` in share-link format version 1, without the version. Throws when the Bundle doesn't fit in it. */
+export function encodeShareV1(bundle: Bundle): string {
 	const encoder = new Encoder();
 	walk(new Model(encoder), () => Number.POSITIVE_INFINITY, bundle);
 	const { hash } = encoder;
 	for (let i = hashBits - 1; i >= 0; i--) encoder.code(0.5, (hash >>> i) & 1);
 	const bytes = encoder.end();
 	if (encoder.decisions > budget(bytes.length)) {
-		throw new Error("The Bundle is too predictable for the mode for links");
+		throw new Error(
+			"The Bundle is too predictable for share-link format version 1",
+		);
 	}
 	return toBase64Url(bytes);
 }
 
-/** Reads a Bundle written in version 2's mode for links, after the mode. Throws when `payload` isn't one. */
-export function decodeV2Mixing(payload: string): Bundle {
+/** Reads a Bundle written in share-link format version 1. Throws when `payload` isn't one. */
+export function decodeShareV1(payload: string): Bundle {
 	const bytes = fromBase64Url(payload);
 	const decoder = new Decoder(bytes, budget(bytes.length));
 	const bundle = walk(new Model(decoder), () => decoder.room, undefined);

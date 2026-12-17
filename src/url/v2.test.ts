@@ -126,7 +126,7 @@ type Changes = {
 	columns?: Partial<typeof sawmillColumns>;
 };
 
-/** `bytes` as a fragment in version 2's address-bar mode: raw DEFLATE, then base64url. */
+/** `bytes` as a format-version-2 fragment: raw DEFLATE, then base64url. */
 async function version2(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
 	const compressed = new Blob([bytes])
 		.stream()
@@ -136,13 +136,13 @@ async function version2(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
 			...new Uint8Array(await new Response(compressed).arrayBuffer()),
 		),
 	);
-	return `2.d${base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
+	return `2.${base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
 }
 
-/** The bytes in a fragment in version 2's address-bar mode, which `version2` would write. */
+/** The bytes in a format-version-2 fragment, which `version2` would write. */
 async function readVersion2(fragment: string): Promise<Uint8Array> {
 	const base64 = fragment
-		.replace(/^2\.d/, "")
+		.replace(/^2\./, "")
 		.replace(/-/g, "+")
 		.replace(/_/g, "/");
 	const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
@@ -159,14 +159,6 @@ describe("URL format version 2", () => {
 
 	it("opens what it wrote", async () => {
 		expect(await decodeBundle(await version2(bytesOf()))).toEqual(sawmill);
-	});
-
-	it("can't be opened in a mode it doesn't have, or without a mode", async () => {
-		const payload = (await version2(bytesOf())).slice("2.d".length);
-
-		for (const fragment of [`2.x${payload}`, `2.${payload}`, "2."]) {
-			await expect(decodeBundle(fragment)).rejects.toThrow(DecodeError);
-		}
 	});
 
 	it("forgets a Default Recipe that doesn't make its Item, as an edit of the Recipe would", async () => {
