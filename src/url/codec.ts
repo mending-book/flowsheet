@@ -34,6 +34,19 @@ export async function encodeBundle(bundle: Bundle): Promise<string> {
  */
 export async function decodeBundle(fragment: string): Promise<Bundle> {
 	if (fragment === "") return emptyBundle;
+	return decodeVersioned(decoders, fragment);
+}
+
+/**
+ * Decodes `fragment`: a format version, a `.`, then a Bundle in that version,
+ * which its decoder in `decoders` reads. Share links have their own versions
+ * (`share.ts`).
+ * Rejects with a `DecodeError` when the fragment isn't a Bundle.
+ */
+export async function decodeVersioned(
+	decoders: Map<string, (payload: string) => Promise<Bundle>>,
+	fragment: string,
+): Promise<Bundle> {
 	const dot = fragment.indexOf(".");
 	const version = fragment.slice(0, dot);
 	const decode = decoders.get(version);

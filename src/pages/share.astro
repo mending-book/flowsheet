@@ -1,0 +1,10 @@
+---
+import Page from "../layouts/Page.astro";
+// The page a share link opens (ADR-0015). It runs only in the browser, as the
+// link is in the address bar.
+import { SharePage } from "../SharePage";
+---
+
+<Page>
+	<SharePage client:only="react" />
+</Page>

@@ -6,7 +6,7 @@ status: accepted
 
 The app was one page, `index.html`, built by Vite. Copy link's share links will open at a page of their own, `share/` under the app's address (#121), so the app is getting more than one page. GitHub Pages serves only files and has no server that could send a path to the app's page (ADR-0002), so each page must be a file at its own path. The owner wants the pages found from folders, as routing frameworks do, not listed by hand.
 
-So the pages are Astro pages. Each file in `src/pages/` is built into the folder of its path: `index.astro` into `index.html`, and `share.astro` would go into `share/index.html`. A page holds one React component, which Astro renders only in the browser (`client:only`), as the app starts from the address bar, the browser's storage, and the player's languages. The app itself stays React.
+So the pages are Astro pages. Each file in `src/pages/` is built into the folder of its path: `index.astro` into `index.html`, and `share.astro` into `share/index.html`. A page holds one React component, which Astro renders only in the browser (`client:only`), as the app starts from the address bar, the browser's storage, and the player's languages. The app itself stays React.
 
 The pages keep their Content Security Policy (ADR-0013): scripts and styles come only from the app's own files. Astro writes a few scripts into each page to start its React component, and puts their hashes in the policy. The policy is a `<meta http-equiv>` tag, as GitHub Pages can't send headers.
 

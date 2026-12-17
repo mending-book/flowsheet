@@ -18,4 +18,4 @@ Do these once, in this order, before the first release.
 
 From the first release on, the app's address and URL format version 1 are permanent (ADR-0004). Every saved URL starts with `https://mending-book.github.io/flowsheet/`, so don't rename or transfer the repository, and don't move the app to another address unless the old one redirects to it.
 
-A release also freezes a URL format version that it is the first to have. The next one freezes version 2: once it is out, say so at the top of `src/url/v2Samples.test.ts` and in `AGENTS.md`.
+A release also freezes a URL format version that it is the first to have. The next one freezes version 2 and share-link format version 1, with the `share/` path: once it is out, say so at the top of `src/url/v2Samples.test.ts` and `src/url/share/v1Samples.test.ts`, and in `AGENTS.md`.

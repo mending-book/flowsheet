@@ -8,7 +8,7 @@ The app's pages are Astro pages in `src/pages/`, each holding one React componen
 
 ## URL format
 
-The app writes URL format version 2 and reads every version. Version 1 is frozen: every URL the app wrote keeps opening (ADR-0004). The first release that has version 2 freezes it too. Before changing the Bundle types in `src/bundle.ts` or anything in `src/url/`, read the rules at the top of `src/url/v1Samples.test.ts` and `src/url/v2Samples.test.ts`.
+The app writes URL format version 2 and reads every version. Copy link writes share links, at `share/` under the app's address, in their own format versions, now 1 (ADR-0015). Version 1 is frozen: every URL the app wrote keeps opening (ADR-0004). The first release that has version 2 and share links freezes them too. Before changing the Bundle types in `src/bundle.ts` or anything in `src/url/`, read the rules at the top of `src/url/v1Samples.test.ts`, `src/url/v2Samples.test.ts`, and `src/url/share/v1Samples.test.ts`.
 
 ## Agent skills
 

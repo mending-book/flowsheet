@@ -21,6 +21,7 @@ import {
 } from "../bundle";
 import { Fraction } from "../fraction";
 import { type StreamAmount, solve } from "../solver/solve";
+import { smeltery } from "../testing/smeltery";
 import {
 	anyPlanks,
 	bundleOf,
@@ -41,6 +42,7 @@ import {
 	woodworking,
 } from "../testing/woodworking";
 import { DecodeError, decodeBundle, encodeBundle } from "./codec";
+import { decodeShared, encodeShared } from "./share";
 
 const copper = "minecraft:copper_ingot";
 const zinc = "create:zinc_ingot";
@@ -74,25 +76,14 @@ function decimal(text: string): Fraction {
 	return amount;
 }
 
+/**
+ * What `bundle` opens as from the address bar, which a share link Copy link
+ * writes must open as too.
+ */
 async function roundTrip(bundle: Bundle): Promise<Bundle> {
-	return decodeBundle(await encodeBundle(bundle));
-}
-
-/** A Bundle of `count` smelting Recipes, `ore_0` → `ingot_0` and so on. */
-function smeltery(count: number): Bundle {
-	const bundle: Bundle = { ...emptyBundle, items: [], recipes: [] };
-	for (let i = 0; i < count; i++) {
-		bundle.items.push(
-			{ id: `test:ore_${i}`, name: `Ore ${i}`, unit: "pieces" },
-			{ id: `test:ingot_${i}`, name: "", unit: "pieces" },
-		);
-		bundle.recipes.push({
-			machine: "Furnace",
-			ingredients: [{ item: `test:ore_${i}`, amount: 1 }],
-			outputs: [{ item: `test:ingot_${i}`, amount: 1 + (i % 64) }],
-		});
-	}
-	return bundle;
+	const opened = await decodeBundle(await encodeBundle(bundle));
+	expect(await decodeShared(encodeShared(bundle))).toEqual(opened);
+	return opened;
 }
 
 describe("URL fragment", () => {
