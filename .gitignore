@@ -3,3 +3,6 @@ dist/
 coverage/
 *.tsbuildinfo
 *.local
+
+# What scripts/presets/build.ts makes: never commit it (#120).
+scripts/presets/out/
